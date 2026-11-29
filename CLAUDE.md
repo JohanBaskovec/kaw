@@ -18,9 +18,9 @@ SNES ports) and the N64 "recomp" projects (static recompilation). See
 
 ## Current status
 
-**Milestone 0, planning.** No code yet. The repository holds only documentation.
-Next step: milestone 1 (ROM analysis), which needs the user's ROM.
-See `docs/ROADMAP.md`.
+**Milestone 1 (ROM analysis) done.** Findings: `docs/ROM_ANALYSIS.md`. Analysis
+tools are in `tools/`. Next: milestone 2 (native boot), after the user decides
+the project licence. See `docs/ROADMAP.md`.
 
 ## Hard rules
 
@@ -66,6 +66,23 @@ These are planned, and will be confirmed in milestone 2:
 | Build | CMake; Emscripten for web; Gradle + Android NDK for Android |
 | Verification | Run native code and a reference emulator side by side, comparing RAM each frame |
 
+## Analysis tools (milestone 1)
+
+```sh
+tools/setup_mame.sh && export MAME_ROMPATH=$PWD/work/mame-roms   # every new container
+tools/trace/run_trace.sh tools/trace/scripts/warp.lua work/x      # KAW_LEVEL=<$FE value>
+tools/trace/campaign.sh work/cov 3                                # all levels, resumable
+python3 tools/analysis/kawdis.py work/cov/                        # listings -> work/dis/
+python3 tools/analysis/kawlz.py <addr>                            # decompress a resource
+```
+
+- Everything generated goes to `work/` (git-ignored; it contains ROM bytes).
+- MAME expressions are **hex by default** and single letters can be registers:
+  write `0e`, not `e`, for a memory offset.
+- MAME read taps stop firing after boot on this driver; use debugger
+  watchpoints/breakpoints with `printf` and read `manager.machine.debugger.consolelog`.
+- Pipe-based tracing is very slow; `run_trace.sh` writes chunked files instead.
+
 ## Testing notes
 
 - The cloud environment has headless Chromium + Playwright, so the **web build
@@ -75,12 +92,12 @@ These are planned, and will be confirmed in milestone 2:
 
 ## Things still to verify (do not state as fact)
 
-- That the game supports the official **SNES Mouse**. We believe it does;
-  confirm in milestone 1 by finding the mouse-reading code.
-- Whether the game stops updating off-screen units. That would affect zoom-out and widescreen.
+Confirmed in milestone 1: SNES Mouse support (port 1), off-screen objects keep
+updating, passwords (no save RAM), compression format, level map format.
+
 - How much level behaviour is data versus hard-coded scripts. That limits the editor.
-- ROM internals: code/data layout and any compression (the header is known: LoROM, 512 KB, no save RAM), and whether regional versions differ.
-- Whether the game uses passwords (no save RAM in the cartridge suggests so).
+- Where unit placement and tile attributes are stored.
+- Whether regional versions differ.
 
 ## Docs index
 
@@ -89,5 +106,6 @@ These are planned, and will be confirmed in milestone 2:
 - `docs/ARCHITECTURE.md`: technical design, renderer, platform targets, features
 - `docs/ROM.md`: how ROMs are handled, by players and by developers
 - `docs/LEGAL.md`: legal position and the rules that keep risk low
+- `docs/ROM_ANALYSIS.md`: milestone 1 findings (memory map, systems, formats) and the milestone 2 plan
 
 Keep these docs updated as facts are verified or decisions change.

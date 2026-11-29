@@ -6,7 +6,7 @@ Each milestone ends with something that can be checked.
 | # | Milestone | Status |
 |---|---|---|
 | 0 | Planning and documentation | ✅ Done |
-| 1 | ROM analysis | ⏳ Ready to start (ROM verified) |
+| 1 | ROM analysis | ✅ Done (see `docs/ROM_ANALYSIS.md`); coverage keeps growing |
 | 2 | Native boot: desktop and web builds | Not started |
 | 3 | Game logic translated and verified | Not started |
 | 4 | Mouse support | Not started |
@@ -22,12 +22,16 @@ Android (7) could move earlier, right after 3, if playing on a phone is wanted s
 ## 1. ROM analysis
 
 - ~~Identify the version (region, revision) and record its checksum in `docs/ROM.md`.~~ Done: USA v1.0, LoROM.
-- Map the ROM layout: mapping mode, banks, code versus data, compression.
-- Find all code: entry points, interrupt handlers (NMI/IRQ), jump tables.
-  Track the 65816 M/X register-width flags through the code.
-- **Confirm SNES Mouse support** by finding the mouse-reading routine.
-- Locate the level data structures and the decompression routines.
-- Write up the findings as a concrete plan for milestone 2.
+- ✅ Map the ROM layout: mapping mode, banks, code versus data, compression.
+- ✅ Find the code: entry points, NMI design, main loop, object system, jump
+  tables, with M/X flags tracked (≈55% of the code mapped; the rest grows with coverage).
+- ✅ **SNES Mouse support confirmed** (driver at `04:C15C`, port 1).
+- ✅ Level system: level variable, order, intro texts, resource tables, level map
+  format (128×128 tilemap). Decompressor reimplemented byte-exact.
+- ✅ Off-screen objects keep updating (good for zoom/widescreen).
+- ✅ Findings and the milestone 2 plan: `docs/ROM_ANALYSIS.md`.
+- Still open (needed later, not blocking milestone 2): unit placement data,
+  tile attributes, password algorithm. See `docs/ROM_ANALYSIS.md` §13.
 
 **Done when:** we know where all the code is, what the main data formats are,
 and the plan is reviewed.

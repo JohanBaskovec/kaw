@@ -124,11 +124,18 @@ class Analyzer:
                 pm, px, _ = self.code[addr]
                 if (pm, px) == (m, x):
                     return
-                ins = decode(self.rom.read, addr, m, x)
+                try:
+                    ins = decode(self.rom.read, addr, m, x)
+                except KeyError:
+                    return
                 if ins["len"] != self.code[addr][2]["len"]:
                     self.conflicts.append((addr, (pm, px), (m, x)))
                     return
-            ins = decode(self.rom.read, addr, m, x)
+            try:
+                ins = decode(self.rom.read, addr, m, x)
+            except KeyError:   # runs off the end of the bank
+                self.conflicts.append((addr, "bank-end", (m, x)))
+                return
             off = self.rom.offset(addr)
             overlap = any(self.byte_owner.get(off + i, addr) != addr for i in range(ins["len"]))
             if overlap:
@@ -306,6 +313,12 @@ def write_outputs(an, rom, vecs, files):
     return "\n".join(s[:12])
 
 
+# Jump tables found by hand: (table address, entries, target bank, M, X, note)
+KNOWN_TABLES = [
+    (0x008572, 12, 0x0E, 0, 0, "game state after a level, used by jmp ($00e0) at 0E:809E"),
+]
+
+
 def main():
     rom = Rom()
     insn, dbs, edges, irq_entries, files = load_traces(sys.argv[1:])
@@ -323,8 +336,80 @@ def main():
             seeds.append((a, m, x))
     for t in irq_entries:
         an.labels.setdefault(t, "irq")
+    for ta, n, bank, m, x, _ in KNOWN_TABLES:
+        for i in range(n):
+            t = (bank << 16) | rom.read(ta + 2 * i) | rom.read(ta + 2 * i + 1) << 8
+            an.labels.setdefault(t, "ind")
+            seeds.append((t, m, x))
     an.run(seeds)
+    # Follow handler pointers stored as constants, until nothing new is found.
+    for _ in range(20):
+        new = harvest_handlers(an, rom)
+        if not new:
+            break
+        an.run(new)
     print(write_outputs(an, rom, vecs, files))
+
+
+def plausible_code(an, rom, addr, m, x, limit=48):
+    """Dry-run decode: reject entry points that run into data-looking opcodes
+    or overlap existing instructions before reaching a natural stop."""
+    a = addr
+    for _ in range(limit):
+        if not rom.is_rom(a):
+            return False
+        if a in an.code:
+            return True
+        try:
+            ins = decode(rom.read, a, m, x)
+        except KeyError:
+            return False
+        off = rom.offset(a)
+        if any(off + i in an.byte_owner for i in range(ins["len"])):
+            return False
+        if ins["mn"] in ("brk", "cop", "wdm", "stp"):
+            return False
+        if ins["mn"] == "rep":
+            m = 0 if ins["operand"] & 0x20 else m
+            x = 0 if ins["operand"] & 0x10 else x
+        elif ins["mn"] == "sep":
+            m = 1 if ins["operand"] & 0x20 else m
+            x = 1 if ins["operand"] & 0x10 else x
+        if ins["mn"] in STOPS:
+            return True
+        a = (a & 0xFF0000) | ((a + ins["len"]) & 0xFFFF)
+    return True
+
+
+def harvest_handlers(an, rom):
+    """Find 'lda #imm16 ; sta F' where F is later used by 'jmp (F)' / 'jmp (F,x)'."""
+    # indirect-jump pointer locations -> (bank of target, flags at the jump)
+    slots = {}
+    for a, (m, x, ins) in an.code.items():
+        if ins["mn"] in ("jmp", "jsr") and ins["mode"] in ("absi", "absix"):
+            slots.setdefault((ins["mode"], ins["operand"]), []).append((a & 0xFF0000, m, x))
+    new = []
+    for a, (m, x, ins) in list(an.code.items()):
+        if not (ins["mn"] == "lda" and ins["mode"] == "immM" and not m):
+            continue
+        nxt = (a & 0xFF0000) | ((a + ins["len"]) & 0xFFFF)
+        st = an.code.get(nxt)
+        if not st or st[2]["mn"] != "sta":
+            continue
+        mode, op = st[2]["mode"], st[2]["operand"]
+        keys = []
+        if mode in ("dp", "abs"):
+            keys.append(("absi", op))
+        if mode in ("dpx", "absx"):
+            keys.append(("absix", op))
+        val = ins["operand"]
+        for k in keys:
+            for bank, jm, jx in slots.get(k, ()):
+                t = bank | val
+                if val >= 0x8000 and t not in an.code and plausible_code(an, rom, t, jm, jx):
+                    an.labels.setdefault(t, "ind")
+                    new.append((t, jm, jx))
+    return new
 
 
 if __name__ == "__main__":
