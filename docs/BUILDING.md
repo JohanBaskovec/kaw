@@ -44,36 +44,51 @@ storage (IndexedDB). It's never uploaded.
 
 ## Deploying the web version (Cloudflare Pages)
 
-CI deploys automatically with wrangler (job `deploy-web` in
-`.github/workflows/build.yml`) once the repository has two secrets. Until then
-the job is skipped.
+`main` is the production branch: pushes to it update the live site, and other
+branches get preview URLs. Only the three web files are published, never game
+data. There are two ways to deploy; pick one.
 
-One-time setup:
+### Option A: Cloudflare's GitHub integration (no tokens)
+
+Cloudflare builds the site itself whenever you push.
+
+1. Cloudflare dashboard → Workers & Pages → Create → **Pages** → "Connect to Git",
+   and authorise Cloudflare's GitHub app for this repository.
+2. Build settings:
+   - Production branch: `main`
+   - Framework preset: None
+   - Build command: `bash tools/cloudflare-pages-build.sh`
+   - Build output directory: `dist`
+3. Save and deploy. The site appears at `<project>.pages.dev`; pull requests get
+   preview links automatically.
+
+The build script installs what Cloudflare's build machines lack (CMake and Ninja
+through pip, Emscripten 3.1.74 through emsdk), so each build takes a few
+minutes. With this option, don't add the wrangler secrets below, or both would
+deploy.
+
+### Option B: GitHub Actions + wrangler
+
+CI builds the web version anyway; the `deploy-web` job in
+`.github/workflows/build.yml` then publishes it with wrangler. It's skipped until
+the repository has two secrets:
 
 1. In Cloudflare: My Profile → API Tokens → Create Token → "Create Custom Token"
-   with the permission **Account → Cloudflare Pages → Edit** (for your account).
-2. Note your **Account ID** (Cloudflare dashboard, Workers & Pages, right sidebar).
-3. In GitHub: the repository's Settings → Secrets and variables → Actions → New
-   repository secret: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+   with the permission **Account → Cloudflare Pages → Edit**.
+2. Note your **Account ID** (Workers & Pages page, right sidebar).
+3. In GitHub: Settings → Secrets and variables → Actions → New repository secret:
+   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 4. Optional: a repository *variable* `CLOUDFLARE_PAGES_PROJECT` to use a project
-   name other than `kaw` (it becomes `<name>.pages.dev`).
+   name other than `kaw`.
 
-Then every push builds and deploys:
+The first deploy creates the Pages project. The URL appears in the run summary.
 
-- pushes to the repository's **default branch** update the production site
-  (`https://kaw.pages.dev`, plus any custom domain you attach in Cloudflare);
-- pushes to **other branches** get a preview URL (`https://<branch>.kaw.pages.dev`).
-
-The URL appears in the run's summary on GitHub. The first deploy creates the
-Pages project, with the default branch as its production branch. Only the
-three web files are uploaded: never game data.
-
-Manual deploy from your own machine:
+### Manual deploy from your own machine
 
 ```sh
-mkdir -p dist && cp build-web/index.html build-web/kaw.js build-web/kaw.wasm dist/
+bash tools/cloudflare-pages-build.sh          # or build as above and copy the 3 files to dist/
 npx wrangler login
-npx wrangler pages deploy dist --project-name=kaw
+npx wrangler pages deploy dist --project-name=kaw --branch=main
 ```
 
 ## Headless runner (testing and debugging)

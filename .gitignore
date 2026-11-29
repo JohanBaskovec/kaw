@@ -45,3 +45,7 @@ work/
 # --- Python ---
 __pycache__/
 *.pyc
+
+# --- Web deploy build (tools/cloudflare-pages-build.sh) ---
+.emsdk/
+dist/

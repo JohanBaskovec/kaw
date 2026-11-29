@@ -60,8 +60,8 @@ jobs:
             build-web/kaw.wasm
 
   # Publishes the web build to Cloudflare Pages with wrangler, on pushes only.
-  # Pushes to the repository's default branch update the production site; other
-  # branches get their own preview URL. Skipped until the repository has the
+  # Pushes to `main` update the production site; other branches get their own
+  # preview URL. Skipped until the repository has the
   # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets (see docs/BUILDING.md).
   # Optional repository variable CLOUDFLARE_PAGES_PROJECT (default: kaw).
   deploy-web:
@@ -75,6 +75,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT || 'kaw' }}
+      PRODUCTION_BRANCH: main
       WRANGLER: npx --yes wrangler@4.14.0
     steps:
       - name: Check for Cloudflare secrets
@@ -94,7 +95,7 @@ jobs:
         if: steps.check.outputs.ok == 'true'
         run: |
           if ! $WRANGLER pages project list | grep -qw "$PROJECT"; then
-            $WRANGLER pages project create "$PROJECT" --production-branch "${{ github.event.repository.default_branch }}"
+            $WRANGLER pages project create "$PROJECT" --production-branch "$PRODUCTION_BRANCH"
           fi
       - name: Deploy
         if: steps.check.outputs.ok == 'true'
