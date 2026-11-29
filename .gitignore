@@ -38,3 +38,10 @@ Thumbs.db
 
 # --- Local Claude settings ---
 .claude/settings.local.json
+
+# --- Analysis output (contains ROM-derived bytes; never commit) ---
+work/
+
+# --- Python ---
+__pycache__/
+*.pyc
