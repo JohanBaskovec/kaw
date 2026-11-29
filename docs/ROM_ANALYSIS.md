@@ -70,8 +70,11 @@ level variable (`0D:F63C`) and overwrites `$00FE` there. This works for every le
 | `0E` | **Almost entirely code**: main program, game logic, object handlers |
 | `0F` | Data, then code (`$EB33`–`$F6E5`) |
 
-Estimated total code: ~55–60 KB. About 33 KB mapped so far (more as coverage
-grows); the rest is unexecuted code inside the code banks.
+Estimated total code: ~55–60 KB. **About 42 KB (≈70%) mapped** after the full
+coverage campaign (31 traced runs: all 26 levels, menus, mouse; 17,943
+instructions, 15,456 of them seen executing). Bank `0E` is 68% mapped. The rest
+is code that random play never triggered (win/lose paths, rare unit behaviour,
+password screen, etc.).
 
 ## 3. Program structure
 
@@ -273,9 +276,13 @@ The port can add real save files on top.
   stores; probably DMA'd to the PPU registers or HDMA).
 - Meaning of the per-level values in `03:F50C`+ and `0B:D4EC`.
 - Unit of object coordinates.
-- Remaining ~45% of the code. It's reachable through handler tables and
-  pointers that the tracer hasn't exercised yet; coverage grows with more
-  campaign runs and with the playthroughs in milestone 3.
+- Remaining ~30% of the code. It's reachable through handler tables and
+  pointers that random play hasn't exercised; coverage grows with targeted
+  runs and with the playthroughs in milestone 3.
+- **Mouse-driven tracing**: with the mouse in port 1, scripted clicks didn't
+  get past the title screen (the runs fell into the attract sequence), so
+  only part of the mouse driver was traced. Needs real cursor movement
+  injection; planned with milestone 4.
 
 ## 14. Plan for milestone 2
 

@@ -24,7 +24,7 @@ Android (7) could move earlier, right after 3, if playing on a phone is wanted s
 - ~~Identify the version (region, revision) and record its checksum in `docs/ROM.md`.~~ Done: USA v1.0, LoROM.
 - ✅ Map the ROM layout: mapping mode, banks, code versus data, compression.
 - ✅ Find the code: entry points, NMI design, main loop, object system, jump
-  tables, with M/X flags tracked (≈55% of the code mapped; the rest grows with coverage).
+  tables, with M/X flags tracked (≈70% of the code mapped; the rest grows with coverage).
 - ✅ **SNES Mouse support confirmed** (driver at `04:C15C`, port 1).
 - ✅ Level system: level variable, order, intro texts, resource tables, level map
   format (128×128 tilemap). Decompressor reimplemented byte-exact.
