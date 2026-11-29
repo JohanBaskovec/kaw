@@ -1,0 +1,60 @@
+name: build
+
+# Builds every target on each push. The game ROM can't be in the repository
+# (see docs/ROM.md), so CI only compiles; running the game is tested in
+# sessions that have the ROM (tests/regress.sh, tests/web/smoke.cjs).
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux dependencies for SDL3
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
+            libxss-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libgl-dev \
+            libasound2-dev libpulse-dev libudev-dev
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaw-${{ runner.os }}
+          path: |
+            build/kaw
+            build/kaw-headless
+            build/Release/*.exe
+          if-no-files-found: ignore
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Emscripten 3.1.74
+        run: |
+          git clone --depth 1 --branch 3.1.74 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          "$HOME/emsdk/emsdk" install 3.1.74
+          "$HOME/emsdk/emsdk" activate 3.1.74
+      - name: Build
+        run: |
+          source "$HOME/emsdk/emsdk_env.sh"
+          emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-web --parallel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaw-web
+          path: |
+            build-web/index.html
+            build-web/kaw.js
+            build-web/kaw.wasm

@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>King Arthur's World</title>
+<style>
+  :root {
+    --bg: #f4f1ea; --fg: #1d1b18; --muted: #6b655c; --panel: #ffffff;
+    --border: #d9d2c5; --accent: #9a6b12; --accent-fg: #ffffff; --danger: #a12d22;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #15130f; --fg: #ece6da; --muted: #9b9386; --panel: #1f1c17;
+      --border: #3a342b; --accent: #d9a43a; --accent-fg: #15130f; --danger: #e0786d;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #15130f; --fg: #ece6da; --muted: #9b9386; --panel: #1f1c17;
+    --border: #3a342b; --accent: #d9a43a; --accent-fg: #15130f; --danger: #e0786d;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; letter-spacing: 0.01em; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .stage { position: relative; background: #000; border-radius: 10px; overflow: hidden;
+    aspect-ratio: 4 / 3; width: 100%; border: 1px solid var(--border); }
+  canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; outline: none; }
+  .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 14px;
+    align-items: center; justify-content: center; text-align: center; padding: 16px;
+    background: rgba(10, 9, 7, 0.88); color: #ece6da; }
+  .overlay[hidden] { display: none; }
+  .overlay p { margin: 0; max-width: 34rem; }
+  button, .file { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 10px 18px;
+    background: var(--accent); color: var(--accent-fg); cursor: pointer; }
+  button.secondary { background: transparent; color: #ece6da; border: 1px solid #6b655c; font-weight: 500; }
+  .file input { display: none; }
+  .msg { color: #f0a59c; min-height: 1.5em; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 20px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .card h2 { font-size: 1rem; margin: 0 0 8px; }
+  .card p, .card li { color: var(--muted); font-size: 0.93rem; }
+  .card ul { margin: 0; padding-left: 18px; }
+  kbd { font: 0.85em ui-monospace, monospace; border: 1px solid var(--border); border-bottom-width: 2px;
+    border-radius: 4px; padding: 0 5px; color: var(--fg); }
+  footer { margin-top: 24px; color: var(--muted); font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>King Arthur's World</h1>
+  <p class="sub">An unofficial native port, running in your browser.</p>
+
+  <div class="stage">
+    <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+    <div class="overlay" id="overlay">
+      <p id="prompt">Loading…</p>
+      <div id="actions" hidden>
+        <button id="play" hidden>Play</button>
+        <label class="file"><input type="file" id="file" accept=".sfc,.smc">Choose ROM</label>
+        <button class="secondary" id="forget" hidden>Use a different ROM</button>
+      </div>
+      <p class="msg" id="msg"></p>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Your ROM stays on your device</h2>
+      <p>The file is read by your browser and kept in its local storage so you only pick it once.
+        It's never uploaded: this site is plain files with no server to receive anything.
+        You need the North American (USA) version, dumped from a cartridge you own.</p>
+    </div>
+    <div class="card">
+      <h2>Controls</h2>
+      <ul>
+        <li><kbd>Arrows</kbd> move · <kbd>Enter</kbd> Start · <kbd>Backspace</kbd> Select</li>
+        <li><kbd>Z</kbd> B · <kbd>X</kbd> A · <kbd>A</kbd> Y · <kbd>S</kbd> X · <kbd>Q</kbd>/<kbd>W</kbd> L/R</li>
+        <li>Gamepads work too. <kbd>F11</kbd> full screen.</li>
+      </ul>
+    </div>
+  </div>
+
+  <footer>This is an unofficial, non-commercial fan project. It contains no game data. You must own a
+    copy of King Arthur's World and provide your own ROM. King Arthur's World and related names are the
+    property of their respective owners.</footer>
+</main>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const overlay = $("overlay"), prompt = $("prompt"), actions = $("actions"), msg = $("msg");
+  const playBtn = $("play"), forgetBtn = $("forget"), fileInput = $("file"), canvas = $("canvas");
+
+  // ---- ROM storage (IndexedDB), all wrapped: storage can be unavailable ----
+  function db() {
+    return new Promise((resolve, reject) => {
+      try {
+        const req = indexedDB.open("kaw", 1);
+        req.onupgradeneeded = () => req.result.createObjectStore("rom");
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      } catch (e) { reject(e); }
+    });
+  }
+  async function saveRom(bytes) {
+    try { const d = await db(); d.transaction("rom", "readwrite").objectStore("rom").put(bytes, "kaw"); } catch (e) {}
+  }
+  async function loadSavedRom() {
+    try {
+      const d = await db();
+      return await new Promise((res) => {
+        const r = d.transaction("rom").objectStore("rom").get("kaw");
+        r.onsuccess = () => res(r.result || null);
+        r.onerror = () => res(null);
+      });
+    } catch (e) { return null; }
+  }
+  async function forgetRom() {
+    try { const d = await db(); d.transaction("rom", "readwrite").objectStore("rom").delete("kaw"); } catch (e) {}
+  }
+
+  // ---- talking to the game ----
+  function start(bytes) {
+    const ptr = Module._malloc(bytes.length);
+    Module.HEAPU8.set(bytes, ptr);
+    const r = Module._kaw_web_load_rom(ptr, bytes.length);
+    Module._free(ptr);
+    if (r === 0) {
+      overlay.hidden = true;
+      canvas.focus();
+      return true;
+    }
+    msg.textContent = r === 1
+      ? "This is King Arthur's World, but not the supported version. Please use the USA ROM, unmodified."
+      : "This file isn't the King Arthur's World (USA) ROM.";
+    return false;
+  }
+
+  let saved = null;
+  async function ready() {
+    saved = await loadSavedRom();
+    actions.hidden = false;
+    if (saved) {
+      prompt.textContent = "Your ROM is ready.";
+      playBtn.hidden = false;
+      forgetBtn.hidden = false;
+      playBtn.focus();
+    } else {
+      prompt.textContent = "Choose your King Arthur's World (USA) ROM file (.sfc or .smc) to play.";
+    }
+  }
+
+  // The click on Play / Choose ROM is also the user gesture browsers need before audio can start.
+  playBtn.addEventListener("click", () => {
+    if (saved && !start(new Uint8Array(saved))) { forgetRom(); saved = null; playBtn.hidden = forgetBtn.hidden = true; }
+  });
+  forgetBtn.addEventListener("click", async () => {
+    await forgetRom(); saved = null;
+    playBtn.hidden = forgetBtn.hidden = true;
+    prompt.textContent = "Choose your King Arthur's World (USA) ROM file (.sfc or .smc) to play.";
+  });
+  fileInput.addEventListener("change", async () => {
+    const f = fileInput.files && fileInput.files[0];
+    if (!f) return;
+    msg.textContent = "";
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    if (start(bytes)) saveRom(bytes);
+    fileInput.value = "";
+  });
+
+  // keep arrow keys / space from scrolling the page while playing
+  window.addEventListener("keydown", (e) => {
+    if (overlay.hidden && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Backspace"].includes(e.key)) e.preventDefault();
+  }, { passive: false });
+
+  window.Module = {
+    canvas: canvas,
+    kawReady: ready,
+    print: (t) => console.log(t),
+    printErr: (t) => console.warn(t),
+  };
+  const s = document.createElement("script");
+  s.src = "kaw.js";
+  s.onerror = () => { prompt.textContent = "Couldn't load the game files."; };
+  document.body.appendChild(s);
+})();
+</script>
+</body>
+</html>

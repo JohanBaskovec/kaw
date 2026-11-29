@@ -7,7 +7,7 @@ Each milestone ends with something that can be checked.
 |---|---|---|
 | 0 | Planning and documentation | ✅ Done |
 | 1 | ROM analysis | ✅ Done (see `docs/ROM_ANALYSIS.md`); coverage keeps growing |
-| 2 | Native boot: desktop and web builds | Not started |
+| 2 | Native boot: desktop and web builds | ✅ Done: the whole game runs natively (still by interpreting its code) |
 | 3 | Game logic translated and verified | Not started |
 | 4 | Mouse support | Not started |
 | 5 | Native renderer | Not started |
@@ -38,14 +38,23 @@ and the plan is reviewed.
 
 ## 2. Native boot: desktop and web builds
 
-- Set up CMake and SDL, with the platform layer separated from the game core.
-- Write a per-frame main loop (required for the web build; see `CLAUDE.md`).
-- Reimplement the hardware layer: PPU (graphics), SPC700 + DSP (sound), DMA/HDMA,
-  and the controller and mouse registers.
-- Extract assets from the user's ROM at startup.
-- Get the **web build (Emscripten) working from day one**, alongside desktop.
+- ✅ CMake + SDL3, with the platform layer separated from the core (`src/core`
+  has no platform dependencies).
+- ✅ Per-frame `snes_run_frame()`; the SDL front end uses SDL's callback model.
+- ✅ Own SNES core (MIT, from public docs): 65816 with bus timing, DMA/HDMA, PPU
+  scanline renderer, SPC700 with a clean-room boot protocol (no Nintendo IPL ROM),
+  S-DSP, joypad and mouse ports.
+- ✅ No asset extraction needed yet: the core reads the user's ROM directly,
+  after checking its SHA-256.
+- ✅ Web build (Emscripten 3.1.74): ROM picked locally and remembered in IndexedDB.
+- ✅ Verified against MAME: gameplay frames pixel-identical, attract mode within
+  1–4 frames, audio loudness/spectrum match. Tests: `tests/regress.sh`,
+  `tests/web/smoke.cjs`, `tools/compare/`. CI builds all targets.
+- Known approximations: DSP interpolation kernel computed (not the hardware
+  table); hi-res/interlace not rendered (the game doesn't use them).
 
-**Done when:** the game reaches its title screen natively on desktop and in a browser.
+**Done when:** the game reaches its title screen natively on desktop and in a
+browser. Result: it goes well beyond that, the whole game is playable.
 
 ## 3. Game logic translated and verified
 

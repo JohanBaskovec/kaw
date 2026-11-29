@@ -33,11 +33,36 @@ then the output is cleaned up by hand into readable C.
 └──────────────────────────────────────────────────────────┘
 ```
 
+## Current implementation (milestone 2)
+
+Today the "game logic" layer is still the original 65816 code, run by the
+core's interpreter; milestone 3 replaces it function by function with C.
+
+| Piece | Status |
+|---|---|
+| 65816 CPU | Complete instruction set, emulation/native modes, decimal mode, per-access bus timing (`src/core/cpu.c`) |
+| Memory / I/O | LoROM map, WRAM + port, multiply/divide, NMI/IRQ, auto-joypad (`bus.c`) |
+| DMA / HDMA | All transfer modes, indirect HDMA (`dma.c`) |
+| PPU | Scanline renderer: BG modes 0–7, sprites, windows, color math, mosaic, brightness; hi-res/interlace rendered at 256 px (unused by the game) (`ppu.c`) |
+| APU | SPC700, timers, ports; boot protocol implemented in C with the real loop's timing instead of Nintendo's IPL ROM (`apu.c`) |
+| DSP | BRR voices, ADSR/GAIN, noise, pitch modulation, echo + FIR; interpolation kernel computed rather than the hardware table (`dsp.c`) |
+| Input | Joypad and SNES Mouse (32-bit report, sensitivity cycling) (`input.c`) |
+| Front ends | SDL3 desktop + web (same `main.c`), headless runner |
+
+Performance: about 9× real time on one core of the cloud container, so there's
+plenty of headroom for phones and browsers.
+
 ## Verification
 
-A reference emulator runs the original ROM alongside the native code. Both get
-the same inputs, and their RAM is compared every frame; the first difference
-points straight at a translation bug. Recorded input sessions become regression
+Milestone 2 verified the core against MAME: screenshots at the same frame
+numbers with the same inputs (gameplay frames are pixel-identical), and audio
+loudness/spectrum (`tools/compare/`). A frame-hash regression test
+(`tests/regress.sh`) guards against changes.
+
+For milestone 3, the interpreter itself becomes the reference: translated C
+functions run alongside the original code, both get the same inputs, and their
+RAM is compared every frame; the first difference points straight at a
+translation bug. Recorded input sessions become regression
 tests. This works only in faithful mode, so the faithful paths must always
 keep working.
 

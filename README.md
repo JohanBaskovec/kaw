@@ -3,7 +3,18 @@
 A fan-made native port of the 1993 SNES game **King Arthur's World**, so it runs
 directly on modern hardware instead of through an emulator.
 
-> **Status: planning.** Nothing is playable yet. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: milestone 2 done.** The game runs natively on desktop and in the browser,
+> with sound, on this project's own SNES core. The new features (mouse, widescreen,
+> zoom, editor) come in later milestones. See [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Build and play
+
+See [docs/BUILDING.md](docs/BUILDING.md). In short:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
+./build/kaw path/to/your/kaw.sfc
+```
 
 ## Planned features
 
@@ -34,6 +45,11 @@ The original game's code is translated into C and compiled for each platform.
 The SNES graphics and sound hardware are reimplemented in software. A newer
 "native renderer" draws the battlefield straight from game data, which is what
 makes widescreen and zoom possible. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Licence
+
+The code is MIT-licensed (see [LICENSE](LICENSE)). The licence covers this
+repository's code only, not the game.
 
 ## Legal
 

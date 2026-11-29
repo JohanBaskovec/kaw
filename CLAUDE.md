@@ -18,9 +18,10 @@ SNES ports) and the N64 "recomp" projects (static recompilation). See
 
 ## Current status
 
-**Milestone 1 (ROM analysis) done.** Findings: `docs/ROM_ANALYSIS.md`. Analysis
-tools are in `tools/`. Next: milestone 2 (native boot), after the user decides
-the project licence. See `docs/ROADMAP.md`.
+**Milestone 2 (native boot) done.** The whole game runs natively on desktop and
+web, on our own SNES core, still by *interpreting* the original 65816 code.
+Next: milestone 3 (translate the game logic to C, verified against the
+interpreter). See `docs/ROADMAP.md`. Licence: **MIT** (code only, never game data).
 
 ## Hard rules
 
@@ -55,16 +56,51 @@ The ROM is not in this repo. In a cloud session it comes from one of these place
 (North American v1.0, LoROM, 512 KB, unheadered; full details in `docs/ROM.md`).
 Never commit to, or change the visibility of, `kaw-rom`.
 
-## Planned tech choices
-
-These are planned, and will be confirmed in milestone 2:
+## Tech choices (confirmed in milestone 2)
 
 | Area | Choice |
 |---|---|
-| Language | C (C11), plain and portable |
-| Platform layer | SDL (SDL3 preferred) for window, input, audio, GPU |
-| Build | CMake; Emscripten for web; Gradle + Android NDK for Android |
-| Verification | Run native code and a reference emulator side by side, comparing RAM each frame |
+| Language | C (C11), plain and portable; MSVC, GCC, Clang |
+| Platform layer | SDL 3.2.10 (found, or fetched by CMake with a pinned SHA-256) |
+| Build | CMake; Emscripten 3.1.74 for web; Gradle + Android NDK for Android (later) |
+| Verification | MAME comparisons (frames, audio) now; RAM-per-frame harness in milestone 3 |
+
+## Code layout
+
+| Path | What |
+|---|---|
+| `src/core/` | SNES core, no platform deps. `snes.h` is the public API |
+| `src/core/cpu.c` | 65816 interpreter (bus timing per access) |
+| `src/core/bus.c`, `dma.c` | LoROM memory map, CPU I/O registers, DMA/HDMA |
+| `src/core/ppu.c` | PPU registers + scanline renderer (the faithful renderer) |
+| `src/core/apu.c`, `dsp.c` | SPC700, timers, clean-room boot protocol; S-DSP |
+| `src/core/input.c` | Joypad and SNES Mouse ports |
+| `src/core/sha256.c` | ROM identification (`kaw_check_rom`) |
+| `src/platform/sdl/main.c` | SDL3 front end (desktop + web), SDL callback model |
+| `src/platform/web/index.html` | Web page: ROM picker, IndexedDB, canvas |
+| `src/tools/headless.c` | `kaw-headless`: screenshots, CPU traces, audio dumps |
+| `tests/` | `regress.sh` (frame hashes), `web/smoke.cjs` (Playwright) |
+| `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |
+
+Core rules: keep `src/core` free of platform code; never add Nintendo's SPC700
+IPL ROM to the core (`apu.c` implements the protocol instead); the frame-hash
+regression test must pass, and `--update` it only after checking against MAME.
+
+## Build and test
+
+```sh
+cmake -S . -B build -DCMAKE_PREFIX_PATH=$PWD/work/deps/sdl3 && cmake --build build -j4
+tests/regress.sh                                  # frame hashes (needs rom/)
+tools/compare/compare_mame.sh "300 900 1500"      # vs MAME (needs tools/setup_mame.sh)
+source /home/user/emscripten-core/emsdk/emsdk_env.sh   # if installed in this container
+emcmake cmake -S . -B build-web && cmake --build build-web -j4
+node tests/web/smoke.cjs build-web rom/kaw.sfc work/web
+```
+
+In a fresh cloud container: SDL3 isn't packaged on Ubuntu 24.04, so either let
+CMake fetch it or build it into `work/deps/sdl3`. Emscripten: clone emsdk at tag
+3.1.74 (public repo, readable through the session's git proxy) and install it.
+Details: `docs/BUILDING.md`.
 
 ## Analysis tools (milestone 1)
 
@@ -107,5 +143,6 @@ updating, passwords (no save RAM), compression format, level map format.
 - `docs/ROM.md`: how ROMs are handled, by players and by developers
 - `docs/LEGAL.md`: legal position and the rules that keep risk low
 - `docs/ROM_ANALYSIS.md`: milestone 1 findings (memory map, systems, formats) and the milestone 2 plan
+- `docs/BUILDING.md`: building, running, tests
 
 Keep these docs updated as facts are verified or decisions change.

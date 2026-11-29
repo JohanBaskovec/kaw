@@ -22,6 +22,15 @@ King Arthur's World was developed by **Argonaut Software** and published by
 **Jaleco**. Both companies have since closed or changed hands, and it's unclear
 who holds the rights today. That doesn't make the game free to use.
 
+## Project licence
+
+The code is under the **MIT licence** (`LICENSE`). It covers this repository's
+code only. The SNES core is written from public hardware documentation, without
+code from other emulators. In particular, it doesn't contain Nintendo's 64-byte
+SPC700 boot ROM (the "IPL"): `src/core/apu.c` implements the documented upload
+protocol instead. The MAME-based analysis tools need that ROM; `tools/setup_mame.sh`
+extracts it locally into the git-ignored `work/` folder, and it's never committed.
+
 ## Rules that keep risk low
 
 1. **Never charge money or run ads.** No donations tied to the game either.

@@ -286,6 +286,10 @@ The port can add real save files on top.
 
 ## 14. Plan for milestone 2
 
+> **Done** (see `docs/ROADMAP.md`): items 1, 3 and 5 are implemented, item 4
+> turned out unnecessary, and the hybrid-execution hooks (item 2) arrive with the
+> first translated functions in milestone 3. The licence decision: MIT.
+
 Milestone 2 = "native boot": the game reaching its title screen natively on
 desktop and in a browser. Proposed approach, based on the findings above:
 

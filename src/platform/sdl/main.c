@@ -1,0 +1,306 @@
+/*
+ * SDL3 front end (desktop and web).
+ *
+ * Uses SDL's main-callback model: SDL calls kaw_init / iterate / event, so the
+ * program never owns an infinite loop (required for the web build).
+ *
+ * Controls (keyboard): arrows = D-pad, Z = B, X = A, A = Y, S = X, Q = L,
+ * W = R, Enter = Start, Right Shift / Backspace = Select.
+ * F11 or Alt+Enter = fullscreen, F2 = plug the SNES Mouse into port 1
+ * (experimental), F3 = toggle 4:3 / square pixels, Esc = quit (desktop).
+ * Gamepads work automatically (SNES layout: south = B, east = A, west = Y,
+ * north = X).
+ */
+#define SDL_MAIN_USE_CALLBACKS 1
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "sha256.h"
+#include "snes.h"
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
+#define FRAME_RATE 60.0988   /* NTSC SNES */
+
+typedef struct {
+  SDL_Window *window;
+  SDL_Renderer *renderer;
+  SDL_Texture *texture;
+  SDL_AudioStream *audio;
+  SDL_Gamepad *pad;
+  Snes *snes;
+  bool running;            /* a ROM is loaded */
+  bool square_pixels;
+  bool mouse_mode;
+  uint64_t start_ticks;    /* ns, when emulation (re)started */
+  uint64_t frames_run;
+  char status[256];
+} App;
+
+static App app;
+
+/* ---- ROM loading ---- */
+
+static bool start_rom(const uint8_t *data, size_t size) {
+  KawRomCheck c = kaw_check_rom(data, size);
+  if (c != KAW_ROM_OK) {
+    snprintf(app.status, sizeof app.status, "%s", kaw_rom_message(c));
+#ifndef __EMSCRIPTEN__
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "King Arthur's World", kaw_rom_message(c), app.window);
+#endif
+    return false;
+  }
+  if (snes_load_rom(app.snes, data, size) != SNES_ROM_OK) {
+    snprintf(app.status, sizeof app.status, "Couldn't load this ROM.");
+    return false;
+  }
+  app.running = true;
+  app.frames_run = 0;
+  app.start_ticks = SDL_GetTicksNS();
+  app.status[0] = 0;
+  return true;
+}
+
+#ifndef __EMSCRIPTEN__
+static bool load_rom_file(const char *path) {
+  size_t size = 0;
+  void *data = SDL_LoadFile(path, &size);
+  if (!data) {
+    snprintf(app.status, sizeof app.status, "Couldn't read %s", path);
+    return false;
+  }
+  bool ok = start_rom(data, size);
+  SDL_free(data);
+  return ok;
+}
+#endif
+
+#ifdef __EMSCRIPTEN__
+/* Called from index.html with a ROM the user picked (read locally, never uploaded). */
+EMSCRIPTEN_KEEPALIVE int kaw_web_load_rom(const uint8_t *data, int size) {
+  if (!app.snes) return 2;
+  if (!start_rom(data, (size_t)size)) return (int)kaw_check_rom(data, (size_t)size) == KAW_ROM_OTHER_VERSION ? 1 : 2;
+  return 0;
+}
+#else
+static void SDLCALL on_file_chosen(void *user, const char *const *files, int filter) {
+  (void)user; (void)filter;
+  if (files && files[0]) load_rom_file(files[0]);
+}
+#endif
+
+/* ---- input ---- */
+
+static uint16_t keyboard_buttons(void) {
+  const bool *k = SDL_GetKeyboardState(NULL);
+  uint16_t b = 0;
+  if (k[SDL_SCANCODE_UP]) b |= SNES_PAD_UP;
+  if (k[SDL_SCANCODE_DOWN]) b |= SNES_PAD_DOWN;
+  if (k[SDL_SCANCODE_LEFT]) b |= SNES_PAD_LEFT;
+  if (k[SDL_SCANCODE_RIGHT]) b |= SNES_PAD_RIGHT;
+  if (k[SDL_SCANCODE_Z]) b |= SNES_PAD_B;
+  if (k[SDL_SCANCODE_X]) b |= SNES_PAD_A;
+  if (k[SDL_SCANCODE_A]) b |= SNES_PAD_Y;
+  if (k[SDL_SCANCODE_S]) b |= SNES_PAD_X;
+  if (k[SDL_SCANCODE_Q]) b |= SNES_PAD_L;
+  if (k[SDL_SCANCODE_W]) b |= SNES_PAD_R;
+  if (k[SDL_SCANCODE_RETURN] && !(SDL_GetModState() & SDL_KMOD_ALT)) b |= SNES_PAD_START;
+  if (k[SDL_SCANCODE_RSHIFT] || k[SDL_SCANCODE_BACKSPACE]) b |= SNES_PAD_SELECT;
+  return b;
+}
+
+static uint16_t gamepad_buttons(void) {
+  SDL_Gamepad *g = app.pad;
+  if (!g) return 0;
+  uint16_t b = 0;
+  if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_UP)) b |= SNES_PAD_UP;
+  if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) b |= SNES_PAD_DOWN;
+  if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) b |= SNES_PAD_LEFT;
+  if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) b |= SNES_PAD_RIGHT;
+  if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_SOUTH)) b |= SNES_PAD_B;
+  if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_EAST)) b |= SNES_PAD_A;
+  if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_WEST)) b |= SNES_PAD_Y;
+  if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_NORTH)) b |= SNES_PAD_X;
+  if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) b |= SNES_PAD_L;
+  if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) b |= SNES_PAD_R;
+  if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_START)) b |= SNES_PAD_START;
+  if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_BACK)) b |= SNES_PAD_SELECT;
+  /* left stick as D-pad */
+  int x = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX), y = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY);
+  if (x < -16000) b |= SNES_PAD_LEFT;
+  if (x > 16000) b |= SNES_PAD_RIGHT;
+  if (y < -16000) b |= SNES_PAD_UP;
+  if (y > 16000) b |= SNES_PAD_DOWN;
+  return b;
+}
+
+static void set_mouse_mode(bool on) {
+  app.mouse_mode = on;
+  snes_set_device(app.snes, 0, on ? SNES_DEVICE_MOUSE : SNES_DEVICE_JOYPAD);
+  SDL_SetWindowRelativeMouseMode(app.window, on);
+}
+
+/* ---- SDL callbacks ---- */
+
+SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
+  (void)appstate;
+  SDL_SetAppMetadata("King Arthur's World", "0.2", "kaw");
+  if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
+    SDL_Log("SDL_Init failed: %s", SDL_GetError());
+    return SDL_APP_FAILURE;
+  }
+  if (!SDL_CreateWindowAndRenderer("King Arthur's World", 256 * 3 * 8 / 7, 224 * 3,
+                                   SDL_WINDOW_RESIZABLE, &app.window, &app.renderer)) {
+    SDL_Log("window failed: %s", SDL_GetError());
+    return SDL_APP_FAILURE;
+  }
+  SDL_SetRenderVSync(app.renderer, 1);
+  app.texture = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                  SNES_WIDTH, SNES_HEIGHT);
+  SDL_SetTextureScaleMode(app.texture, SDL_SCALEMODE_NEAREST);
+
+  SDL_AudioSpec spec = { SDL_AUDIO_S16, 2, SNES_AUDIO_RATE };
+  app.audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+  if (app.audio) SDL_ResumeAudioStreamDevice(app.audio);
+  else SDL_Log("no audio: %s", SDL_GetError());
+
+  app.snes = snes_create();
+  snprintf(app.status, sizeof app.status, "Choose your King Arthur's World (USA) ROM");
+#ifndef __EMSCRIPTEN__
+  if (argc > 1) {
+    load_rom_file(argv[1]);
+  } else {
+    static const SDL_DialogFileFilter filters[] = { { "SNES ROM", "sfc;smc" }, { "All files", "*" } };
+    SDL_ShowOpenFileDialog(on_file_chosen, NULL, app.window, filters, 2, NULL, false);
+  }
+#else
+  (void)argc; (void)argv;
+  EM_ASM({ if (Module.kawReady) Module.kawReady(); });
+#endif
+  return SDL_APP_CONTINUE;
+}
+
+static void draw_frame(void) {
+  SDL_SetRenderDrawColor(app.renderer, 0, 0, 0, 255);
+  SDL_RenderClear(app.renderer);
+  if (app.running) {
+    SDL_UpdateTexture(app.texture, NULL, snes_framebuffer(app.snes), SNES_WIDTH * 4);
+    int w, h;
+    SDL_GetRenderOutputSize(app.renderer, &w, &h);
+    /* faithful mode: the SNES image is shown at 4:3 (or with square pixels) */
+    float aspect = app.square_pixels ? (256.0f / 224.0f) : (4.0f / 3.0f);
+    float dw = (float)w, dh = dw / aspect;
+    if (dh > h) { dh = (float)h; dw = dh * aspect; }
+    SDL_FRect dst = { (w - dw) / 2, (h - dh) / 2, dw, dh };
+    SDL_RenderTexture(app.renderer, app.texture, NULL, &dst);
+  } else if (app.status[0]) {
+    SDL_SetRenderDrawColor(app.renderer, 230, 200, 80, 255);
+    SDL_SetRenderScale(app.renderer, 2, 2);
+    SDL_RenderDebugText(app.renderer, 8, 8, app.status);
+    SDL_SetRenderScale(app.renderer, 1, 1);
+  }
+  SDL_RenderPresent(app.renderer);
+}
+
+/* Test hook: KAW_SCREENSHOT=frames:path.bmp saves the window after that many
+ * emulated frames and exits. */
+static SDL_AppResult maybe_screenshot(void) {
+  static int want = -1;
+  static char path[512];
+  if (want == -1) {
+    const char *e = SDL_getenv("KAW_SCREENSHOT");
+    want = 0;
+    if (e && SDL_strchr(e, ':')) { want = SDL_atoi(e); SDL_strlcpy(path, SDL_strchr(e, ':') + 1, sizeof path); }
+  }
+  if (want > 0 && app.running && app.frames_run >= (uint64_t)want) {
+    SDL_Surface *shot = SDL_RenderReadPixels(app.renderer, NULL);
+    if (shot) { SDL_SaveBMP(shot, path); SDL_DestroySurface(shot); }
+    return SDL_APP_SUCCESS;
+  }
+  return SDL_APP_CONTINUE;
+}
+
+SDL_AppResult SDL_AppIterate(void *appstate) {
+  (void)appstate;
+  if (app.running) {
+    /* run as many frames as real time requires (at most 4 per call) */
+    uint64_t elapsed = SDL_GetTicksNS() - app.start_ticks;
+    uint64_t due = (uint64_t)((double)elapsed * FRAME_RATE / 1e9);
+    if (due > app.frames_run + 4) app.frames_run = due - 4;   /* after a stall, don't fast-forward */
+    while (app.frames_run < due) {
+      if (!app.mouse_mode) snes_set_joypad(app.snes, 0, keyboard_buttons() | gamepad_buttons());
+      snes_run_frame(app.snes);
+      app.frames_run++;
+      int16_t buf[2048 * 2];
+      int n;
+      while ((n = snes_audio_read(app.snes, buf, 2048)) > 0) {
+        /* keep latency bounded: drop audio if more than ~100 ms is queued */
+        if (app.audio && SDL_GetAudioStreamQueued(app.audio) < SNES_AUDIO_RATE * 4 / 10)
+          SDL_PutAudioStreamData(app.audio, buf, n * 4);
+      }
+    }
+  }
+  draw_frame();
+  return maybe_screenshot();
+}
+
+SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
+  (void)appstate;
+  switch (e->type) {
+  case SDL_EVENT_QUIT:
+    return SDL_APP_SUCCESS;
+  case SDL_EVENT_KEY_DOWN:
+    if (e->key.repeat) break;
+#ifndef __EMSCRIPTEN__
+    if (e->key.scancode == SDL_SCANCODE_ESCAPE) {
+      if (app.mouse_mode) set_mouse_mode(false);
+      else return SDL_APP_SUCCESS;
+    }
+#endif
+    if (e->key.scancode == SDL_SCANCODE_F11 ||
+        (e->key.scancode == SDL_SCANCODE_RETURN && (e->key.mod & SDL_KMOD_ALT))) {
+      bool fs = SDL_GetWindowFlags(app.window) & SDL_WINDOW_FULLSCREEN;
+      SDL_SetWindowFullscreen(app.window, !fs);
+    }
+    if (e->key.scancode == SDL_SCANCODE_F2 && app.running) set_mouse_mode(!app.mouse_mode);
+    if (e->key.scancode == SDL_SCANCODE_F3) app.square_pixels = !app.square_pixels;
+    break;
+  case SDL_EVENT_MOUSE_MOTION:
+    if (app.mouse_mode) {
+      int b = ((e->motion.state & SDL_BUTTON_LMASK) ? 1 : 0) | ((e->motion.state & SDL_BUTTON_RMASK) ? 2 : 0);
+      snes_set_mouse(app.snes, 0, (int)e->motion.xrel, (int)e->motion.yrel, b);
+    }
+    break;
+  case SDL_EVENT_MOUSE_BUTTON_DOWN:
+  case SDL_EVENT_MOUSE_BUTTON_UP:
+    if (app.mouse_mode) {
+      SDL_MouseButtonFlags m = SDL_GetMouseState(NULL, NULL);
+      snes_set_mouse(app.snes, 0, 0, 0, ((m & SDL_BUTTON_LMASK) ? 1 : 0) | ((m & SDL_BUTTON_RMASK) ? 2 : 0));
+    }
+    break;
+  case SDL_EVENT_GAMEPAD_ADDED:
+    if (!app.pad) app.pad = SDL_OpenGamepad(e->gdevice.which);
+    break;
+  case SDL_EVENT_GAMEPAD_REMOVED:
+    if (app.pad && SDL_GetGamepadID(app.pad) == e->gdevice.which) { SDL_CloseGamepad(app.pad); app.pad = NULL; }
+    break;
+#ifndef __EMSCRIPTEN__
+  case SDL_EVENT_DROP_FILE:
+    load_rom_file(e->drop.data);
+    break;
+#endif
+  default:
+    break;
+  }
+  return SDL_APP_CONTINUE;
+}
+
+void SDL_AppQuit(void *appstate, SDL_AppResult result) {
+  (void)appstate; (void)result;
+  snes_destroy(app.snes);
+}
