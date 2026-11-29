@@ -81,6 +81,7 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/tools/headless.c` | `kaw-headless`: screenshots, CPU traces, audio dumps |
 | `tests/` | `regress.sh` (frame hashes), `web/smoke.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |
+| `wrangler.jsonc`, `tools/cloudflare-build.sh` | Web deploy to Cloudflare (Workers static assets); `main` = production |
 
 Core rules: keep `src/core` free of platform code; never add Nintendo's SPC700
 IPL ROM to the core (`apu.c` implements the protocol instead); the frame-hash

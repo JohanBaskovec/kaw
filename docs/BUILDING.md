@@ -42,30 +42,36 @@ web server (or GitHub Pages) can host. Browsers won't load WebAssembly from
 The page asks for the ROM, reads it locally, and keeps it in the browser's
 storage (IndexedDB). It's never uploaded.
 
-## Deploying the web version (Cloudflare Pages)
+## Deploying the web version (Cloudflare)
 
-`main` is the production branch: pushes to it update the live site, and other
-branches get preview URLs. Only the three web files are published, never game
-data. There are two ways to deploy; pick one.
+`main` is the production branch: pushes to it update the live site. Only the
+three web files are published, never game data. Pick one of the options below
+(using two would deploy twice).
 
-### Option A: Cloudflare's GitHub integration (no tokens)
+### Option A: Cloudflare's GitHub integration with Workers (no tokens)
 
-Cloudflare builds the site itself whenever you push.
+Cloudflare builds and deploys on every push, using `wrangler.jsonc` (a Worker
+that serves the `dist/` folder as static files).
 
-1. Cloudflare dashboard → Workers & Pages → Create → **Pages** → "Connect to Git",
-   and authorise Cloudflare's GitHub app for this repository.
-2. Build settings:
+1. Cloudflare dashboard → Workers & Pages → Create → **Import a repository**, and
+   authorise Cloudflare's GitHub app for this repository.
+2. Settings:
+   - Project name: `kaw` (must match `"name"` in `wrangler.jsonc`)
    - Production branch: `main`
-   - Framework preset: None
-   - Build command: `bash tools/cloudflare-pages-build.sh`
-   - Build output directory: `dist`
-3. Save and deploy. The site appears at `<project>.pages.dev`; pull requests get
-   preview links automatically.
+   - Build command: `bash tools/cloudflare-build.sh`
+   - Deploy command: `npx wrangler deploy`
+   - Non-production branch deploy command (for preview URLs, optional):
+     `npx wrangler versions upload`
+3. Save and deploy. The site appears at `kaw.<your-subdomain>.workers.dev`; add a
+   custom domain under the Worker's Settings → Domains & Routes.
 
 The build script installs what Cloudflare's build machines lack (CMake and Ninja
-through pip, Emscripten 3.1.74 through emsdk), so each build takes a few
-minutes. With this option, don't add the wrangler secrets below, or both would
-deploy.
+through pip, Emscripten 3.1.74 through emsdk), so each build takes a few minutes.
+
+**Pages instead of Workers:** if your dashboard still offers Pages ("Looking to
+deploy Pages?" or a Pages tab), connect the repository there with build command
+`bash tools/cloudflare-build.sh` and output directory `dist`. Pages ignores
+`wrangler.jsonc` (it warns that `pages_build_output_dir` is missing).
 
 ### Option B: GitHub Actions + wrangler
 
@@ -86,9 +92,10 @@ The first deploy creates the Pages project. The URL appears in the run summary.
 ### Manual deploy from your own machine
 
 ```sh
-bash tools/cloudflare-pages-build.sh          # or build as above and copy the 3 files to dist/
+bash tools/cloudflare-build.sh     # builds dist/
 npx wrangler login
-npx wrangler pages deploy dist --project-name=kaw --branch=main
+npx wrangler deploy                # Workers (uses wrangler.jsonc)
+# or: npx wrangler pages deploy dist --project-name=kaw --branch=main
 ```
 
 ## Headless runner (testing and debugging)

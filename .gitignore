@@ -46,6 +46,7 @@ work/
 __pycache__/
 *.pyc
 
-# --- Web deploy build (tools/cloudflare-pages-build.sh) ---
+# --- Web deploy build (tools/cloudflare-build.sh) ---
 .emsdk/
 dist/
+.wrangler/

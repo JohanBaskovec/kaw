@@ -1,6 +1,7 @@
 #!/bin/bash
-# Build command for Cloudflare Pages' GitHub integration (or any clean Linux box).
-#   Build command:   bash tools/cloudflare-pages-build.sh
+# Build command for Cloudflare's GitHub integration (Workers Builds or Pages) or
+# any clean Linux box.
+#   Build command:   bash tools/cloudflare-build.sh
 #   Output directory: dist
 # Installs what Cloudflare's build image lacks (CMake, Ninja via pip; Emscripten
 # via emsdk, pinned), builds the web version, and copies only the three web

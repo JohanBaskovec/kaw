@@ -1,0 +1,12 @@
+// Cloudflare Workers config: publishes the web version as static files.
+// Used by Cloudflare's GitHub integration (Workers Builds) with:
+//   Build command:  bash tools/cloudflare-build.sh
+//   Deploy command: npx wrangler deploy
+// dist/ holds only index.html, kaw.js and kaw.wasm: never game data.
+{
+  "name": "kaw",
+  "compatibility_date": "2025-04-01",
+  "assets": {
+    "directory": "./dist"
+  }
+}
