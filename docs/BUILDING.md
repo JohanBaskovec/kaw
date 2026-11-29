@@ -42,6 +42,40 @@ web server (or GitHub Pages) can host. Browsers won't load WebAssembly from
 The page asks for the ROM, reads it locally, and keeps it in the browser's
 storage (IndexedDB). It's never uploaded.
 
+## Deploying the web version (Cloudflare Pages)
+
+CI deploys automatically with wrangler (job `deploy-web` in
+`.github/workflows/build.yml`) once the repository has two secrets. Until then
+the job is skipped.
+
+One-time setup:
+
+1. In Cloudflare: My Profile → API Tokens → Create Token → "Create Custom Token"
+   with the permission **Account → Cloudflare Pages → Edit** (for your account).
+2. Note your **Account ID** (Cloudflare dashboard, Workers & Pages, right sidebar).
+3. In GitHub: the repository's Settings → Secrets and variables → Actions → New
+   repository secret: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+4. Optional: a repository *variable* `CLOUDFLARE_PAGES_PROJECT` to use a project
+   name other than `kaw` (it becomes `<name>.pages.dev`).
+
+Then every push builds and deploys:
+
+- pushes to the repository's **default branch** update the production site
+  (`https://kaw.pages.dev`, plus any custom domain you attach in Cloudflare);
+- pushes to **other branches** get a preview URL (`https://<branch>.kaw.pages.dev`).
+
+The URL appears in the run's summary on GitHub. The first deploy creates the
+Pages project, with the default branch as its production branch. Only the
+three web files are uploaded: never game data.
+
+Manual deploy from your own machine:
+
+```sh
+mkdir -p dist && cp build-web/index.html build-web/kaw.js build-web/kaw.wasm dist/
+npx wrangler login
+npx wrangler pages deploy dist --project-name=kaw
+```
+
 ## Headless runner (testing and debugging)
 
 `build/kaw-headless` runs the game without a window:
