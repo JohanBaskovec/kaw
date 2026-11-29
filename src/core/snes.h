@@ -91,6 +91,7 @@ enum {
   SNES_NATIVE_RTL = 0,        /* returns with RTL (called by JSL) */
   SNES_NATIVE_RTS = 1,        /* returns with RTS (called by JSR) */
   SNES_NATIVE_FLAGS_DEAD = 2, /* callers don't read N/V/Z/C after the return */
+  SNES_NATIVE_AXY_DEAD = 4,   /* callers don't read A, X, Y or N/V/Z/C after the return */
 };
 void snes_set_native(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, unsigned flags);
 void snes_set_native_mode(Snes *s, SnesNativeMode mode);

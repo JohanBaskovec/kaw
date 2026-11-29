@@ -11,5 +11,8 @@ void kaw_install_natives(Snes *s);
 void kaw_decompress(Snes *s);          /* 02:E108 */
 void kaw_obj_alloc(Snes *s);           /* 0E:8FCF */
 void kaw_obj_free(Snes *s);            /* 0E:8FF9 */
+void kaw_draw_object(Snes *s);         /* 0F:F400 */
+void kaw_grid_clear(Snes *s);          /* 04:B80A */
+void kaw_grid_mark(Snes *s);           /* 04:B915 */
 
 #endif

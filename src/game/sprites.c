@@ -1,0 +1,179 @@
+/*
+ * 0F:F400  Draw one object into the sprite buffer.
+ *
+ * Called by 0F:ECAD for each active object (index Y into the active list at
+ * $0665). Positions are made screen-relative using the camera (dp $9E = X,
+ * dp $A2 = Y); objects outside the visible area are skipped:
+ *   X - camera X must be in -18..253, Y - camera Y - 1 below 170.
+ * (Widescreen will need these limits widened: see docs/ARCHITECTURE.md.)
+ *
+ * Sprite buffer (DB-relative, DB maps it to low WRAM):
+ *   $1C81,y  x (8 bits), $1C82,y  y (8 bits), $1C83,y  tile/attributes (16 bits)
+ *            next free byte in dp $4D (buffer full at $1E0)
+ *   $1EA1,y  size bit, $1F21,y  "x is negative" flag; index in dp $4F
+ *            (both stored as 16-bit words at byte steps, as the original does)
+ *
+ * Object fields used ($nn,x with X = object pointer): $00 x, $04 y,
+ * $10 tile/attributes, $22 attribute bits (bit 14 picks the part table),
+ * $28/$2A/$2C animation timer / step / period, $29 (low byte copied to dp $08),
+ * $2E part list pointer (0 = single sprite), $32 flags, $3C size.
+ *
+ * Multi-part objects use 9-byte part records in one of two tables (DB:$93B3 or
+ * DB:$BE66): +0 flags (bits 0-4 non-zero = a part; bit 1 = take the palette /
+ * priority bits from the object; terminator: bit 6 = also draw the object's own
+ * sprite, bit 7 = jump to a new list), +1 dx, +3 dy, +5 tile/attributes, +7 size.
+ * Two quirks are kept as in the original: the "fixed position" variant reads
+ * offsets from the $BE66 table whatever table is selected, and the end-of-list
+ * check always reads the $93B3 table.
+ *
+ * Callers reload every register afterwards, so only memory effects matter
+ * (registered with SNES_NATIVE_AXY_DEAD).
+ */
+#include "kaw_game.h"
+
+typedef struct { Snes *s; uint32_t db; uint16_t d; } Ctx;
+
+static uint16_t dp16(Ctx *k, uint8_t off) { return nat_r16(k->s, (uint16_t)(k->d + off)); }
+static uint8_t dp8(Ctx *k, uint8_t off) { return nat_r8(k->s, (uint16_t)(k->d + off)); }
+static void set_dp16(Ctx *k, uint8_t off, uint16_t v) {
+  nat_w8(k->s, (uint16_t)(k->d + off), v & 0xFF);
+  nat_w8(k->s, (uint16_t)(k->d + off + 1), v >> 8);
+}
+/* $off,x : direct page indexed (the object's fields) */
+static uint16_t field(Ctx *k, uint16_t obj, uint8_t off) { return nat_r16(k->s, (uint16_t)(k->d + off + obj)); }
+static uint8_t field8(Ctx *k, uint16_t obj, uint8_t off) { return nat_r8(k->s, (uint16_t)(k->d + off + obj)); }
+static void set_field(Ctx *k, uint16_t obj, uint8_t off, uint16_t v) {
+  nat_w8(k->s, (uint16_t)(k->d + off + obj), v & 0xFF);
+  nat_w8(k->s, (uint16_t)(k->d + off + obj + 1), v >> 8);
+}
+/* DB-relative absolute addressing, abs,x / abs,y included */
+static uint16_t abs16(Ctx *k, uint16_t a, uint16_t idx) { return nat_r16(k->s, (k->db + a + idx) & 0xFFFFFF); }
+static void set_abs16(Ctx *k, uint16_t a, uint16_t idx, uint16_t v) { nat_w16(k->s, (k->db + a + idx) & 0xFFFFFF, v); }
+static void set_abs8(Ctx *k, uint16_t a, uint16_t idx, uint8_t v) { nat_w8(k->s, (k->db + a + idx) & 0xFFFFFF, v); }
+
+/* F6B1: the object's own sprite at ($45, $47) */
+static void emit_single(Ctx *k, uint16_t obj) {
+  uint16_t y = dp16(k, 0x4D);
+  set_abs8(k, 0x1C82, y, dp8(k, 0x47));
+  set_abs8(k, 0x1C81, y, dp8(k, 0x45));
+  y += 2;
+  set_abs16(k, 0x1C81, y, field(k, obj, 0x10) | field(k, obj, 0x22));
+  y += 2;
+  if (y == 0x01E0) return;
+  set_dp16(k, 0x4D, y);
+  y = dp16(k, 0x4F);
+  set_abs16(k, 0x1EA1, y, field(k, obj, 0x3C) & 1);
+  set_abs16(k, 0x1F21, y, dp16(k, 0x51));
+  set_dp16(k, 0x4F, (uint16_t)(y + 1));
+}
+
+/* F40F: cull and draw a single-sprite object */
+static void draw_single(Ctx *k, uint16_t obj) {
+  uint16_t a = (uint16_t)(field(k, obj, 0x00) - dp16(k, 0x9E));
+  if (a & 0x8000) {
+    set_dp16(k, 0x51, (uint16_t)(dp16(k, 0x51) + 1));
+    if (a < 0xFFEE) return;
+  } else if (a >= 0x00FE) {
+    return;
+  }
+  set_dp16(k, 0x45, a);
+  a = (uint16_t)(field(k, obj, 0x04) - dp16(k, 0xA2) - 1);
+  if (a >= 0x00AA) return;
+  set_dp16(k, 0x47, a);
+  emit_single(k, obj);
+}
+
+/* F442: end of a part list (x points at the terminating record) */
+static void end_of_parts(Ctx *k, uint16_t x) {
+  uint16_t obj = dp16(k, 0x59);
+  if (abs16(k, 0x010E, 0) == 1) {
+    if (!(abs16(k, 0x93B3, x) & 0x0080)) {
+      set_field(k, obj, 0x2E, (uint16_t)(x + 1));            /* continue after this record */
+    } else if (!(field(k, obj, 0x32) & 0x0020)) {
+      set_field(k, obj, 0x2E, 0);                              /* animation done */
+    } else {
+      set_field(k, obj, 0x2E, abs16(k, 0x93B4, x));           /* loop to another list */
+    }
+  }
+  if (abs16(k, 0x93B3, x) & 0x0040) draw_single(k, obj);
+}
+
+/* F4DF / F5D1: draw the parts of the list at x in table `base` */
+static void draw_parts(Ctx *k, uint16_t x, uint16_t base) {
+  for (;; x = (uint16_t)(x + 9)) {
+    uint16_t y = dp16(k, 0x4D);
+    uint16_t a = abs16(k, base, x) & 0x001F;
+    if (!a) { end_of_parts(k, x); return; }
+    set_dp16(k, 0x08, a);
+    if (abs16(k, 0x0100, 0) & 0x0040) {
+      /* F55F / F651: fixed offsets, no culling (offsets always from $BE66) */
+      set_dp16(k, 0x53, 0);
+      set_dp16(k, 0x49, (uint16_t)(abs16(k, 0xBE67, x) + dp16(k, 0x45)));
+      a = (uint16_t)(abs16(k, 0xBE69, x) + dp16(k, 0x47));
+      set_abs8(k, 0x1C82, y, a & 0xFF);
+      set_abs8(k, 0x1C81, y, dp8(k, 0x49));
+      y += 2;
+      set_abs16(k, 0x1C81, y, abs16(k, 0xBE6B, x));
+      y += 2;
+      if (y == 0x01E0) continue;
+      set_dp16(k, 0x4D, y);
+    } else {
+      set_dp16(k, 0x53, 0);
+      a = (uint16_t)(abs16(k, base + 1, x) + dp16(k, 0x45) - dp16(k, 0x9E));
+      if (a & 0x8000) {
+        set_dp16(k, 0x53, (uint16_t)(dp16(k, 0x53) + 1));
+        if (a < 0xFFEE) continue;
+      } else if (a >= 0x00FE) {
+        continue;
+      }
+      set_dp16(k, 0x49, a);
+      a = (uint16_t)(abs16(k, base + 3, x) + dp16(k, 0x47) - dp16(k, 0xA2) - 1);
+      if (a >= 0x00AA) continue;
+      set_abs8(k, 0x1C82, y, a & 0xFF);
+      set_abs8(k, 0x1C81, y, dp8(k, 0x49));
+      y += 2;
+      uint16_t tile = abs16(k, base + 5, x);
+      if (dp16(k, 0x08) & 0x0002) tile = (tile & 0xF1FF) | field(k, dp16(k, 0x59), 0x22);
+      set_abs16(k, 0x1C81, y, tile);
+      y += 2;
+      if (y == 0x01E0) continue;
+      set_dp16(k, 0x4D, y);
+    }
+    /* F59D / F68F: size bit and negative-x flag */
+    uint16_t size = abs16(k, base + 7, x);
+    y = dp16(k, 0x4F);
+    set_abs16(k, 0x1EA1, y, size);
+    set_abs16(k, 0x1F21, y, dp16(k, 0x53));
+    set_dp16(k, 0x4F, (uint16_t)(y + 1));
+  }
+}
+
+/* F4A6: advance the animation timer, then draw the part list */
+static void draw_multi(Ctx *k, uint16_t obj) {
+  nat_w8(k->s, (uint16_t)(k->d + 0x08), field8(k, obj, 0x29));
+  set_abs16(k, 0x010E, 0, 0);
+  uint16_t t = (uint16_t)(field(k, obj, 0x2A) + field(k, obj, 0x28));
+  if (t >= field(k, obj, 0x2C)) {
+    set_field(k, obj, 0x28, 0);
+    set_abs16(k, 0x010E, 0, (uint16_t)(abs16(k, 0x010E, 0) + 1));   /* timer wrapped: next frame */
+  } else {
+    set_field(k, obj, 0x28, t);
+  }
+  uint16_t base = (field(k, obj, 0x22) & 0x4000) ? 0x93B3 : 0xBE66;
+  set_dp16(k, 0x59, obj);
+  set_dp16(k, 0x45, field(k, obj, 0x00));
+  set_dp16(k, 0x47, field(k, obj, 0x04));
+  set_abs16(k, 0x0100, 0, field(k, obj, 0x32));
+  draw_parts(k, field(k, obj, 0x2E), base);
+}
+
+void kaw_draw_object(Snes *s) {
+  Ctx kk = { s, (uint32_t)s->cpu.db << 16, s->cpu.d }, *k = &kk;
+  uint16_t y = s->cpu.y;
+  set_abs16(k, 0x0114, 0, y);
+  uint16_t obj = abs16(k, 0x0665, y);
+  set_dp16(k, 0x51, 0);
+  if (field(k, obj, 0x2E)) draw_multi(k, obj);
+  else draw_single(k, obj);
+  nat_rts(s);
+}

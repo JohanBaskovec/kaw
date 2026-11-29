@@ -254,6 +254,8 @@ The port can add real save files on top.
 | `$AA` | VBlank counter (main code waits on it) |
 | `$E0`–`$E1` | Jump vector for game-state dispatch |
 | `$E4` | Pointer to a special object (Arthur? *to verify*) |
+| `$9E`, `$A2` | Camera X, Y (world coordinates) |
+| `$23` | Grid offset, cycles 0/4/8/12 each frame (occupancy grid) |
 | `$F6` | Joypad 1 |
 | `$FE` | **Current level ID** |
 | `$05B7` | Object free list |
@@ -261,6 +263,8 @@ The port can add real save files on top.
 | `$07E7`–`$1C7C` | Object pool (84 × `$3E` bytes) |
 | `$1FB1`–`$1FC1` | Mouse driver state (§4) |
 | `7E:2000`–`7E:9FFF` | Level map (128 × 128 tilemap) |
+| `7E:A000`–`7E:DFFF` | Object occupancy grid (object pointer per cell) |
+| `$1C81`–`$1E60` | Sprite buffer (x, y, tile/attributes), dp `$4D` = fill index |
 | `7E:B3B8`–`7E:C3B7` | Decompressor ring buffer |
 | `7E:F368` | BG3 (HUD/text) tilemap buffer, 2 KB |
 | `7F:6465` | Game state after a level (index into `00:8572`) |
@@ -272,8 +276,9 @@ The port can add real save files on top.
 - **Unit/object placement data** for each level (needed by the level editor).
 - **Tile attributes** (collision, ladders, water) and the full tile-set layout.
 - **Password algorithm.**
-- **Camera variable** and the BG1 scroll path (scroll isn't written by CPU
-  stores; probably DMA'd to the PPU registers or HDMA).
+- BG1 scroll path (scroll isn't written by CPU stores; probably DMA'd to the
+  PPU registers or HDMA). The camera itself is dp `$9E` (X) / `$A2` (Y), found
+  while translating the sprite builder `0F:F400` (milestone 3).
 - Meaning of the per-level values in `03:F50C`+ and `0B:D4EC`.
 - Unit of object coordinates.
 - Remaining ~30% of the code. It's reachable through handler tables and

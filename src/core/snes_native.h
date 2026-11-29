@@ -43,6 +43,13 @@ static inline void nat_rts(Snes *s) {
   c->s++; uint16_t hi = nat_r8(s, c->s);
   c->pc = (uint16_t)((lo | (hi << 8)) + 1);
 }
+/* Calls an original routine (JSL to a 24-bit address / JSR within the current
+ * bank) from native code; returns when it does. Registers and flags are
+ * whatever the routine leaves, as after a real call. Translated callees are
+ * run natively when native mode is on. */
+void nat_call_long(Snes *s, uint32_t addr);
+void nat_call_near(Snes *s, uint16_t addr);
+
 /* Charges CPU time (master cycles) for work done natively, optional. */
 static inline void nat_charge(Snes *s, uint32_t master_cycles) { bus_advance(s, master_cycles); }
 

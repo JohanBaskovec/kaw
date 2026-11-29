@@ -12,8 +12,9 @@
  *     -a PATH.raw        dump audio (stereo s16le, 32 kHz)
  *     -l LEVEL           start this level ($FE value, e.g. 1 = Real World 1) when
  *                        the game is started (press Start from frame 700)
- *     -p PATH            write a CPU profile (master cycles per ROM offset, binary
- *                        uint32 array); summarise with tools/analysis/profile.py
+ *     -p PATH[:FRAME]    write a CPU profile (master cycles per ROM offset, binary
+ *                        uint32 array), from FRAME on (default 1); summarise with
+ *                        tools/analysis/profile.py
  *     -N MODE            native (translated) code: off, on, verify (default on)
  *     -x SPEED           simulate playing at SPEED (e.g. 2) with "music at
  *                        normal speed": per 1/60 s of simulated real time, run
@@ -77,6 +78,7 @@ int main(int argc, char **argv) {
   double speed = 1.0;
   const char *profile_path = NULL;
   uint32_t *profile = NULL;
+  int profile_from = 1;
   SnesNativeMode native = SNES_NATIVE_ON;
   for (int i = 2; i < argc; i++) {
     if (!strcmp(argv[i], "-n") && i + 1 < argc) frames = atoi(argv[++i]);
@@ -98,7 +100,11 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "-m")) mouse = 1;
     else if (!strcmp(argv[i], "-x") && i + 1 < argc) speed = atof(argv[++i]);
     else if (!strcmp(argv[i], "-l") && i + 1 < argc) warp_level = atoi(argv[++i]);
-    else if (!strcmp(argv[i], "-p") && i + 1 < argc) profile_path = argv[++i];
+    else if (!strcmp(argv[i], "-p") && i + 1 < argc) {
+      profile_path = argv[++i];
+      char *c = strrchr(profile_path, ':');
+      if (c) { profile_from = atoi(c + 1); *c = 0; }
+    }
     else if (!strcmp(argv[i], "-N") && i + 1 < argc) {
       const char *m = argv[++i];
       native = !strcmp(m, "off") ? SNES_NATIVE_OFF : !strcmp(m, "verify") ? SNES_NATIVE_VERIFY : SNES_NATIVE_ON;
@@ -121,7 +127,7 @@ int main(int argc, char **argv) {
   if (mouse) snes_set_device(s, 0, SNES_DEVICE_MOUSE);
   kaw_install_natives(s);
   if (warp_level) snes_set_exec_hook(s, 0x0DF63C, warp_hook, NULL);
-  if (profile_path) { profile = calloc(size, sizeof *profile); snes_set_profile(s, profile, size); }
+  if (profile_path) profile = calloc(size, sizeof *profile);
   snes_set_native_mode(s, native);
   snes_set_native_report(s, on_report, NULL);
   if (trace_file) snes_set_trace(s, on_trace, NULL);
@@ -143,6 +149,7 @@ int main(int argc, char **argv) {
         if (snes_audio_decoupled_active(s)) snes_audio_run(s, n);
       }
     }
+    if (profile && fr == profile_from) snes_set_profile(s, profile, size);
     for (int k = 0; k < ninputs; k++) if (inputs[k].frame == fr) buttons = inputs[k].buttons;
     if (mouse) snes_set_mouse(s, 0, 0, 0, (buttons & SNES_PAD_A) ? 1 : 0);
     else snes_set_joypad(s, 0, buttons);

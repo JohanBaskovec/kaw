@@ -85,13 +85,30 @@ with MAME and the frame-hash test use `off` mode.
 
 ## Status
 
-| Address | Function | Calls checked | Notes |
-|---|---|---|---|
-| `02:E108` | `kaw_decompress` | 234 (all 26 levels) | includes `02:E216`, `02:E68E`; ≈17% of CPU work in level-loading runs |
-| `0E:8FCF` | `kaw_obj_alloc` | 3,387 (all levels) | object slot allocator |
-| `0E:8FF9` | `kaw_obj_free` | 1,520 (all levels) | object slot free |
+Gameplay profile (5 levels, frames 2000-6000): interpreted working CPU time
+went from 178 s (`-N off`) to 75 s (`-N on`), i.e. **about 58% of the gameplay
+work now runs as native C**.
 
-Next candidates by CPU time (working time, 4-level profile):
-`0D:E1B9` region (~14%, level-map streaming), `0F:F400` (~12%),
-`04:B915` / `04:B80A` (~15%, per-object loops, probably sprite building),
-`00:801E` NMI handlers (~4%).
+| Address | Function | Calls checked (all 26 levels) | Notes |
+|---|---|---|---|
+| `02:E108` | `kaw_decompress` | 234 | includes `02:E216`, `02:E68E`; level loading |
+| `0E:8FCF` | `kaw_obj_alloc` | 3,364 | object slot allocator |
+| `0E:8FF9` | `kaw_obj_free` | 1,520 | object slot free |
+| `0F:F400` | `kaw_draw_object` | 140,315 | sprite builder, camera culling; ~20% of gameplay work |
+| `04:B80A` | `kaw_grid_clear` | 7,449 | occupancy grid: clear cells; ~9% |
+| `04:B915` | `kaw_grid_mark` | 7,427 | occupancy grid: mark cells, collisions via `0E:C107` (still original, called with `nat_call_long`); ~13% |
+
+Lessons so far:
+- Native code that calls an original routine must give it the registers and
+  flags the original call had: `0E:C107` misbehaved until A/X/Y and the flags
+  matched (the verifier pinpointed the fields it wrote differently).
+- Carries can survive across loop iterations and even from called routines
+  (`04:B915`'s `adc $23` without `clc`); track them.
+
+Next candidates (share of the remaining interpreted gameplay work):
+`0F:ECAD` (12.8%, sprite buffer finishing / high table), `00:801E` NMI
+handlers (12.6%), `0E:875F` object update dispatcher (6.4%), `0E:AE6D`,
+`0E:A136`, `04:CFBD`, `0E:AC25`/`AC49`/`AC73` (3-5% each).
+
+Findings from translating: the camera position is dp `$9E` (X) / `$A2` (Y);
+`0F:F400`'s culling limits are where widescreen has to widen the view.

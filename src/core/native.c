@@ -153,10 +153,13 @@ static int compare(struct NativeTable *t, const Native *n, const Snes *a, const 
 #define DIFF(...) do { if (diffs < max_lines && t->reported < 400) { snprintf(line, sizeof line, __VA_ARGS__); \
     report(t, "  %s", line); t->reported++; } diffs++; } while (0)
   const Cpu *ca = &a->cpu, *cb = &b->cpu;
-  uint8_t pmask = (n->flags & SNES_NATIVE_FLAGS_DEAD) ? (FLAG_M | FLAG_X | FLAG_I | FLAG_D) : 0xFF;
-  if (ca->a != cb->a) DIFF("A: original %04X, native %04X", ca->a, cb->a);
-  if (ca->x != cb->x) DIFF("X: original %04X, native %04X", ca->x, cb->x);
-  if (ca->y != cb->y) DIFF("Y: original %04X, native %04X", ca->y, cb->y);
+  bool axy_dead = n->flags & SNES_NATIVE_AXY_DEAD;
+  uint8_t pmask = (n->flags & (SNES_NATIVE_FLAGS_DEAD | SNES_NATIVE_AXY_DEAD)) ? (FLAG_M | FLAG_X | FLAG_I | FLAG_D) : 0xFF;
+  if (!axy_dead) {
+    if (ca->a != cb->a) DIFF("A: original %04X, native %04X", ca->a, cb->a);
+    if (ca->x != cb->x) DIFF("X: original %04X, native %04X", ca->x, cb->x);
+    if (ca->y != cb->y) DIFF("Y: original %04X, native %04X", ca->y, cb->y);
+  }
   if (ca->s != cb->s) DIFF("S: original %04X, native %04X", ca->s, cb->s);
   if (ca->d != cb->d) DIFF("D: original %04X, native %04X", ca->d, cb->d);
   if (ca->db != cb->db) DIFF("DB: original %02X, native %02X", ca->db, cb->db);
@@ -236,3 +239,25 @@ bool native_dispatch(Snes *s, uint32_t pc24) {
   }
   return false;
 }
+
+/* Calls an original (interpreted) routine from native code, like JSL/JSR: the
+ * return address pushed points back at the native function's entry, and the
+ * interpreter runs until the routine returns to it. Line events and NMIs are
+ * held back meanwhile, so the native function stays uninterrupted. */
+static void call_original(Snes *s, uint32_t addr, bool jsl) {
+  Cpu *c = &s->cpu;
+  uint8_t pb = c->pb;
+  uint16_t pc = c->pc, ret = (uint16_t)(pc - 1);
+  if (jsl) { bus_write_a(s, c->s, pb); c->s--; }
+  bus_write_a(s, c->s, ret >> 8); c->s--;
+  bus_write_a(s, c->s, ret & 0xFF); c->s--;
+  uint16_t sp_after = (uint16_t)(c->s + (jsl ? 3 : 2));
+  c->pb = jsl ? (uint8_t)(addr >> 16) : pb;
+  c->pc = (uint16_t)addr;
+  bool nmi = c->nmi_pending;
+  c->nmi_pending = false;
+  while (!(c->pc == pc && c->pb == pb && c->s == sp_after)) cpu_step(s);
+  c->nmi_pending = c->nmi_pending || nmi;
+}
+void nat_call_long(Snes *s, uint32_t addr) { call_original(s, addr, true); }
+void nat_call_near(Snes *s, uint16_t addr) { call_original(s, addr, false); }
