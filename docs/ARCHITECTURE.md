@@ -1,0 +1,123 @@
+# Architecture
+
+Planned design. Details marked *(to verify)* depend on the ROM analysis in milestone 1.
+
+## Approach: translation plus hardware reimplementation
+
+There are two well-known ways to bring a console game to native code:
+
+- **Static recompilation ("recomp")**: a tool translates the machine code into C
+  automatically. This approach is popular for N64 games (e.g. Zelda64Recomp).
+- **Reverse-engineered port**: the game logic is rewritten as readable C that
+  behaves exactly like the original (e.g. snesrev's `zelda3`, `smw`).
+
+SNES code is harder to translate automatically than N64 code, for two reasons:
+
+- The 65816 CPU switches accumulator and index register widths (8/16-bit, the
+  M/X flags) while the game runs, so the same bytes can mean different instructions.
+- Games make heavy use of indirect jumps through tables, and mix code with data.
+
+So this project combines both: tools do as much of the translation as possible,
+then the output is cleaned up by hand into readable C.
+
+```
+┌──────────────────────────────────────────────────────────┐
+│ Game logic (C, translated from 65816)                    │
+├──────────────────────────────────────────────────────────┤
+│ Hardware layer                                           │
+│  PPU (graphics) · SPC700+DSP (sound) · DMA/HDMA · input  │
+│  + Native renderer (milestone 5)                         │
+├──────────────────────────────────────────────────────────┤
+│ Platform layer (SDL)                                     │
+│  Windows · macOS · Linux · Android · Web (Emscripten)    │
+└──────────────────────────────────────────────────────────┘
+```
+
+## Verification
+
+A reference emulator runs the original ROM alongside the native code. Both get
+the same inputs, and their RAM is compared every frame; the first difference
+points straight at a translation bug. Recorded input sessions become regression
+tests. This works only in faithful mode, so the faithful paths must always
+keep working.
+
+## Renderers
+
+### Faithful renderer (PPU reimplementation)
+
+Draws exactly what the SNES would: 256×224, from emulated video memory (VRAM),
+background layers and sprites. Used for verification and for players who want
+the original look.
+
+### Native renderer
+
+The SNES keeps only a small window of the level in VRAM and loads new strips as
+the camera scrolls. Zooming out or widening the view past that window would show
+garbage. The native renderer avoids this by drawing **directly from the game's
+map and unit data**, which enables:
+
+- **Widescreen at any aspect ratio**: just a wider view of the map.
+- **Smooth zoom**: any view size, with sub-pixel camera movement.
+- **Editor preview**: the level editor uses the same renderer.
+- **HUD as a separate layer**: drawn sharp and correctly sized regardless of zoom.
+
+Pixel art at fractional zoom shimmers. The fix is to draw at a whole-number
+scale, then smoothly filter down or up to the final size.
+
+### Game logic changes needed for a wider view
+
+- The game probably hides units and effects outside its 256-pixel screen; that
+  culling has to be widened.
+- Camera limits at map edges need adjusting.
+- The game may stop updating off-screen units *(to verify)*. If so, zoomed-out
+  views would show frozen units, and that logic needs changing.
+
+## Input
+
+- **Mouse**: the game is believed to support the official SNES Mouse *(to verify)*.
+  If so, PC mouse input is fed into the game's existing mouse-reading code. An
+  optional absolute-cursor mode places the cursor exactly where the real mouse
+  is. On the web, pointer lock is available.
+- **Touch** (Android and mobile web): tap = click, drag = pan, pinch = zoom,
+  long-press / two-finger tap = second mouse button.
+- **Gamepad**: through SDL on all platforms.
+- All pointer input is mapped through the current zoom and camera.
+
+## Platform targets
+
+All from one codebase.
+
+| Target | Toolchain | Notes |
+|---|---|---|
+| Windows, macOS, Linux | CMake + SDL | Main development target |
+| Web | Emscripten + SDL | Testable in this cloud environment with headless Chromium |
+| Android | Gradle + NDK + SDL | APK, sideloaded |
+| iOS | possible later | Install restrictions make it less practical |
+
+### Web build constraints
+
+These are hard requirements from the start (also listed in `CLAUDE.md`):
+
+1. **Per-frame main loop.** Browsers forbid infinite loops; the platform layer
+   calls a "run one frame" function (`emscripten_set_main_loop`).
+2. **Single-threaded.** Threads need `SharedArrayBuffer`, which needs COOP/COEP
+   headers that GitHub Pages cannot send.
+3. **Audio after a user gesture.** Browsers block audio until the first click or
+   tap, so the game shows a "click to start" screen.
+
+Storage on the web: ROM, saves and settings live in browser storage (IndexedDB).
+Custom levels are downloaded and uploaded as files.
+
+## Level editor
+
+- Built into the game as a mode, so it reuses the renderer and the mouse input.
+- Custom levels are separate files holding only author-created content, never
+  original game data.
+- Because the code is ours, original limits (map size, unit counts) can be raised.
+- Limitation: behaviour that is hard-coded in game code (scripted events, special
+  AI) can't be edited until it's turned into data *(scope to verify)*.
+
+## Settings
+
+- **Faithful mode**: original resolution, renderer and behaviour.
+- **Enhanced mode**: native renderer, widescreen, zoom, absolute mouse, and so on.

@@ -1,0 +1,41 @@
+# King Arthur's World: Native Port
+
+A fan-made native port of the 1993 SNES game **King Arthur's World**, so it runs
+directly on modern hardware instead of through an emulator.
+
+> **Status: planning.** Nothing is playable yet. See [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Planned features
+
+- **Runs natively** on Windows, macOS, Linux, Android, and in the browser (WebAssembly)
+- **Mouse controls** for pointing, clicking and selecting units
+- **Touch controls** on phones and tablets: tap, drag to pan, pinch to zoom
+- **Widescreen** at any aspect ratio, from 16:9 monitors to ultra-wide phones
+- **Smooth zoom** in and out over the battlefield
+- **Level editor** with instant playtesting; custom levels can be shared as small files
+- **Faithful mode** that matches the original game exactly, pixel for pixel
+
+## You need your own copy of the game
+
+This project **does not include the game**. No graphics, music, levels or other
+game data are in this repository or on the website. To play, you provide a ROM
+dumped from your own cartridge.
+
+- **Desktop / Android:** the game asks for the ROM file on first launch.
+- **Web:** click "Choose ROM" and pick the file. It is read **locally in your
+  browser** and never uploaded anywhere. It is remembered for your next visit.
+
+The game checks the file and tells you if it's the wrong version.
+See [docs/ROM.md](docs/ROM.md).
+
+## How it works (short version)
+
+The original game's code is translated into C and compiled for each platform.
+The SNES graphics and sound hardware are reimplemented in software. A newer
+"native renderer" draws the battlefield straight from game data, which is what
+makes widescreen and zoom possible. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Legal
+
+This is an unofficial, non-commercial fan project, not affiliated with Argonaut,
+Jaleco, Nintendo, or any current rights holder. See [docs/LEGAL.md](docs/LEGAL.md).

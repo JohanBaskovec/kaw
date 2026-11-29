@@ -1,0 +1,40 @@
+# --- ROMs and game data: NEVER commit these (see docs/ROM.md) ---
+rom/
+*.sfc
+*.smc
+*.fig
+*.swc
+*.bin
+*.srm
+extracted/
+assets/extracted/
+
+# --- Build output ---
+build/
+build-*/
+out/
+*.o
+*.obj
+*.a
+*.so
+*.dll
+*.exe
+*.wasm
+*.apk
+*.aab
+
+# --- Android ---
+.gradle/
+local.properties
+android/app/build/
+android/.cxx/
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# --- Local Claude settings ---
+.claude/settings.local.json
