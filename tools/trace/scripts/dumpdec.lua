@@ -5,7 +5,7 @@ local K = dofile(os.getenv("KAW_LIB"))
 local level = tonumber(os.getenv("KAW_LEVEL") or "24")
 local total = tonumber(os.getenv("KAW_FRAMES") or "1600")
 local dir = os.getenv("KAW_DECDIR")
-K.cpu.debug:bpset(0x0DF63C, "1", string.format("b@fe=%x; b@ff=0; g", level))
+K.cpu.debug:bpset(0x0DF63C, "1", string.format("b@fe=0%x; b@ff=0; g", level))
 K.cpu.debug:bpset(0x02E108, "1", 'printf "DEC %02X%04X %02X%04X",b@0a,w@08,b@0e,w@0c; g')
 -- dest bank 7E/7F -> WRAM is mapped at 7E0000-7FFFFF; save covers the output size
 K.cpu.debug:bpset(0x02E20F, "1", 'save ' .. dir .. '/last.bin,(b@0e<<10)|w@0c,w@7fff49; printf "DECEND"; g')

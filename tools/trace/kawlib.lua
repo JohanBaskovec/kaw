@@ -21,7 +21,7 @@ K.fields = find_fields()
 
 -- Hold buttons (list of names like "A","Start","Left") for this frame.
 function K.press(...)
-  for _, b in ipairs({...}) do K.held[b] = true end
+  for _, b in ipairs({...}) do K.held[b] = true end  -- names missing on this controller are ignored
 end
 
 local function apply_inputs()
