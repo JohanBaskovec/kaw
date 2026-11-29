@@ -1,0 +1,137 @@
+/* Top level: frame scheduler and public API. */
+#include <stdlib.h>
+#include <string.h>
+#include "snes_internal.h"
+
+Snes *snes_create(void) {
+  Snes *s = calloc(1, sizeof *s);
+  if (!s) return NULL;
+  s->apu.dsp = dsp_create();
+  s->port[0].device = SNES_DEVICE_JOYPAD;
+  s->port[1].device = SNES_DEVICE_NONE;
+  return s;
+}
+
+void snes_destroy(Snes *s) {
+  if (!s) return;
+  dsp_destroy(s->apu.dsp);
+  free(s->rom);
+  free(s);
+}
+
+SnesRomStatus snes_load_rom(Snes *s, const uint8_t *data, size_t size) {
+  if (size % 1024 == 512) { data += 512; size -= 512; }   /* copier header */
+  if (size < 0x8000 || size > 0x400000) return SNES_ROM_BAD_SIZE;
+  /* LoROM header at $7FC0: map mode $20/$30, cartridge type 0-2 (no coprocessor) */
+  uint8_t map = data[0x7FD5], type = data[0x7FD6];
+  if ((map & 0xEF) != 0x20 || type > 2) return SNES_ROM_UNSUPPORTED;
+  free(s->rom);
+  s->rom = malloc(size);
+  memcpy(s->rom, data, size);
+  s->rom_size = (uint32_t)size;
+  snes_reset(s);
+  return SNES_ROM_OK;
+}
+
+void snes_reset(Snes *s) {
+  memset(s->wram, 0, sizeof s->wram);
+  memset(s->dma, 0, sizeof s->dma);
+  bus_reset(s);
+  ppu_reset(&s->ppu);
+  apu_reset(&s->apu);
+  dsp_reset(s->apu.dsp);
+  s->master = 0;
+  s->line_start = 0;
+  s->line = 0;
+  s->apu_master = 0;
+  s->hdma_done_this_line = false;
+  s->audio_wr = s->audio_rd = 0;
+  memset(&s->cpu, 0, sizeof s->cpu);
+  if (s->rom) cpu_reset(s);
+}
+
+/* Processes the line/frame events the CPU has run past. */
+static void scheduler(Snes *s) {
+  for (;;) {
+    uint32_t h = (uint32_t)(s->master - s->line_start);
+    if (!s->hdma_done_this_line && h >= HDMA_HPOS) {
+      s->hdma_done_this_line = true;
+      if (s->line < VBLANK_LINE) hdma_run_line(s);
+    }
+    /* H/V timer IRQ (checked once per line at the programmed position) */
+    if (h < MASTER_PER_LINE) break;
+
+    s->line_start += MASTER_PER_LINE;
+    s->line++;
+    s->hdma_done_this_line = false;
+    apu_run_until(s, s->line_start);
+
+    if (s->line == LINES_PER_FRAME) {
+      s->line = 0;
+      s->nmi_flag = false;
+      hdma_init(s);
+    }
+    if (s->line >= 1 && s->line < VBLANK_LINE) ppu_render_line(s, s->line);
+    if (s->line == VBLANK_LINE) {
+      ppu_end_frame(s);
+      s->frames++;
+      s->frame_done = true;
+      s->nmi_flag = true;
+      if (s->nmitimen & 0x80) s->cpu.nmi_pending = true;
+      if (s->nmitimen & 0x01) {
+        input_autojoy(s);
+        s->autojoy_busy_until = s->master + 4224;
+      }
+    }
+    uint8_t irqmode = (s->nmitimen >> 4) & 3;
+    if (irqmode == 2 && s->line == s->vtime) { s->irq_flag = true; s->cpu.irq_line = true; }
+  }
+}
+
+void snes_run_frame(Snes *s) {
+  if (!s->rom) return;
+  s->frame_done = false;
+  while (!s->frame_done) {
+    cpu_step(s);
+    scheduler(s);
+  }
+}
+
+const uint32_t *snes_framebuffer(const Snes *s) { return s->ppu.front; }
+
+void audio_push(Snes *s, int16_t l, int16_t r) {
+  uint32_t cap = sizeof s->audio / sizeof s->audio[0] / 2;
+  if (s->audio_wr - s->audio_rd >= cap) s->audio_rd++;   /* drop the oldest */
+  uint32_t i = (s->audio_wr % cap) * 2;
+  s->audio[i] = l;
+  s->audio[i + 1] = r;
+  s->audio_wr++;
+}
+
+int snes_audio_read(Snes *s, int16_t *out, int max_frames) {
+  uint32_t cap = sizeof s->audio / sizeof s->audio[0] / 2;
+  int n = 0;
+  while (n < max_frames && s->audio_rd != s->audio_wr) {
+    uint32_t i = (s->audio_rd % cap) * 2;
+    out[n * 2] = s->audio[i];
+    out[n * 2 + 1] = s->audio[i + 1];
+    s->audio_rd++;
+    n++;
+  }
+  return n;
+}
+
+void snes_set_device(Snes *s, int port, SnesDevice dev) { if (port >= 0 && port < 2) s->port[port].device = dev; }
+void snes_set_joypad(Snes *s, int port, uint16_t buttons) { if (port >= 0 && port < 2) s->port[port].buttons = buttons; }
+void snes_set_mouse(Snes *s, int port, int dx, int dy, int buttons) {
+  if (port < 0 || port >= 2) return;
+  s->port[port].mouse_dx += dx;
+  s->port[port].mouse_dy += dy;
+  s->port[port].mouse_buttons = buttons;
+}
+
+uint8_t bus_read_a(Snes *s, uint32_t addr, bool side_effects);
+uint8_t snes_peek(Snes *s, uint32_t addr) { return bus_read_a(s, addr, false); }
+uint8_t *snes_wram(Snes *s) { return s->wram; }
+uint64_t snes_frame_count(const Snes *s) { return s->frames; }
+void snes_set_trace(Snes *s, SnesTraceFn fn, void *user) { s->trace = fn; s->trace_user = user; }

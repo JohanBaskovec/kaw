@@ -1,0 +1,207 @@
+/* Internal state shared by the core's modules. Not part of the public API. */
+#ifndef KAW_SNES_INTERNAL_H
+#define KAW_SNES_INTERNAL_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "snes.h"
+
+/* ---- timing (master clock cycles, NTSC) ---- */
+enum {
+  MASTER_PER_LINE = 1364,
+  LINES_PER_FRAME = 262,
+  VBLANK_LINE = 225,          /* first line of vertical blank (overscan off) */
+  HDMA_HPOS = 1104,           /* start of horizontal blank */
+};
+
+/* ---- 65816 ---- */
+typedef struct Cpu {
+  uint16_t a, x, y, s, d, pc;
+  uint8_t db, pb;
+  uint8_t p;                  /* NVMXDIZC */
+  bool e;                     /* emulation mode */
+  bool waiting;               /* WAI */
+  bool stopped;               /* STP */
+  bool nmi_pending;
+  bool irq_line;
+} Cpu;
+
+enum { FLAG_C = 0x01, FLAG_Z = 0x02, FLAG_I = 0x04, FLAG_D = 0x08,
+       FLAG_X = 0x10, FLAG_M = 0x20, FLAG_V = 0x40, FLAG_N = 0x80 };
+
+/* ---- DMA ---- */
+typedef struct DmaChannel {
+  uint8_t ctrl;               /* $43x0 DMAPx */
+  uint8_t bbad;               /* $43x1 */
+  uint16_t a1t;               /* $43x2-3 */
+  uint8_t a1b;                /* $43x4 */
+  uint16_t das;               /* $43x5-6 (also HDMA indirect address) */
+  uint8_t dasb;               /* $43x7 HDMA indirect bank */
+  uint16_t a2a;               /* $43x8-9 HDMA table address */
+  uint8_t ntrl;               /* $43xA HDMA line counter */
+  uint8_t unused;             /* $43xB / $43xF */
+  bool hdma_do_transfer;
+  bool hdma_terminated;
+} DmaChannel;
+
+/* ---- PPU ---- */
+typedef struct Ppu {
+  uint16_t vram[0x8000];
+  uint16_t cgram[256];
+  uint8_t oam[544];
+
+  uint8_t inidisp, obsel, bgmode, mosaic;
+  uint8_t bgsc[4], bgnba[2];
+  uint16_t bghofs[4], bgvofs[4];
+  uint8_t bgofs_latch, bghofs_latch;
+  uint8_t vmain;
+  uint16_t vmaddr, vram_read_buf;
+  uint8_t m7sel;
+  int16_t m7a, m7b, m7c, m7d, m7x, m7y;
+  uint16_t m7hofs, m7vofs;
+  uint8_t m7_latch;
+  uint8_t cgadd_byte;         /* byte address 0-511 */
+  uint16_t cgadd;
+  uint8_t cg_latch;
+  uint16_t oamadd, oamadd_reload;
+  uint8_t oam_latch;
+  uint8_t w12sel, w34sel, wobjsel;
+  uint8_t wh0, wh1, wh2, wh3;
+  uint8_t wbglog, wobjlog;
+  uint8_t tm, ts, tmw, tsw;
+  uint8_t cgwsel, cgadsub;
+  uint8_t fixed_r, fixed_g, fixed_b;
+  uint8_t setini;
+  uint16_t hcount, vcount;
+  bool hv_latched;
+  bool hcount_flip, vcount_flip;
+  uint8_t ppu1_mdr, ppu2_mdr;
+
+  uint32_t framebuffer[SNES_WIDTH * SNES_HEIGHT];
+  uint32_t front[SNES_WIDTH * SNES_HEIGHT];
+} Ppu;
+
+/* ---- APU (SPC700 + DSP) ---- */
+typedef struct Dsp Dsp;
+typedef struct Apu {
+  uint8_t ram[0x10000];
+  /* SPC700 registers */
+  uint16_t pc;
+  uint8_t a, x, y, sp, psw;
+  bool stopped;
+  /* I/O */
+  uint8_t in_ports[4];        /* written by the main CPU */
+  uint8_t out_ports[4];       /* written by the SPC700 */
+  uint8_t control;            /* $F1 */
+  uint8_t dsp_addr;           /* $F2 */
+  uint8_t timer_target[3];
+  uint8_t timer_div[3];
+  uint8_t timer_out[3];
+  bool timer_enabled[3];
+  bool ipl_enabled;
+  uint8_t ipl_state, ipl_index;   /* boot protocol (see apu.c) */
+  uint16_t ipl_addr;
+  uint64_t cycles;            /* SPC700 cycles run so far */
+  struct DspState *dsp;
+} Apu;
+
+/* ---- controllers ---- */
+typedef struct Port {
+  SnesDevice device;
+  uint16_t buttons;
+  int mouse_dx, mouse_dy, mouse_buttons;
+  uint8_t mouse_sens;
+  uint32_t latch;             /* bits being shifted out by $4016/$4017 */
+  int shift_count;
+} Port;
+
+struct Snes {
+  Cpu cpu;
+  Ppu ppu;
+  Apu apu;
+  DmaChannel dma[8];
+
+  uint8_t *rom;
+  uint32_t rom_size;
+  uint8_t wram[0x20000];
+  uint32_t wram_addr;         /* $2181-$2183 */
+
+  /* CPU I/O registers */
+  uint8_t nmitimen, wrio, memsel, hdmaen;
+  uint8_t wrmpya, wrmpyb;
+  uint16_t wrdiv, rddiv, rdmpy;
+  uint16_t htime, vtime;
+  bool nmi_flag;              /* $4210 bit 7 */
+  bool irq_flag;              /* $4211 bit 7 */
+  uint16_t joy_auto[4];       /* $4218-$421F */
+  uint64_t autojoy_busy_until;
+  Port port[2];
+  uint8_t joy_strobe;
+
+  /* timing */
+  uint64_t master;            /* master cycles since power on */
+  uint64_t line_start;        /* master cycle at start of current line */
+  uint16_t line;              /* current scanline */
+  uint64_t frames;
+  uint8_t mdr;                /* open bus */
+  bool frame_done;
+  bool hdma_done_this_line;
+  uint64_t apu_master;        /* master time the APU has been run up to */
+
+  /* audio ring buffer, stereo frames */
+  int16_t audio[8192 * 2];
+  uint32_t audio_wr, audio_rd;
+
+  SnesTraceFn trace;
+  void *trace_user;
+};
+
+/* bus.c */
+uint8_t bus_read(Snes *s, uint32_t addr);
+void bus_write(Snes *s, uint32_t addr, uint8_t v);
+void bus_idle(Snes *s);                 /* one internal CPU cycle */
+void bus_reset(Snes *s);
+void bus_advance(Snes *s, uint32_t cycles);
+
+/* cpu.c */
+void cpu_reset(Snes *s);
+void cpu_step(Snes *s);
+void cpu_trace_line(Snes *s, char *buf, size_t n);
+
+/* dma.c */
+void dma_start(Snes *s, uint8_t mask);
+void hdma_init(Snes *s);
+void hdma_run_line(Snes *s);
+uint8_t dma_read_reg(Snes *s, uint16_t addr);
+void dma_write_reg(Snes *s, uint16_t addr, uint8_t v);
+
+/* ppu.c */
+void ppu_reset(Ppu *p);
+uint8_t ppu_read(Snes *s, uint16_t addr);
+void ppu_write(Snes *s, uint16_t addr, uint8_t v);
+void ppu_render_line(Snes *s, int line);
+void ppu_end_frame(Snes *s);
+void ppu_latch_hv(Snes *s);
+
+/* apu.c */
+void apu_reset(Apu *a);
+void apu_run_until(Snes *s, uint64_t master);
+uint8_t apu_cpu_read(Snes *s, uint8_t port);
+void apu_cpu_write(Snes *s, uint8_t port, uint8_t v);
+void audio_push(Snes *s, int16_t l, int16_t r);
+
+/* dsp.c */
+struct DspState *dsp_create(void);
+void dsp_destroy(struct DspState *d);
+void dsp_reset(struct DspState *d);
+uint8_t dsp_read(struct DspState *d, uint8_t addr);
+void dsp_write(struct DspState *d, uint8_t addr, uint8_t v);
+/* run one 32 kHz sample (every 32 SPC700 cycles), using APU RAM */
+void dsp_sample(struct DspState *d, uint8_t *aram, int16_t *l, int16_t *r);
+
+/* input.c */
+void input_autojoy(Snes *s);
+uint8_t input_read_serial(Snes *s, int port);
+void input_write_strobe(Snes *s, uint8_t v);
+
+#endif

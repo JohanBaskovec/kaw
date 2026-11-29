@@ -1,0 +1,72 @@
+cmake_minimum_required(VERSION 3.16)
+project(kaw C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+if(MSVC)
+  add_compile_options(/W3)
+else()
+  add_compile_options(-Wall -Wextra -Wno-unused-parameter)
+endif()
+
+# ---- core: the SNES hardware + game, no platform dependencies ----
+add_library(kaw_core STATIC
+  src/core/apu.c
+  src/core/bus.c
+  src/core/cpu.c
+  src/core/dma.c
+  src/core/dsp.c
+  src/core/input.c
+  src/core/ppu.c
+  src/core/snes.c
+  src/core/sha256.c
+)
+target_include_directories(kaw_core PUBLIC src/core)
+if(NOT MSVC)
+  target_link_libraries(kaw_core PUBLIC m)
+endif()
+
+# ---- headless runner: screenshots, traces, tests (no SDL needed) ----
+if(NOT EMSCRIPTEN)
+  add_executable(kaw-headless src/tools/headless.c src/tools/png.c)
+  target_link_libraries(kaw-headless PRIVATE kaw_core)
+endif()
+
+# ---- SDL3 front end (desktop and web) ----
+option(KAW_SDL "Build the SDL3 front end" ON)
+option(KAW_FETCH_SDL "Download and build SDL3 if it isn't installed" ON)
+if(KAW_SDL)
+  if(NOT EMSCRIPTEN)
+    find_package(SDL3 CONFIG QUIET)
+  endif()
+  if(NOT SDL3_FOUND AND KAW_FETCH_SDL)
+    include(FetchContent)
+    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+    set(SDL_STATIC ON CACHE BOOL "" FORCE)
+    set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(SDL3
+      URL https://github.com/libsdl-org/SDL/releases/download/release-3.2.10/SDL3-3.2.10.tar.gz
+      URL_HASH SHA256=f87be7b4dec66db4098e9c167b2aa34e2ca10aeb5443bdde95ae03185ed513e0)
+    FetchContent_MakeAvailable(SDL3)
+    set(SDL3_FOUND TRUE)
+  endif()
+  if(SDL3_FOUND)
+    add_executable(kaw src/platform/sdl/main.c)
+    target_link_libraries(kaw PRIVATE kaw_core SDL3::SDL3)
+    if(EMSCRIPTEN)
+      set_target_properties(kaw PROPERTIES SUFFIX ".js")
+      target_link_options(kaw PRIVATE
+        -sALLOW_MEMORY_GROWTH=1
+        -sEXPORTED_FUNCTIONS=_main,_kaw_web_load_rom,_malloc,_free
+        -sEXPORTED_RUNTIME_METHODS=ccall,HEAPU8
+        -sENVIRONMENT=web)
+      configure_file(src/platform/web/index.html ${CMAKE_BINARY_DIR}/index.html COPYONLY)
+    endif()
+  else()
+    message(STATUS "SDL3 not found: building without the kaw front end")
+  endif()
+endif()

@@ -21,7 +21,7 @@ reduce() {  # process finished chunks
 ( while [ ! -e "$tdir/.stop" ]; do reduce; sleep 1; done; reduce ) &
 rpid=$!
 /usr/games/mame snes -rompath "${MAME_ROMPATH:?set MAME_ROMPATH}" -cart "$rom" \
-  -video none -sound none -nothrottle -skip_gameinfo -debug -debugger none \
+  -video none -sound ${KAW_SOUND:-none} -nothrottle -skip_gameinfo -debug -debugger none \
   -snapshot_directory "${KAW_SNAPDIR:-$root/work/snaps}" \
   -autoboot_script "$script" "$@" 2>&1 | grep -v -e XDG_RUNTIME -e ALSA -e seconds_to_run || true
 touch "$tdir/.stop"; wait $rpid
