@@ -18,10 +18,11 @@ SNES ports) and the N64 "recomp" projects (static recompilation). See
 
 ## Current status
 
-**Milestone 2 (native boot) done.** The whole game runs natively on desktop and
-web, on our own SNES core, still by *interpreting* the original 65816 code.
-Next: milestone 3 (translate the game logic to C, verified against the
-interpreter). See `docs/ROADMAP.md`. Licence: **MIT** (code only, never game data).
+**Milestone 3 (translation) in progress.** The whole game runs natively on
+desktop and web on our own SNES core. Translated C functions (`src/game/`)
+replace original routines one at a time; everything else is still interpreted.
+Process, verification and status: `docs/TRANSLATION.md`. Licence: **MIT** (code
+only, never game data).
 
 ## Hard rules
 
@@ -76,12 +77,18 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/core/apu.c`, `dsp.c` | SPC700, timers, clean-room boot protocol; S-DSP |
 | `src/core/input.c` | Joypad and SNES Mouse ports |
 | `src/core/sha256.c` | ROM identification (`kaw_check_rom`) |
+| `src/core/native.c`, `snes_native.h` | Native-function dispatch, verify mode, API for translated code |
+| `src/game/` | Translated game code (`kaw_game.c` registry, one file per subsystem) |
 | `src/platform/sdl/main.c` | SDL3 front end (desktop + web), SDL callback model |
 | `src/platform/web/index.html` | Web page: ROM picker, IndexedDB, canvas |
 | `src/tools/headless.c` | `kaw-headless`: screenshots, CPU traces, audio dumps |
 | `tests/` | `regress.sh` (frame hashes), `web/smoke.cjs` + `web/mobile.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |
 | `wrangler.jsonc`, `tools/cloudflare-build.sh` | Web deploy to Cloudflare (Workers static assets); `main` = production |
+
+Translation rules (details in `docs/TRANSLATION.md`): game state stays where
+the original keeps it; translate literally first; every translated function must
+pass verify mode on all levels (`tests/regress.sh`) before it's committed.
 
 Core rules: keep `src/core` free of platform code; never add Nintendo's SPC700
 IPL ROM to the core (`apu.c` implements the protocol instead); the frame-hash
@@ -91,7 +98,9 @@ regression test must pass, and `--update` it only after checking against MAME.
 
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=$PWD/work/deps/sdl3 && cmake --build build -j4
-tests/regress.sh                                  # frame hashes (needs rom/)
+tests/regress.sh                                  # frame hashes + verify all levels (needs rom/)
+build/kaw-headless rom/kaw.sfc -N verify -l 1 ... # check translated code on one level
+python3 tools/analysis/profile.py prof.bin        # what to translate next (-p prof.bin)
 tools/compare/compare_mame.sh "300 900 1500"      # vs MAME (needs tools/setup_mame.sh)
 source /home/user/emscripten-core/emsdk/emsdk_env.sh   # if installed in this container
 emcmake cmake -S . -B build-web && cmake --build build-web -j4
@@ -146,5 +155,6 @@ updating, passwords (no save RAM), compression format, level map format.
 - `docs/LEGAL.md`: legal position and the rules that keep risk low
 - `docs/ROM_ANALYSIS.md`: milestone 1 findings (memory map, systems, formats) and the milestone 2 plan
 - `docs/BUILDING.md`: building, running, tests
+- `docs/TRANSLATION.md`: milestone 3 process, verification, status
 
 Keep these docs updated as facts are verified or decisions change.

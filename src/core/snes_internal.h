@@ -167,6 +167,13 @@ struct Snes {
 
   SnesTraceFn trace;
   void *trace_user;
+
+  /* native (translated) functions and debug exec hooks; see native.c */
+  struct NativeTable *natives;
+  SnesNativeMode native_mode;
+  bool in_shadow;             /* verify mode: running the original as reference */
+  uint32_t *profile;          /* optional: master cycles per ROM offset */
+  size_t profile_len;
 };
 
 /* bus.c */
@@ -175,6 +182,8 @@ void bus_write(Snes *s, uint32_t addr, uint8_t v);
 void bus_idle(Snes *s);                 /* one internal CPU cycle */
 void bus_reset(Snes *s);
 void bus_advance(Snes *s, uint32_t cycles);
+uint8_t bus_read_a(Snes *s, uint32_t addr, bool side_effects);  /* no timing */
+void bus_write_a(Snes *s, uint32_t addr, uint8_t v);            /* no timing */
 
 /* cpu.c */
 void cpu_reset(Snes *s);
@@ -206,7 +215,12 @@ void apu_recouple(Snes *s);
 void apu_run_cycles(Snes *s, uint64_t cycles);
 void audio_push(Snes *s, int16_t l, int16_t r);
 
+/* native.c */
+bool native_dispatch(Snes *s, uint32_t pc24);   /* true if the instruction was handled */
+void native_free(Snes *s);
+
 /* dsp.c */
+size_t dsp_state_size(void);
 struct DspState *dsp_create(void);
 void dsp_destroy(struct DspState *d);
 void dsp_reset(struct DspState *d);

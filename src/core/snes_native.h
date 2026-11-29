@@ -1,0 +1,54 @@
+/*
+ * API for native (translated) game code. Translated functions keep the game's
+ * state in emulated memory and registers, exactly where the original code keeps
+ * it, so native and interpreted code can call each other freely.
+ *
+ * Memory helpers go through the bus without charging time, with all side
+ * effects (hardware registers, the WRAM port, ...). ROM/WRAM fast paths are
+ * fine for reading data the original reads.
+ */
+#ifndef KAW_SNES_NATIVE_H
+#define KAW_SNES_NATIVE_H
+#include "snes_internal.h"
+
+static inline Cpu *nat_cpu(Snes *s) { return &s->cpu; }
+static inline uint8_t nat_r8(Snes *s, uint32_t a) { return bus_read_a(s, a & 0xFFFFFF, true); }
+static inline void nat_w8(Snes *s, uint32_t a, uint8_t v) { bus_write_a(s, a & 0xFFFFFF, v); }
+/* 16-bit, little endian, address +1 within the 24-bit space */
+static inline uint16_t nat_r16(Snes *s, uint32_t a) { return nat_r8(s, a) | (nat_r8(s, a + 1) << 8); }
+static inline void nat_w16(Snes *s, uint32_t a, uint16_t v) { nat_w8(s, a, v & 0xFF); nat_w8(s, a + 1, v >> 8); }
+/* WRAM: bank 7E/7F offset 0x00000-0x1FFFF (bank 00-3F $0000-$1FFF mirrors 7E:0000) */
+static inline uint8_t *nat_wram(Snes *s) { return s->wram; }
+static inline uint16_t nat_wram16(Snes *s, uint32_t off) { return s->wram[off & 0x1FFFF] | (s->wram[(off + 1) & 0x1FFFF] << 8); }
+static inline void nat_set_wram16(Snes *s, uint32_t off, uint16_t v) { s->wram[off & 0x1FFFF] = v & 0xFF; s->wram[(off + 1) & 0x1FFFF] = v >> 8; }
+/* direct page (bank 0, D-relative) */
+static inline uint16_t nat_dp16(Snes *s, uint8_t off) { return nat_r16(s, (uint16_t)(s->cpu.d + off)); }
+static inline void nat_set_dp16(Snes *s, uint8_t off, uint16_t v) {
+  nat_w8(s, (uint16_t)(s->cpu.d + off), v & 0xFF); nat_w8(s, (uint16_t)(s->cpu.d + off + 1), v >> 8);
+}
+/* ROM byte at a 24-bit address (no side effects) */
+static inline uint8_t nat_rom8(Snes *s, uint32_t a) { return bus_read_a(s, a & 0xFFFFFF, false); }
+
+/* Returns like RTL / RTS: pops the return address the call pushed. */
+static inline void nat_rtl(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->s++; uint16_t lo = nat_r8(s, c->s);
+  c->s++; uint16_t hi = nat_r8(s, c->s);
+  c->s++; c->pb = nat_r8(s, c->s);
+  c->pc = (uint16_t)((lo | (hi << 8)) + 1);
+}
+static inline void nat_rts(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->s++; uint16_t lo = nat_r8(s, c->s);
+  c->s++; uint16_t hi = nat_r8(s, c->s);
+  c->pc = (uint16_t)((lo | (hi << 8)) + 1);
+}
+/* Charges CPU time (master cycles) for work done natively, optional. */
+static inline void nat_charge(Snes *s, uint32_t master_cycles) { bus_advance(s, master_cycles); }
+
+/* P flag helpers */
+static inline void nat_setp(Snes *s, uint8_t flag, bool on) { if (on) s->cpu.p |= flag; else s->cpu.p &= ~flag; }
+static inline void nat_nz16(Snes *s, uint16_t v) { nat_setp(s, FLAG_Z, v == 0); nat_setp(s, FLAG_N, v & 0x8000); }
+static inline void nat_nz8(Snes *s, uint8_t v) { nat_setp(s, FLAG_Z, v == 0); nat_setp(s, FLAG_N, v & 0x80); }
+
+#endif

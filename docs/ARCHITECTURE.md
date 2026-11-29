@@ -35,8 +35,9 @@ then the output is cleaned up by hand into readable C.
 
 ## Current implementation (milestone 2)
 
-Today the "game logic" layer is still the original 65816 code, run by the
-core's interpreter; milestone 3 replaces it function by function with C.
+The "game logic" layer is the original 65816 code, run by the core's
+interpreter, with translated C functions replacing routines one at a time
+(milestone 3, `docs/TRANSLATION.md`).
 
 | Piece | Status |
 |---|---|

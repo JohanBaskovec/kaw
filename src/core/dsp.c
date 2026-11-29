@@ -70,6 +70,8 @@ static void build_gauss(struct DspState *d) {
   }
 }
 
+size_t dsp_state_size(void) { return sizeof(struct DspState); }
+
 struct DspState *dsp_create(void) {
   struct DspState *d = calloc(1, sizeof *d);
   if (d) build_gauss(d);

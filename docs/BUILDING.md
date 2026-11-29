@@ -122,7 +122,7 @@ npx wrangler deploy                # Workers (uses wrangler.jsonc)
 
 | Test | What it checks | Needs |
 |---|---|---|
-| `tests/regress.sh` | Frames at fixed points haven't changed (hashes in `tests/regress_hashes.txt`) | ROM |
+| `tests/regress.sh` | Faithful-mode frames haven't changed (hashes in `tests/regress_hashes.txt`); translated code matches the original on all 26 levels | ROM |
 | `tests/web/smoke.cjs` | Web build: pick ROM, title screen, gameplay, ROM remembered after reload, wrong file rejected | ROM, Playwright |
 | `tests/web/mobile.cjs` | Phone emulation: pad shown only on touch devices, START/D-pad by touch, ×2 speed reaches 2× frame rate, landscape layout | ROM, Playwright |
 | `tools/compare/compare_mame.sh` | Frames vs MAME at the same frame numbers and inputs | ROM, MAME (`tools/setup_mame.sh`) |

@@ -15,6 +15,7 @@ Snes *snes_create(void) {
 void snes_destroy(Snes *s) {
   if (!s) return;
   dsp_destroy(s->apu.dsp);
+  native_free(s);
   free(s->rom);
   free(s);
 }
@@ -97,7 +98,14 @@ void snes_run_frame(Snes *s) {
   s->frame_done = false;
   s->apu_new_batch = true;
   while (!s->frame_done) {
-    cpu_step(s);
+    if (s->profile) {
+      uint32_t pc = s->cpu.pc, off = (((uint32_t)s->cpu.pb & 0x7F) << 15) | (pc & 0x7FFF);
+      uint64_t m0 = s->master;
+      cpu_step(s);
+      if (pc >= 0x8000 && off < s->profile_len) s->profile[off] += (uint32_t)(s->master - m0);
+    } else {
+      cpu_step(s);
+    }
     scheduler(s);
   }
   if (s->apu_coupled_frames > 0) s->apu_coupled_frames--;
@@ -155,3 +163,4 @@ uint8_t snes_peek(Snes *s, uint32_t addr) { return bus_read_a(s, addr, false); }
 uint8_t *snes_wram(Snes *s) { return s->wram; }
 uint64_t snes_frame_count(const Snes *s) { return s->frames; }
 void snes_set_trace(Snes *s, SnesTraceFn fn, void *user) { s->trace = fn; s->trace_user = user; }
+void snes_set_profile(Snes *s, uint32_t *counts, size_t len) { s->profile = counts; s->profile_len = len; }

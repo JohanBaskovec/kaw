@@ -137,7 +137,7 @@ uint8_t bus_read_a(Snes *s, uint32_t addr, bool side_effects) {
   return s->mdr;
 }
 
-static void bus_write_a(Snes *s, uint32_t addr, uint8_t v) {
+void bus_write_a(Snes *s, uint32_t addr, uint8_t v) {
   uint8_t bank = addr >> 16;
   uint16_t lo = addr & 0xFFFF;
   if (bank == 0x7E || bank == 0x7F) { s->wram[addr & 0x1FFFF] = v; return; }

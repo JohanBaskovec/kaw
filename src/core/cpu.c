@@ -375,6 +375,7 @@ void cpu_step(Snes *s) {
     if (CPU->irq_line) CPU->waiting = false;   /* IRQ with I set: resume */
     else { idle(s); return; }
   }
+  if (s->natives && native_dispatch(s, ((uint32_t)CPU->pb << 16) | CPU->pc)) return;
   if (s->trace) {
     char buf[96];
     cpu_trace_line(s, buf, sizeof buf);

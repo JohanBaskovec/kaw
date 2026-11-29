@@ -22,6 +22,7 @@
 
 #include "sha256.h"
 #include "snes.h"
+#include "kaw_game.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -193,6 +194,14 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   else SDL_Log("no audio: %s", SDL_GetError());
 
   app.snes = snes_create();
+  /* translated game code: on by default; KAW_NATIVE=off runs only the original
+   * code (faithful reference), KAW_NATIVE=verify checks every call */
+  kaw_install_natives(app.snes);
+  {
+    const char *m = SDL_getenv("KAW_NATIVE");
+    snes_set_native_mode(app.snes, (m && !SDL_strcmp(m, "off")) ? SNES_NATIVE_OFF :
+                                   (m && !SDL_strcmp(m, "verify")) ? SNES_NATIVE_VERIFY : SNES_NATIVE_ON);
+  }
   app.speed = 1.0;
   app.music_normal = true;
   if (SDL_getenv("KAW_SPEED")) app.speed = SDL_atof(SDL_getenv("KAW_SPEED"));   /* testing aid */

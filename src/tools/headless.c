@@ -10,6 +10,11 @@
  *                        letters: B Y s(elect) S(tart) U D L R A X l r ; '-' = none
  *     -m                 plug a mouse into port 1 instead of a joypad
  *     -a PATH.raw        dump audio (stereo s16le, 32 kHz)
+ *     -l LEVEL           start this level ($FE value, e.g. 1 = Real World 1) when
+ *                        the game is started (press Start from frame 700)
+ *     -p PATH            write a CPU profile (master cycles per ROM offset, binary
+ *                        uint32 array); summarise with tools/analysis/profile.py
+ *     -N MODE            native (translated) code: off, on, verify (default on)
  *     -x SPEED           simulate playing at SPEED (e.g. 2) with "music at
  *                        normal speed": per 1/60 s of simulated real time, run
  *                        SPEED frames and 533 audio samples
@@ -20,6 +25,7 @@
 #include "png.h"
 #include "sha256.h"
 #include "snes.h"
+#include "kaw_game.h"
 
 typedef struct { int frame; char path[512]; } Shot;
 typedef struct { int frame; uint16_t buttons; } Input;
@@ -33,6 +39,17 @@ static void on_trace(void *user, const char *line) {
   fputc('\n', trace_file);
   if (trace_left > 0) trace_left--;
 }
+
+/* -l: the menu's Start resets the level to Training 1; override it where the
+ * level intro reads it (0D:F63C "lda $fe"), as tools/trace/scripts/warp.lua does */
+static int warp_level;
+static void warp_hook(Snes *s, void *user) {
+  (void)user;
+  snes_wram(s)[0xFE] = (uint8_t)warp_level;
+  snes_wram(s)[0xFF] = 0;
+}
+
+static void on_report(void *user, const char *msg) { (void)user; fprintf(stderr, "%s\n", msg); }
 
 static uint16_t parse_buttons(const char *p) {
   uint16_t b = 0;
@@ -58,6 +75,9 @@ int main(int argc, char **argv) {
   const char *audio_path = NULL;
   int mouse = 0;
   double speed = 1.0;
+  const char *profile_path = NULL;
+  uint32_t *profile = NULL;
+  SnesNativeMode native = SNES_NATIVE_ON;
   for (int i = 2; i < argc; i++) {
     if (!strcmp(argv[i], "-n") && i + 1 < argc) frames = atoi(argv[++i]);
     else if (!strcmp(argv[i], "-s") && i + 1 < argc && nshots < 1024) {
@@ -77,6 +97,12 @@ int main(int argc, char **argv) {
     } else if (!strcmp(argv[i], "-a") && i + 1 < argc) audio_path = argv[++i];
     else if (!strcmp(argv[i], "-m")) mouse = 1;
     else if (!strcmp(argv[i], "-x") && i + 1 < argc) speed = atof(argv[++i]);
+    else if (!strcmp(argv[i], "-l") && i + 1 < argc) warp_level = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "-p") && i + 1 < argc) profile_path = argv[++i];
+    else if (!strcmp(argv[i], "-N") && i + 1 < argc) {
+      const char *m = argv[++i];
+      native = !strcmp(m, "off") ? SNES_NATIVE_OFF : !strcmp(m, "verify") ? SNES_NATIVE_VERIFY : SNES_NATIVE_ON;
+    }
   }
 
   FILE *f = fopen(rom_path, "rb");
@@ -93,6 +119,11 @@ int main(int argc, char **argv) {
   Snes *s = snes_create();
   if (snes_load_rom(s, rom, size) != SNES_ROM_OK) { fprintf(stderr, "unsupported ROM\n"); return 1; }
   if (mouse) snes_set_device(s, 0, SNES_DEVICE_MOUSE);
+  kaw_install_natives(s);
+  if (warp_level) snes_set_exec_hook(s, 0x0DF63C, warp_hook, NULL);
+  if (profile_path) { profile = calloc(size, sizeof *profile); snes_set_profile(s, profile, size); }
+  snes_set_native_mode(s, native);
+  snes_set_native_report(s, on_report, NULL);
   if (trace_file) snes_set_trace(s, on_trace, NULL);
   FILE *audio = audio_path ? fopen(audio_path, "wb") : NULL;
 
@@ -124,6 +155,23 @@ int main(int argc, char **argv) {
         png_write_xrgb(shots[k].path, snes_framebuffer(s), SNES_WIDTH, SNES_HEIGHT);
       }
     }
+  }
+  if (native == SNES_NATIVE_VERIFY) {
+    SnesNativeStat st[512];
+    int n = snes_native_stats(s, st, 512);
+    uint64_t calls = 0, bad = 0;
+    for (int k = 0; k < n; k++) {
+      fprintf(stderr, "verify %06X %-28s calls %6llu  verified %6llu  mismatches %llu\n", st[k].addr, st[k].name,
+              (unsigned long long)st[k].calls, (unsigned long long)st[k].verified, (unsigned long long)st[k].mismatches);
+      calls += st[k].verified; bad += st[k].mismatches;
+    }
+    fprintf(stderr, "verify: %llu calls checked, %llu with differences\n", (unsigned long long)calls, (unsigned long long)bad);
+    if (bad) { snes_destroy(s); return 3; }
+  }
+  if (profile) {
+    FILE *pf = fopen(profile_path, "wb");
+    if (pf) { fwrite(profile, sizeof *profile, size, pf); fclose(pf); }
+    free(profile);
   }
   if (trace_file) fclose(trace_file);
   if (audio) fclose(audio);

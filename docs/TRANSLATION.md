@@ -1,0 +1,97 @@
+# Translating the game to C (milestone 3)
+
+The game runs on the core's 65816 interpreter. Milestone 3 replaces its
+routines with C functions one at a time. The game stays fully playable at every
+step, and every translated function is checked against the original.
+
+## How it fits together
+
+- **Native functions** (`src/game/`) replace an original routine at its entry
+  address (a JSL or JSR target). The core calls the C function instead of
+  interpreting the routine (`snes_set_native`, `native_dispatch` in
+  `src/core/native.c`).
+- **Shared state.** Translated code keeps all game state exactly where the
+  original keeps it: WRAM, direct page, registers. So translated and
+  interpreted code call each other freely. Readability comes from names and
+  comments, not from moving data around (that can come later, once a whole
+  subsystem is native).
+- **Registration** is in `src/game/kaw_game.c`; the API for translated code is
+  `src/core/snes_native.h` (memory access with side effects, direct page, RTL/RTS).
+
+Modes (`snes_set_native_mode`, `kaw-headless -N`, `KAW_NATIVE=` in the front ends):
+
+| Mode | What runs | Use |
+|---|---|---|
+| `off` | the original code only | the faithful reference; frame hashes are taken here |
+| `on` (default) | translated functions | normal play |
+| `verify` | both, compared at every call | testing |
+
+## Verification
+
+In `verify` mode, at each call of a translated function the core:
+
+1. snapshots the whole machine;
+2. runs the original routine until it returns. Line events and NMIs are held
+   back, so the routine runs uninterrupted, just as native code does;
+3. restores the snapshot and runs the C function;
+4. compares CPU registers (and flags, unless the function is marked
+   `SNES_NATIVE_FLAGS_DEAD`), all of WRAM, VRAM, CGRAM, OAM, the WRAM port,
+   VRAM address, APU ports, DMA and CPU I/O registers, and reports every
+   difference (first ones listed in detail);
+5. continues from the **original's** result, so verifying never changes how
+   the game plays.
+
+Memory below the final stack pointer isn't compared: it only holds stale
+pushes and return addresses that nothing reads again.
+
+`tests/regress.sh` runs verify mode on all 26 levels and fails on any
+difference. To check the checker, plant a bug: an off-by-one in the
+decompressor's match length shows up as thousands of differences.
+
+## Choosing what to translate
+
+```sh
+build/kaw-headless rom/kaw.sfc -N off -l 1 -n 3600 -i 700:S -i 703:- ... -p prof.bin
+python3 tools/analysis/profile.py prof.bin      # share of working CPU time per function
+```
+
+`profile.py` leaves out the VBlank wait loops (idle time) and credits each
+instruction to the nearest function entry from the milestone 1 disassembly. Run
+it with `-N on` to see what's left to translate.
+
+## Writing a translation
+
+1. Read the routine and its callers in `work/dis/` (`tools/analysis/kawdis.py`).
+   Note the M/X flags at entry, how it returns, and which registers and flags
+   the callers use afterwards.
+2. Translate it **literally first**: same memory, same final register values,
+   same side effects (including odd ones, like a 16-bit store that clobbers the
+   next byte). Track the carry where results depend on it. Comment each block
+   with the original address.
+3. Register it in `kaw_game.c` with `SNES_NATIVE_RTL` or `SNES_NATIVE_RTS`.
+   Add `SNES_NATIVE_FLAGS_DEAD` only when no caller reads the flags.
+4. Run verify mode on several levels, then `tests/regress.sh`.
+5. Later, once a subsystem is entirely native, its code can be rewritten
+   freely (clearer data structures, no 65816 quirks), still checked against
+   the original through the routines around it.
+
+## Timing
+
+Native code takes no emulated CPU time (`nat_charge` exists for when that
+matters). So in `on` mode the game spends less time per frame on work and more
+idling until VBlank. Results are the same; only lag frames, where the original
+couldn't finish a frame's work in time, become rarer. Frame-exact comparisons
+with MAME and the frame-hash test use `off` mode.
+
+## Status
+
+| Address | Function | Calls checked | Notes |
+|---|---|---|---|
+| `02:E108` | `kaw_decompress` | 234 (all 26 levels) | includes `02:E216`, `02:E68E`; ≈17% of CPU work in level-loading runs |
+| `0E:8FCF` | `kaw_obj_alloc` | 3,387 (all levels) | object slot allocator |
+| `0E:8FF9` | `kaw_obj_free` | 1,520 (all levels) | object slot free |
+
+Next candidates by CPU time (working time, 4-level profile):
+`0D:E1B9` region (~14%, level-map streaming), `0F:F400` (~12%),
+`04:B915` / `04:B80A` (~15%, per-object loops, probably sprite building),
+`00:801E` NMI handlers (~4%).

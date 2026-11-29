@@ -74,10 +74,45 @@ void snes_set_audio_decoupled(Snes *s, bool on);
 bool snes_audio_decoupled_active(Snes *s);
 void snes_audio_run(Snes *s, int samples);
 
+/* ---- Native (translated) game code ----
+ * A native function replaces the original 65816 routine starting at `addr`
+ * (a JSL or JSR target). It runs with the game's state in emulated memory and
+ * must finish like the original, including the RTL/RTS (see snes_native.h).
+ *   OFF:    always interpret the original code (the faithful reference)
+ *   ON:     run native functions
+ *   VERIFY: at each call, run the original (as reference) and the native
+ *           version from the same state, compare registers, WRAM, VRAM, CGRAM,
+ *           OAM and I/O state, report differences, then continue with the
+ *           original's result. Both run without interruption (NMIs are held
+ *           until the function returns), as native code does. */
+typedef enum { SNES_NATIVE_OFF, SNES_NATIVE_ON, SNES_NATIVE_VERIFY } SnesNativeMode;
+typedef void (*SnesNativeFn)(Snes *s);
+enum {
+  SNES_NATIVE_RTL = 0,        /* returns with RTL (called by JSL) */
+  SNES_NATIVE_RTS = 1,        /* returns with RTS (called by JSR) */
+  SNES_NATIVE_FLAGS_DEAD = 2, /* callers don't read N/V/Z/C after the return */
+};
+void snes_set_native(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, unsigned flags);
+void snes_set_native_mode(Snes *s, SnesNativeMode mode);
+SnesNativeMode snes_native_mode(const Snes *s);
+typedef void (*SnesReportFn)(void *user, const char *msg);
+void snes_set_native_report(Snes *s, SnesReportFn fn, void *user);
+/* Per-function counts since the last call; returns the number of functions. */
+typedef struct { uint32_t addr; const char *name; uint64_t calls, verified, mismatches; } SnesNativeStat;
+int snes_native_stats(Snes *s, SnesNativeStat *out, int max);
+
+/* Debug: call fn just before the instruction at addr executes (doesn't replace it). */
+typedef void (*SnesExecHook)(Snes *s, void *user);
+void snes_set_exec_hook(Snes *s, uint32_t addr, SnesExecHook fn, void *user);
+
 /* Debug access. */
 uint8_t snes_peek(Snes *s, uint32_t addr);          /* no side effects for RAM/ROM */
 uint8_t *snes_wram(Snes *s);                        /* 128 KB */
 uint64_t snes_frame_count(const Snes *s);
+
+/* Optional profile: master cycles spent per instruction, accumulated into
+ * counts[] indexed by LoROM file offset (len = ROM size). NULL turns it off. */
+void snes_set_profile(Snes *s, uint32_t *counts, size_t len);
 
 /* Optional per-instruction trace callback (for comparing against MAME). */
 typedef void (*SnesTraceFn)(void *user, const char *line);

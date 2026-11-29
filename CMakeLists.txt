@@ -24,16 +24,26 @@ add_library(kaw_core STATIC
   src/core/ppu.c
   src/core/snes.c
   src/core/sha256.c
+  src/core/native.c
 )
 target_include_directories(kaw_core PUBLIC src/core)
 if(NOT MSVC)
   target_link_libraries(kaw_core PUBLIC m)
 endif()
 
+# ---- translated game code (native functions) ----
+add_library(kaw_game STATIC
+  src/game/kaw_game.c
+  src/game/decompress.c
+  src/game/objects.c
+)
+target_include_directories(kaw_game PUBLIC src/game)
+target_link_libraries(kaw_game PUBLIC kaw_core)
+
 # ---- headless runner: screenshots, traces, tests (no SDL needed) ----
 if(NOT EMSCRIPTEN)
   add_executable(kaw-headless src/tools/headless.c src/tools/png.c)
-  target_link_libraries(kaw-headless PRIVATE kaw_core)
+  target_link_libraries(kaw-headless PRIVATE kaw_game kaw_core)
 endif()
 
 # ---- SDL3 front end (desktop and web) ----
@@ -57,7 +67,7 @@ if(KAW_SDL)
   endif()
   if(SDL3_FOUND)
     add_executable(kaw src/platform/sdl/main.c)
-    target_link_libraries(kaw PRIVATE kaw_core SDL3::SDL3)
+    target_link_libraries(kaw PRIVATE kaw_game kaw_core SDL3::SDL3)
     if(EMSCRIPTEN)
       set_target_properties(kaw PROPERTIES SUFFIX ".js")
       target_link_options(kaw PRIVATE
