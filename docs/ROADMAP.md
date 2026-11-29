@@ -6,7 +6,7 @@ Each milestone ends with something that can be checked.
 | # | Milestone | Status |
 |---|---|---|
 | 0 | Planning and documentation | ✅ Done |
-| 1 | ROM analysis | ⏳ Waiting for ROM |
+| 1 | ROM analysis | ⏳ Ready to start (ROM verified) |
 | 2 | Native boot: desktop and web builds | Not started |
 | 3 | Game logic translated and verified | Not started |
 | 4 | Mouse support | Not started |
@@ -21,7 +21,7 @@ Android (7) could move earlier, right after 3, if playing on a phone is wanted s
 
 ## 1. ROM analysis
 
-- Identify the version (region, revision) and record its checksum in `docs/ROM.md`.
+- ~~Identify the version (region, revision) and record its checksum in `docs/ROM.md`.~~ Done: USA v1.0, LoROM.
 - Map the ROM layout: mapping mode, banks, code versus data, compression.
 - Find all code: entry points, interrupt handlers (NMI/IRQ), jump tables.
   Track the 65816 M/X register-width flags through the code.

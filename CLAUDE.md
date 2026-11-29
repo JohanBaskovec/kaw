@@ -45,13 +45,15 @@ See `docs/ROADMAP.md`.
 
 The ROM is not in this repo. In a cloud session it comes from one of these places:
 
-- a separate **private** repository owned by the user (name to be decided);
-  attach it with `add_repo` and read the ROM from there, or
+- the **private** repository `JohanBaskovec/kaw-rom` (file
+  `King Arthur's World (USA).sfc`). Attach it with `add_repo`, clone it to
+  `/home/user/kaw-rom`, then copy the file to `rom/kaw.sfc` here, or
 - a file the user attached to the conversation.
 
-Place it at `rom/` in the working tree, which is git-ignored. Verify its checksum
-before using it. Expected version: North American (NTSC) release, unless the
-user says otherwise. The checksum will be recorded in `docs/ROM.md` once known.
+`rom/` is git-ignored. Verify the SHA-256 before using the file:
+`aca9eb59d6783e2cae3787c69053888fea98f5dfe4c8af8b5a6360e0afb3b5d7`
+(North American v1.0, LoROM, 512 KB, unheadered; full details in `docs/ROM.md`).
+Never commit to, or change the visibility of, `kaw-rom`.
 
 ## Planned tech choices
 
@@ -77,7 +79,8 @@ These are planned, and will be confirmed in milestone 2:
   confirm in milestone 1 by finding the mouse-reading code.
 - Whether the game stops updating off-screen units. That would affect zoom-out and widescreen.
 - How much level behaviour is data versus hard-coded scripts. That limits the editor.
-- ROM layout (LoROM/HiROM, size, any compression), and whether regional versions differ.
+- ROM internals: code/data layout and any compression (the header is known: LoROM, 512 KB, no save RAM), and whether regional versions differ.
+- Whether the game uses passwords (no save RAM in the cartridge suggests so).
 
 ## Docs index
 
