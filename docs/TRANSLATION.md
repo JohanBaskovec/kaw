@@ -86,7 +86,7 @@ with MAME and the frame-hash test use `off` mode.
 ## Status
 
 Gameplay profile (5 levels, frames 2000-6000): interpreted working CPU time
-went from 178 s (`-N off`) to 75 s (`-N on`), i.e. **about 58% of the gameplay
+went from 178 s (`-N off`) to 66 s (`-N on`), i.e. **about 63% of the gameplay
 work now runs as native C**.
 
 | Address | Function | Calls checked (all 26 levels) | Notes |
@@ -97,6 +97,7 @@ work now runs as native C**.
 | `0F:F400` | `kaw_draw_object` | 140,315 | sprite builder, camera culling; ~20% of gameplay work |
 | `04:B80A` | `kaw_grid_clear` | 7,449 | occupancy grid: clear cells; ~9% |
 | `04:B915` | `kaw_grid_mark` | 7,427 | occupancy grid: mark cells, collisions via `0E:C107` (still original, called with `nat_call_long`); ~13% |
+| `0F:ECAD` | `kaw_build_sprites` | 7,425 | per-frame sprite pass: draws all objects, parks unused sprites, builds the OAM high table; ~8% |
 
 Lessons so far:
 - Native code that calls an original routine must give it the registers and
@@ -106,9 +107,11 @@ Lessons so far:
   (`04:B915`'s `adc $23` without `clc`); track them.
 
 Next candidates (share of the remaining interpreted gameplay work):
-`0F:ECAD` (12.8%, sprite buffer finishing / high table), `00:801E` NMI
-handlers (12.6%), `0E:875F` object update dispatcher (6.4%), `0E:AE6D`,
-`0E:A136`, `04:CFBD`, `0E:AC25`/`AC49`/`AC73` (3-5% each).
+`0E:875F` object update dispatcher and the per-object behaviour handlers it
+jumps to (`0E:AE6D`, `0E:A136`, `0E:AC25`/`AC49`/`AC73`, 3-7% each),
+`04:CFBD` (5%), `0D:F009` (4%), `0E:C107` (collisions, called from the grid).
+Not worth translating: the VBlank handlers in bank `00` (~14% by attribution):
+their time is almost all DMA, charged to the `sta $420b` that starts it.
 
 Findings from translating: the camera position is dp `$9E` (X) / `$A2` (Y);
 `0F:F400`'s culling limits are where widescreen has to widen the view.

@@ -167,13 +167,70 @@ static void draw_multi(Ctx *k, uint16_t obj) {
   draw_parts(k, field(k, obj, 0x2E), base);
 }
 
-void kaw_draw_object(Snes *s) {
-  Ctx kk = { s, (uint32_t)s->cpu.db << 16, s->cpu.d }, *k = &kk;
-  uint16_t y = s->cpu.y;
+/* body of 0F:F400 for the active-list index y (shared with kaw_build_sprites) */
+static void draw_object(Ctx *k, uint16_t y) {
   set_abs16(k, 0x0114, 0, y);
   uint16_t obj = abs16(k, 0x0665, y);
   set_dp16(k, 0x51, 0);
   if (field(k, obj, 0x2E)) draw_multi(k, obj);
   else draw_single(k, obj);
+}
+
+void kaw_draw_object(Snes *s) {
+  Ctx kk = { s, (uint32_t)s->cpu.db << 16, s->cpu.d }, *k = &kk;
+  draw_object(k, s->cpu.y);
   nat_rts(s);
+}
+
+/*
+ * 0F:ECAD  Build this frame's sprite list.
+ *
+ * Draws every active object in priority order (if 7F:65F9 is set: indices
+ * $0C..end, then $0A..$02; otherwise $0A..$02, then end..$0C), parks the
+ * sprites left over from the previous frame off screen ($EF,$EF), and builds
+ * the 32-byte OAM high table at $1E81 from the per-sprite size ($1EA1+n) and
+ * x-negative ($1F21+n) flags (bit 0 of each). The original builds the table
+ * with an unrolled chain of ror instructions through dp $08; the result is the
+ * same, including the final value left in $08.
+ * $011E / $0120: sprite buffer size of this / the previous frame.
+ * Restores P (php/plp); callers reload A, X, Y.
+ */
+void kaw_build_sprites(Snes *s) {
+  Ctx kk = { s, (uint32_t)s->cpu.db << 16, s->cpu.d }, *k = &kk;
+  set_dp16(k, 0x4D, 0);
+  set_dp16(k, 0x4F, 0);
+  uint16_t y;
+  if (nat_r16(s, 0x7F65F9)) {
+    y = 0x000C;
+    do { draw_object(k, y); y = (uint16_t)(abs16(k, 0x0114, 0) + 2); } while (y != dp16(k, 0x5F));
+    y = 0x000A;
+    do { draw_object(k, y); y = (uint16_t)(abs16(k, 0x0114, 0) - 2); } while (y != 0);
+  } else {
+    y = 0x000A;
+    do { draw_object(k, y); y = (uint16_t)(abs16(k, 0x0114, 0) - 2); } while (y != 0);
+    y = (uint16_t)(dp16(k, 0x5F) - 2);
+    do { draw_object(k, y); y = (uint16_t)(abs16(k, 0x0114, 0) - 2); } while (y != 0x000A);
+  }
+
+  /* park the previous frame's extra sprites off screen */
+  uint16_t used = dp16(k, 0x4D);
+  set_abs16(k, 0x011E, 0, used);
+  y = used;
+  do { set_abs16(k, 0x1C81, y, 0xEFEF); y = (uint16_t)(y + 2); } while (y < abs16(k, 0x0120, 0));
+  set_abs16(k, 0x0120, 0, (uint16_t)(abs16(k, 0x0120, 0) >> 2));
+  y = (uint16_t)(used >> 2);
+  do { set_abs8(k, 0x1F21, y, 0x55); y = (uint16_t)(y + 1); } while (y < abs16(k, 0x0120, 0));
+  set_abs16(k, 0x0120, 0, abs16(k, 0x011E, 0));
+
+  /* OAM high table: per sprite, bit 0 = x negative, bit 1 = large size */
+  uint8_t acc = 0;
+  for (int n = 0; n < 128; n++) {
+    uint8_t xneg = nat_r8(s, (k->db + 0x1F21 + n) & 0xFFFFFF) & 1;
+    uint8_t big = nat_r8(s, (k->db + 0x1EA1 + n) & 0xFFFFFF) & 1;
+    acc = (uint8_t)((acc >> 1) | (xneg << 7));
+    acc = (uint8_t)((acc >> 1) | (big << 7));
+    if ((n & 3) == 3) set_abs8(k, 0x1E81 + (n >> 2), 0, acc);
+  }
+  nat_w8(s, (uint16_t)(k->d + 0x08), acc);
+  nat_rtl(s);
 }
