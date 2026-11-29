@@ -50,7 +50,8 @@ if(KAW_SDL)
     set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
     FetchContent_Declare(SDL3
       URL https://github.com/libsdl-org/SDL/releases/download/release-3.2.10/SDL3-3.2.10.tar.gz
-      URL_HASH SHA256=f87be7b4dec66db4098e9c167b2aa34e2ca10aeb5443bdde95ae03185ed513e0)
+      URL_HASH SHA256=f87be7b4dec66db4098e9c167b2aa34e2ca10aeb5443bdde95ae03185ed513e0
+      DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
     FetchContent_MakeAvailable(SDL3)
     set(SDL3_FOUND TRUE)
   endif()
@@ -61,7 +62,7 @@ if(KAW_SDL)
       set_target_properties(kaw PROPERTIES SUFFIX ".js")
       target_link_options(kaw PRIVATE
         -sALLOW_MEMORY_GROWTH=1
-        -sEXPORTED_FUNCTIONS=_main,_kaw_web_load_rom,_malloc,_free
+        -sEXPORTED_FUNCTIONS=_main,_kaw_web_load_rom,_kaw_web_set_buttons,_kaw_web_set_speed,_kaw_web_set_fast_forward,_kaw_web_set_music_normal,_kaw_web_frame_count,_malloc,_free
         -sEXPORTED_RUNTIME_METHODS=ccall,HEAPU8
         -sENVIRONMENT=web)
       configure_file(src/platform/web/index.html ${CMAKE_BINARY_DIR}/index.html COPYONLY)

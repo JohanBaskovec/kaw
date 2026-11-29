@@ -7,7 +7,9 @@
  * Controls (keyboard): arrows = D-pad, Z = B, X = A, A = Y, S = X, Q = L,
  * W = R, Enter = Start, Right Shift / Backspace = Select.
  * F11 or Alt+Enter = fullscreen, F2 = plug the SNES Mouse into port 1
- * (experimental), F3 = toggle 4:3 / square pixels, Esc = quit (desktop).
+ * (experimental), F3 = toggle 4:3 / square pixels, F4 = speed (x1, x1.5, x2,
+ * x3), hold Tab = fast-forward (x3), F5 = music at normal speed / everything
+ * sped up, Esc = quit (desktop).
  * Gamepads work automatically (SNES layout: south = B, east = A, west = Y,
  * north = X).
  */
@@ -40,9 +42,21 @@ typedef struct {
   uint64_t start_ticks;    /* ns, when emulation (re)started */
   uint64_t frames_run;
   char status[256];
+  /* speed */
+  double speed;            /* chosen speed (1, 1.5, 2, 3) */
+  bool fast_forward;       /* Tab / touch fast-forward held */
+  bool music_normal;       /* keep music at normal speed when sped up */
+  double applied_speed;
+  bool applied_music_normal;
+  uint64_t last_ticks;
+  double frame_acc, sample_acc;
+  uint64_t notice_until;   /* show the speed notice until (ns) */
+  uint16_t touch_buttons;  /* from the web page's on-screen pad */
 } App;
 
 static App app;
+
+static double current_speed(void) { return app.fast_forward ? 3.0 : app.speed; }
 
 /* ---- ROM loading ---- */
 
@@ -62,6 +76,9 @@ static bool start_rom(const uint8_t *data, size_t size) {
   app.running = true;
   app.frames_run = 0;
   app.start_ticks = SDL_GetTicksNS();
+  app.last_ticks = app.start_ticks;
+  app.frame_acc = app.sample_acc = 0;
+  app.applied_speed = 0;   /* re-apply speed settings to the new core state */
   app.status[0] = 0;
   return true;
 }
@@ -87,6 +104,12 @@ EMSCRIPTEN_KEEPALIVE int kaw_web_load_rom(const uint8_t *data, int size) {
   if (!start_rom(data, (size_t)size)) return (int)kaw_check_rom(data, (size_t)size) == KAW_ROM_OTHER_VERSION ? 1 : 2;
   return 0;
 }
+/* On-screen pad (index.html): SNES button mask, speed in tenths, music mode. */
+EMSCRIPTEN_KEEPALIVE void kaw_web_set_buttons(int mask) { app.touch_buttons = (uint16_t)mask; }
+EMSCRIPTEN_KEEPALIVE void kaw_web_set_speed(int tenths) { app.speed = tenths / 10.0; app.notice_until = SDL_GetTicksNS() + 2000000000ull; }
+EMSCRIPTEN_KEEPALIVE void kaw_web_set_fast_forward(int on) { app.fast_forward = on != 0; }
+EMSCRIPTEN_KEEPALIVE void kaw_web_set_music_normal(int on) { app.music_normal = on != 0; }
+EMSCRIPTEN_KEEPALIVE double kaw_web_frame_count(void) { return (double)app.frames_run; }   /* tests */
 #else
 static void SDLCALL on_file_chosen(void *user, const char *const *files, int filter) {
   (void)user; (void)filter;
@@ -170,6 +193,9 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   else SDL_Log("no audio: %s", SDL_GetError());
 
   app.snes = snes_create();
+  app.speed = 1.0;
+  app.music_normal = true;
+  if (SDL_getenv("KAW_SPEED")) app.speed = SDL_atof(SDL_getenv("KAW_SPEED"));   /* testing aid */
   snprintf(app.status, sizeof app.status, "Choose your King Arthur's World (USA) ROM");
 #ifndef __EMSCRIPTEN__
   if (argc > 1) {
@@ -198,6 +224,20 @@ static void draw_frame(void) {
     if (dh > h) { dh = (float)h; dw = dh * aspect; }
     SDL_FRect dst = { (w - dw) / 2, (h - dh) / 2, dw, dh };
     SDL_RenderTexture(app.renderer, app.texture, NULL, &dst);
+    double sp = current_speed();
+    if (sp != 1.0 || SDL_GetTicksNS() < app.notice_until) {
+      char t[48];
+      const char *suffix = (sp != 1.0 && !app.music_normal) ? " (all sped up)" : "";
+      if (sp == 1.5) snprintf(t, sizeof t, "x1.5%s", suffix);
+      else snprintf(t, sizeof t, "x%.0f%s", sp, suffix);
+      SDL_SetRenderScale(app.renderer, 2, 2);
+      SDL_SetRenderDrawColor(app.renderer, 0, 0, 0, 160);
+      SDL_FRect bg = { dst.x / 2 + 4, dst.y / 2 + 4, 8.0f * (float)strlen(t) + 8, 16 };
+      SDL_RenderFillRect(app.renderer, &bg);
+      SDL_SetRenderDrawColor(app.renderer, 255, 220, 120, 255);
+      SDL_RenderDebugText(app.renderer, bg.x + 4, bg.y + 4, t);
+      SDL_SetRenderScale(app.renderer, 1, 1);
+    }
   } else if (app.status[0]) {
     SDL_SetRenderDrawColor(app.renderer, 230, 200, 80, 255);
     SDL_SetRenderScale(app.renderer, 2, 2);
@@ -225,24 +265,56 @@ static SDL_AppResult maybe_screenshot(void) {
   return SDL_APP_CONTINUE;
 }
 
+/* Applies speed / music-mode changes to the core and the audio stream. */
+static void apply_speed(void) {
+  double sp = current_speed();
+  if (sp == app.applied_speed && app.music_normal == app.applied_music_normal) return;
+  bool decouple = sp != 1.0 && app.music_normal;
+  snes_set_audio_decoupled(app.snes, decouple);
+  /* "everything sped up": play the faster stream faster (and higher) */
+  if (app.audio) SDL_SetAudioStreamFrequencyRatio(app.audio, decouple ? 1.0f : (float)sp);
+  app.applied_speed = sp;
+  app.applied_music_normal = app.music_normal;
+}
+
+static void pump_audio(void) {
+  int16_t buf[2048 * 2];
+  int n;
+  while ((n = snes_audio_read(app.snes, buf, 2048)) > 0) {
+    /* keep latency bounded: drop audio if more than ~100 ms (of output) is queued */
+    if (app.audio && SDL_GetAudioStreamQueued(app.audio) < SNES_AUDIO_RATE * 4 / 10 * current_speed())
+      SDL_PutAudioStreamData(app.audio, buf, n * 4);
+  }
+}
+
 SDL_AppResult SDL_AppIterate(void *appstate) {
   (void)appstate;
   if (app.running) {
-    /* run as many frames as real time requires (at most 4 per call) */
-    uint64_t elapsed = SDL_GetTicksNS() - app.start_ticks;
-    uint64_t due = (uint64_t)((double)elapsed * FRAME_RATE / 1e9);
-    if (due > app.frames_run + 4) app.frames_run = due - 4;   /* after a stall, don't fast-forward */
-    while (app.frames_run < due) {
-      if (!app.mouse_mode) snes_set_joypad(app.snes, 0, keyboard_buttons() | gamepad_buttons());
+    apply_speed();
+    uint64_t now = SDL_GetTicksNS();
+    double dt = (now - app.last_ticks) / 1e9;
+    app.last_ticks = now;
+    if (dt > 0.1) dt = 0.1;                    /* after a stall, don't try to catch up */
+    double sp = current_speed();
+    app.frame_acc += dt * FRAME_RATE * sp;
+    int frames = (int)app.frame_acc;
+    app.frame_acc -= frames;
+    if (frames > 12) frames = 12;
+    for (int i = 0; i < frames; i++) {
+      if (!app.mouse_mode) snes_set_joypad(app.snes, 0, keyboard_buttons() | gamepad_buttons() | app.touch_buttons);
       snes_run_frame(app.snes);
       app.frames_run++;
-      int16_t buf[2048 * 2];
-      int n;
-      while ((n = snes_audio_read(app.snes, buf, 2048)) > 0) {
-        /* keep latency bounded: drop audio if more than ~100 ms is queued */
-        if (app.audio && SDL_GetAudioStreamQueued(app.audio) < SNES_AUDIO_RATE * 4 / 10)
-          SDL_PutAudioStreamData(app.audio, buf, n * 4);
-      }
+      pump_audio();
+    }
+    /* music at normal speed: the sound processor follows real time */
+    if (snes_audio_decoupled_active(app.snes)) {
+      app.sample_acc += dt * SNES_AUDIO_RATE;
+      int n = (int)app.sample_acc;
+      app.sample_acc -= n;
+      snes_audio_run(app.snes, n);
+      pump_audio();
+    } else {
+      app.sample_acc = 0;
     }
   }
   draw_frame();
@@ -269,6 +341,18 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
     }
     if (e->key.scancode == SDL_SCANCODE_F2 && app.running) set_mouse_mode(!app.mouse_mode);
     if (e->key.scancode == SDL_SCANCODE_F3) app.square_pixels = !app.square_pixels;
+    if (e->key.scancode == SDL_SCANCODE_F4) {
+      static const double levels[] = {1.0, 1.5, 2.0, 3.0};
+      int k = 0;
+      while (k < 3 && levels[k] != app.speed) k++;
+      app.speed = levels[(k + 1) % 4];
+      app.notice_until = SDL_GetTicksNS() + 2000000000ull;
+    }
+    if (e->key.scancode == SDL_SCANCODE_F5) { app.music_normal = !app.music_normal; app.notice_until = SDL_GetTicksNS() + 2000000000ull; }
+    if (e->key.scancode == SDL_SCANCODE_TAB) app.fast_forward = true;
+    break;
+  case SDL_EVENT_KEY_UP:
+    if (e->key.scancode == SDL_SCANCODE_TAB) { app.fast_forward = false; app.notice_until = SDL_GetTicksNS() + 1000000000ull; }
     break;
   case SDL_EVENT_MOUSE_MOTION:
     if (app.mouse_mode) {

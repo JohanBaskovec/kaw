@@ -44,6 +44,10 @@ void snes_reset(Snes *s) {
   s->line_start = 0;
   s->line = 0;
   s->apu_master = 0;
+  s->apu_base_master = s->apu_base_cycles = 0;
+  s->apu_coupled_frames = 0;
+  s->apu_q_head = s->apu_q_tail = 0;
+  s->apu_next_write = 0;
   s->hdma_done_this_line = false;
   s->audio_wr = s->audio_rd = 0;
   memset(&s->cpu, 0, sizeof s->cpu);
@@ -91,10 +95,26 @@ static void scheduler(Snes *s) {
 void snes_run_frame(Snes *s) {
   if (!s->rom) return;
   s->frame_done = false;
+  s->apu_new_batch = true;
   while (!s->frame_done) {
     cpu_step(s);
     scheduler(s);
   }
+  if (s->apu_coupled_frames > 0) s->apu_coupled_frames--;
+}
+
+void snes_set_audio_decoupled(Snes *s, bool on) {
+  if (on == s->apu_decoupled) return;
+  if (!on) apu_recouple(s);          /* back to the CPU clock, from now */
+  s->apu_decoupled = on;
+  s->apu_coupled_frames = 0;
+}
+
+bool snes_audio_decoupled_active(Snes *s) { return apu_is_decoupled(s); }
+
+void snes_audio_run(Snes *s, int samples) {
+  if (!apu_is_decoupled(s) || samples <= 0) return;
+  apu_run_cycles(s, (uint64_t)samples * 32);   /* one DSP sample every 32 SPC700 cycles */
 }
 
 const uint32_t *snes_framebuffer(const Snes *s) { return s->ppu.front; }

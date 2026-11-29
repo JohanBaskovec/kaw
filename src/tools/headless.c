@@ -10,6 +10,9 @@
  *                        letters: B Y s(elect) S(tart) U D L R A X l r ; '-' = none
  *     -m                 plug a mouse into port 1 instead of a joypad
  *     -a PATH.raw        dump audio (stereo s16le, 32 kHz)
+ *     -x SPEED           simulate playing at SPEED (e.g. 2) with "music at
+ *                        normal speed": per 1/60 s of simulated real time, run
+ *                        SPEED frames and 533 audio samples
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,6 +57,7 @@ int main(int argc, char **argv) {
   Input inputs[256]; int ninputs = 0;
   const char *audio_path = NULL;
   int mouse = 0;
+  double speed = 1.0;
   for (int i = 2; i < argc; i++) {
     if (!strcmp(argv[i], "-n") && i + 1 < argc) frames = atoi(argv[++i]);
     else if (!strcmp(argv[i], "-s") && i + 1 < argc && nshots < 1024) {
@@ -72,6 +76,7 @@ int main(int argc, char **argv) {
       ninputs++;
     } else if (!strcmp(argv[i], "-a") && i + 1 < argc) audio_path = argv[++i];
     else if (!strcmp(argv[i], "-m")) mouse = 1;
+    else if (!strcmp(argv[i], "-x") && i + 1 < argc) speed = atof(argv[++i]);
   }
 
   FILE *f = fopen(rom_path, "rb");
@@ -92,7 +97,21 @@ int main(int argc, char **argv) {
   FILE *audio = audio_path ? fopen(audio_path, "wb") : NULL;
 
   uint16_t buttons = 0;
+  double frame_credit = 0, sample_credit = 0;
+  if (speed != 1.0) snes_set_audio_decoupled(s, true);
   for (int fr = 1; fr <= frames; fr++) {
+    if (speed != 1.0) {
+      /* frames run in bursts of `speed` per simulated display refresh; audio
+       * advances by real time only on refresh boundaries */
+      frame_credit += 1.0;
+      if (frame_credit >= speed) {
+        frame_credit -= speed;
+        sample_credit += 32000.0 / 60.0988;
+        int n = (int)sample_credit;
+        sample_credit -= n;
+        if (snes_audio_decoupled_active(s)) snes_audio_run(s, n);
+      }
+    }
     for (int k = 0; k < ninputs; k++) if (inputs[k].frame == fr) buttons = inputs[k].buttons;
     if (mouse) snes_set_mouse(s, 0, 0, 0, (buttons & SNES_PAD_A) ? 1 : 0);
     else snes_set_joypad(s, 0, buttons);

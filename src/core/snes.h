@@ -9,6 +9,7 @@
 #define KAW_SNES_H
 
 #include <stddef.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -60,6 +61,18 @@ void snes_set_device(Snes *s, int port, SnesDevice dev);
 void snes_set_joypad(Snes *s, int port, uint16_t buttons);
 /* Relative mouse motion since the last call, buttons: bit0 left, bit1 right. */
 void snes_set_mouse(Snes *s, int port, int dx, int dy, int buttons);
+
+/* Speed-up support ("music at normal speed").
+ * When enabled, the sound processor runs on real time instead of with the
+ * CPU, so the front end can run several frames per display refresh while the
+ * music keeps its normal tempo. The front end then calls snes_audio_run() with
+ * the number of 32 kHz samples that real time requires. While the game uploads
+ * data to the sound processor (e.g. between levels), the core couples the clocks
+ * by itself; snes_audio_decoupled_active() says which mode is in effect, and
+ * audio is produced either way. With this off (default), timing is exact. */
+void snes_set_audio_decoupled(Snes *s, bool on);
+bool snes_audio_decoupled_active(Snes *s);
+void snes_audio_run(Snes *s, int samples);
 
 /* Debug access. */
 uint8_t snes_peek(Snes *s, uint32_t addr);          /* no side effects for RAM/ROM */

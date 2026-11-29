@@ -2,22 +2,25 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>King Arthur's World</title>
 <style>
   :root {
     --bg: #f4f1ea; --fg: #1d1b18; --muted: #6b655c; --panel: #ffffff;
     --border: #d9d2c5; --accent: #9a6b12; --accent-fg: #ffffff; --danger: #a12d22;
+    --pad-bg: #2a2621; --pad-btn: #3d3830; --pad-btn-on: #6b5a3a; --pad-fg: #ece6da;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #15130f; --fg: #ece6da; --muted: #9b9386; --panel: #1f1c17;
       --border: #3a342b; --accent: #d9a43a; --accent-fg: #15130f; --danger: #e0786d;
+      --pad-bg: #1f1c17; --pad-btn: #34302a; --pad-btn-on: #6b5a3a;
     }
   }
   :root[data-theme="dark"] {
     --bg: #15130f; --fg: #ece6da; --muted: #9b9386; --panel: #1f1c17;
     --border: #3a342b; --accent: #d9a43a; --accent-fg: #15130f; --danger: #e0786d;
+    --pad-bg: #1f1c17; --pad-btn: #34302a; --pad-btn-on: #6b5a3a;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--bg); color: var(--fg);
@@ -27,10 +30,10 @@
   .sub { color: var(--muted); margin: 0 0 20px; }
   .stage { position: relative; background: #000; border-radius: 10px; overflow: hidden;
     aspect-ratio: 4 / 3; width: 100%; border: 1px solid var(--border); }
-  canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; outline: none; }
+  canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; outline: none; touch-action: none; }
   .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 14px;
     align-items: center; justify-content: center; text-align: center; padding: 16px;
-    background: rgba(10, 9, 7, 0.88); color: #ece6da; }
+    background: rgba(10, 9, 7, 0.88); color: #ece6da; z-index: 3; }
   .overlay[hidden] { display: none; }
   .overlay p { margin: 0; max-width: 34rem; }
   button, .file { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 10px 18px;
@@ -38,6 +41,76 @@
   button.secondary { background: transparent; color: #ece6da; border: 1px solid #6b655c; font-weight: 500; }
   .file input { display: none; }
   .msg { color: #f0a59c; min-height: 1.5em; }
+
+  /* ---- toolbar: speed, music, full screen (all devices) ---- */
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-top: 12px; color: var(--muted); font-size: 0.93rem; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { background: transparent; color: var(--fg); border-radius: 0; padding: 6px 12px; font-weight: 500; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+  .toolbar label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  .toolbar .fs { background: transparent; color: var(--fg); border: 1px solid var(--border); padding: 6px 12px; font-weight: 500; }
+
+  /* ---- on-screen pad (touch devices only) ----
+   * Every size is a multiple of --u, set from the screen size, so the pad fits
+   * any phone. */
+  .pad { --u: min(50px, 10.5vw); display: none; user-select: none; -webkit-user-select: none;
+    touch-action: none; -webkit-touch-callout: none; color: var(--pad-fg); }
+  body.touch .pad { display: grid; }
+  .pad { grid-template-columns: auto 1fr auto; grid-template-areas: "l . r" "dpad mid face";
+    gap: calc(var(--u) * 0.25); align-items: center;
+    background: var(--pad-bg); border-radius: 12px; padding: calc(var(--u) * 0.25); margin-top: 12px; }
+  .pad .pb { display: flex; align-items: center; justify-content: center; background: var(--pad-btn);
+    color: var(--pad-fg); font-weight: 700; letter-spacing: 0.04em; }
+  .pad .pb.on { background: var(--pad-btn-on); }
+  .pad .shoulder { width: calc(var(--u) * 2.6); height: calc(var(--u) * 0.8); border-radius: 10px; }
+  .pad .sl { grid-area: l; } .pad .sr { grid-area: r; justify-self: end; }
+  .pad .mid { grid-area: mid; display: flex; flex-direction: column; gap: calc(var(--u) * 0.25); align-items: center; }
+  .pad .small { width: calc(var(--u) * 1.35); height: calc(var(--u) * 0.6); border-radius: 999px;
+    font-size: calc(var(--u) * 0.24); }
+  .dpad { grid-area: dpad; position: relative; width: calc(var(--u) * 3); height: calc(var(--u) * 3); }
+  .dpad .arm { position: absolute; background: var(--pad-btn); border-radius: 10px; }
+  .dpad .h { left: 0; right: 0; top: var(--u); height: var(--u); }
+  .dpad .v { top: 0; bottom: 0; left: var(--u); width: var(--u); }
+  .dpad .ind { position: absolute; width: var(--u); height: var(--u); border-radius: 10px;
+    background: var(--pad-btn-on); opacity: 0; }
+  .dpad .ind.on { opacity: 1; }
+  .dpad .ind[data-dir="U"] { left: var(--u); top: 0; } .dpad .ind[data-dir="D"] { left: var(--u); bottom: 0; }
+  .dpad .ind[data-dir="L"] { left: 0; top: var(--u); } .dpad .ind[data-dir="R"] { right: 0; top: var(--u); }
+  .face { grid-area: face; position: relative; width: calc(var(--u) * 3.1); height: calc(var(--u) * 3.1); }
+  .face .pb { position: absolute; width: calc(var(--u) * 1.1); height: calc(var(--u) * 1.1); border-radius: 50%;
+    font-size: calc(var(--u) * 0.38); }
+  .face .x { left: calc(var(--u) * 1); top: 0; } .face .a { right: 0; top: calc(var(--u) * 1); }
+  .face .b { left: calc(var(--u) * 1); bottom: 0; } .face .y { left: 0; top: calc(var(--u) * 1); }
+
+  /* phones in landscape: the game fills the screen height; controls and settings
+   * sit in the columns on either side of it */
+  @media (orientation: landscape) and (max-height: 540px) {
+    body.touch { background: #000; color: #ece6da; }
+    body.touch main { max-width: none; padding: 0; }
+    body.touch h1, body.touch .sub, body.touch .grid, body.touch footer { display: none; }
+    body.touch .stage { width: auto; height: 100vh; height: 100dvh; margin: 0 auto; border-radius: 0; border: 0; }
+    body.touch .pad, body.touch .toolbar {
+      --col: calc((100vw - 133.333vh) / 2);
+      --u: min(48px, calc(var(--col) / 3.5), 13vh);
+    }
+    body.touch .pad { position: fixed; inset: 0; background: transparent; margin: 0; padding: 0; z-index: 4;
+      display: block; pointer-events: none; --pad-btn: rgba(255, 255, 255, 0.16); --pad-btn-on: rgba(217, 164, 58, 0.75); }
+    body.touch .pad .pb, body.touch .pad .dpad, body.touch .pad .face { pointer-events: auto; }
+    body.touch .pad > * { position: absolute; }
+    body.touch .pad .sl { left: 10px; top: 10px; }
+    body.touch .pad .sr { right: 10px; top: 10px; }
+    body.touch .pad .dpad { left: calc((var(--col) - var(--u) * 3) / 2); bottom: 14px; }
+    body.touch .pad .face { right: calc((var(--col) - var(--u) * 3.1) / 2); bottom: 14px; }
+    body.touch .pad .mid { right: 0; width: var(--col); top: calc(var(--u) * 1.2 + 10px); flex-direction: row; justify-content: center; }
+    body.touch .pad .shoulder { width: calc(var(--col) - 20px); max-width: calc(var(--u) * 3); }
+    body.touch .toolbar { position: fixed; left: 0; top: calc(var(--u) * 1.2 + 10px); width: var(--col); margin: 0; z-index: 5;
+      flex-direction: column; align-items: center; gap: 6px; color: #ece6da; font-size: 0.78rem; }
+    body.touch .toolbar > span:first-child { display: none; }
+    body.touch .toolbar .seg { border-color: #4a443b; }
+    body.touch .toolbar .seg button { color: #ece6da; padding: 4px 7px; font-size: 0.78rem; }
+    body.touch .toolbar .fs { color: #ece6da; border-color: #4a443b; padding: 3px 10px; font-size: 0.78rem; }
+  }
+
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 20px; }
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
   .card h2 { font-size: 1rem; margin: 0 0 8px; }
@@ -53,7 +126,7 @@
   <h1>King Arthur's World</h1>
   <p class="sub">An unofficial native port, running in your browser.</p>
 
-  <div class="stage">
+  <div class="stage" id="stage">
     <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
     <div class="overlay" id="overlay">
       <p id="prompt">Loading…</p>
@@ -63,6 +136,40 @@
         <button class="secondary" id="forget" hidden>Use a different ROM</button>
       </div>
       <p class="msg" id="msg"></p>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <span>Speed</span>
+    <span class="seg" id="speed" role="group" aria-label="Game speed">
+      <button data-speed="10" aria-pressed="true">×1</button>
+      <button data-speed="15" aria-pressed="false">×1.5</button>
+      <button data-speed="20" aria-pressed="false">×2</button>
+      <button data-speed="30" aria-pressed="false">×3</button>
+    </span>
+    <label><input type="checkbox" id="music" checked> Music at normal speed</label>
+    <button class="fs" id="fullscreen">Full screen</button>
+  </div>
+
+  <div class="pad" id="pad" aria-hidden="true">
+    <div class="pb shoulder sl" data-btn="L">L</div>
+    <div class="pb shoulder sr" data-btn="R">R</div>
+    <div class="dpad" id="dpad">
+      <div class="arm h"></div><div class="arm v"></div>
+      <div class="ind" data-dir="U"></div>
+      <div class="ind" data-dir="D"></div>
+      <div class="ind" data-dir="L"></div>
+      <div class="ind" data-dir="R"></div>
+    </div>
+    <div class="mid">
+      <div class="pb small" data-btn="SELECT">SELECT</div>
+      <div class="pb small" data-btn="START">START</div>
+    </div>
+    <div class="face">
+      <div class="pb x" data-btn="X">X</div>
+      <div class="pb y" data-btn="Y">Y</div>
+      <div class="pb a" data-btn="A">A</div>
+      <div class="pb b" data-btn="B">B</div>
     </div>
   </div>
 
@@ -78,7 +185,8 @@
       <ul>
         <li><kbd>Arrows</kbd> move · <kbd>Enter</kbd> Start · <kbd>Backspace</kbd> Select</li>
         <li><kbd>Z</kbd> B · <kbd>X</kbd> A · <kbd>A</kbd> Y · <kbd>S</kbd> X · <kbd>Q</kbd>/<kbd>W</kbd> L/R</li>
-        <li>Gamepads work too. <kbd>F11</kbd> full screen.</li>
+        <li>Hold <kbd>Tab</kbd> to fast-forward · <kbd>F4</kbd> speed · <kbd>F11</kbd> full screen</li>
+        <li>Gamepads work too. On touchscreens, on-screen buttons appear.</li>
       </ul>
     </div>
   </div>
@@ -93,6 +201,13 @@
   const $ = (id) => document.getElementById(id);
   const overlay = $("overlay"), prompt = $("prompt"), actions = $("actions"), msg = $("msg");
   const playBtn = $("play"), forgetBtn = $("forget"), fileInput = $("file"), canvas = $("canvas");
+  let gameReady = false;
+
+  // ---- settings remembered per browser (storage may be unavailable) ----
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem("kaw." + k); return v === null ? d : v; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem("kaw." + k, v); } catch (e) {} },
+  };
 
   // ---- ROM storage (IndexedDB), all wrapped: storage can be unavailable ----
   function db() {
@@ -141,6 +256,8 @@
 
   let saved = null;
   async function ready() {
+    gameReady = true;
+    applySettings();
     saved = await loadSavedRom();
     actions.hidden = false;
     if (saved) {
@@ -173,8 +290,102 @@
 
   // keep arrow keys / space from scrolling the page while playing
   window.addEventListener("keydown", (e) => {
-    if (overlay.hidden && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Backspace"].includes(e.key)) e.preventDefault();
+    if (overlay.hidden && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Backspace", "Tab"].includes(e.key)) e.preventDefault();
   }, { passive: false });
+
+  // ---- speed / music / full screen ----
+  const speedButtons = Array.from(document.querySelectorAll("#speed button"));
+  const music = $("music");
+  let speed = parseInt(store.get("speed", "10"), 10) || 10;
+  music.checked = store.get("music", "1") === "1";
+  function applySettings() {
+    speedButtons.forEach((b) => b.setAttribute("aria-pressed", String(parseInt(b.dataset.speed, 10) === speed)));
+    if (!gameReady) return;
+    Module._kaw_web_set_speed(speed);
+    Module._kaw_web_set_music_normal(music.checked ? 1 : 0);
+  }
+  speedButtons.forEach((b) => b.addEventListener("click", () => {
+    speed = parseInt(b.dataset.speed, 10); store.set("speed", String(speed)); applySettings(); canvas.focus();
+  }));
+  music.addEventListener("change", () => { store.set("music", music.checked ? "1" : "0"); applySettings(); canvas.focus(); });
+  $("fullscreen").addEventListener("click", async () => {
+    const el = document.body.classList.contains("touch") ? document.documentElement : $("stage");
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else {
+        await el.requestFullscreen();
+        if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(() => {});
+      }
+    } catch (e) {}
+  });
+
+  // ---- on-screen pad ----
+  const isTouch = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window || navigator.maxTouchPoints > 0;
+  if (isTouch) document.body.classList.add("touch");
+  const BITS = { B: 1 << 15, Y: 1 << 14, SELECT: 1 << 13, START: 1 << 12, U: 1 << 11, D: 1 << 10, L_DIR: 1 << 9,
+                 R_DIR: 1 << 8, A: 1 << 7, X: 1 << 6, L: 1 << 5, R: 1 << 4 };
+  const pad = $("pad"), dpad = $("dpad");
+  const pointers = new Map();   // pointerId -> mask
+  const downAt = new Map();     // pointerId -> press time
+  let lastMask = 0;
+
+  function dpadMask(x, y) {
+    const r = dpad.getBoundingClientRect();
+    const dx = x - (r.left + r.width / 2), dy = y - (r.top + r.height / 2);
+    if (Math.hypot(dx, dy) < r.width * 0.12) return 0;     // dead zone in the middle
+    const ang = Math.atan2(dy, dx) * 180 / Math.PI;        // 8 directions, 45° each
+    let m = 0;
+    if (ang > -157.5 && ang < -22.5) m |= BITS.U;
+    if (ang > 22.5 && ang < 157.5) m |= BITS.D;
+    if (ang > 112.5 || ang < -112.5) m |= BITS.L_DIR;
+    if (ang > -67.5 && ang < 67.5) m |= BITS.R_DIR;
+    return m;
+  }
+  function maskAt(x, y) {
+    const r = dpad.getBoundingClientRect();
+    if (x >= r.left - 20 && x <= r.right + 20 && y >= r.top - 20 && y <= r.bottom + 20) return dpadMask(x, y);
+    const el = document.elementFromPoint(x, y);
+    const b = el && el.closest("[data-btn]");
+    return b ? BITS[b.dataset.btn] : 0;
+  }
+  function update() {
+    let m = 0;
+    pointers.forEach((v) => { m |= v; });
+    if (m === lastMask) return;
+    if ((m & ~lastMask) && navigator.vibrate) navigator.vibrate(8);
+    lastMask = m;
+    pad.querySelectorAll("[data-btn]").forEach((b) => b.classList.toggle("on", !!(m & BITS[b.dataset.btn])));
+    dpad.querySelectorAll(".ind").forEach((i) => {
+      const bit = { U: BITS.U, D: BITS.D, L: BITS.L_DIR, R: BITS.R_DIR }[i.dataset.dir];
+      i.classList.toggle("on", !!(m & bit));
+    });
+    if (gameReady) Module._kaw_web_set_buttons(m);
+  }
+  function onDown(e) {
+    if (!(e.target.closest && (e.target.closest("[data-btn]") || e.target.closest("#dpad")))) return;
+    e.preventDefault();
+    pointers.set(e.pointerId, maskAt(e.clientX, e.clientY));
+    downAt.set(e.pointerId, performance.now());
+    update();
+  }
+  function onMove(e) {
+    if (!pointers.has(e.pointerId)) return;
+    e.preventDefault();
+    pointers.set(e.pointerId, maskAt(e.clientX, e.clientY));   // sliding between buttons works
+    update();
+  }
+  function onUp(e) {
+    if (!pointers.has(e.pointerId)) return;
+    // a quick tap can be shorter than a game frame: hold it for at least 60 ms
+    const held = performance.now() - (downAt.get(e.pointerId) || 0);
+    const release = () => { pointers.delete(e.pointerId); downAt.delete(e.pointerId); update(); };
+    if (held < 60) setTimeout(release, 60 - held); else release();
+  }
+  pad.addEventListener("pointerdown", onDown, { passive: false });
+  window.addEventListener("pointermove", onMove, { passive: false });
+  window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onUp);
+  pad.addEventListener("contextmenu", (e) => e.preventDefault());
 
   window.Module = {
     canvas: canvas,

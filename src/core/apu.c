@@ -561,19 +561,68 @@ static int spc_step(Snes *s) {
   return cyc;
 }
 
+/* ---- clocking ---- */
+
+bool apu_is_decoupled(Snes *s) { return s->apu_decoupled && s->apu_coupled_frames == 0; }
+
 void apu_run_until(Snes *s, uint64_t master) {
+  if (apu_is_decoupled(s)) return;        /* driven by real time instead */
   if (master <= s->apu_master) return;
-  uint64_t target = master * APU_NUM / MASTER_HZ;
+  uint64_t target = s->apu_base_cycles + (master - s->apu_base_master) * APU_NUM / MASTER_HZ;
   while (A_->cycles < target) apu_clock(s, spc_step(s));
   s->apu_master = master;
 }
 
+#define QUEUE_LEN (sizeof s->apu_queue / sizeof s->apu_queue[0])
+enum { WRITE_GAP = 16, BATCH_GAP = 2048 };  /* SPC700 cycles: ~16 us / ~2 ms */
+
+static void deliver_queued(Snes *s, bool all) {
+  while (s->apu_q_head != s->apu_q_tail) {
+    uint32_t i = s->apu_q_head % QUEUE_LEN;
+    if (!all && A_->cycles < s->apu_next_write) return;
+    A_->in_ports[s->apu_queue[i].port] = s->apu_queue[i].value;
+    s->apu_q_head++;
+    uint32_t n = s->apu_q_head % QUEUE_LEN;
+    bool next_batch = s->apu_q_head != s->apu_q_tail && s->apu_queue[n].batch_start;
+    s->apu_next_write = A_->cycles + (next_batch ? BATCH_GAP : WRITE_GAP);
+  }
+}
+
+/* Locks the APU to the CPU clock again (from now), delivering queued writes. */
+void apu_recouple(Snes *s) {
+  deliver_queued(s, true);
+  s->apu_base_master = s->master;
+  s->apu_base_cycles = A_->cycles;
+  s->apu_master = s->master;
+}
+
+/* Runs the APU for a number of its own cycles (decoupled mode). */
+void apu_run_cycles(Snes *s, uint64_t cycles) {
+  uint64_t end = A_->cycles + cycles;
+  while (A_->cycles < end) {
+    deliver_queued(s, false);
+    apu_clock(s, spc_step(s));
+  }
+}
+
 uint8_t apu_cpu_read(Snes *s, uint8_t port) {
+  if (apu_is_decoupled(s)) apu_recouple(s);
+  if (s->apu_decoupled) s->apu_coupled_frames = 2;   /* the game is talking to the APU */
   apu_run_until(s, s->master);
   return A_->out_ports[port & 3];
 }
 
 void apu_cpu_write(Snes *s, uint8_t port, uint8_t v) {
+  if (apu_is_decoupled(s)) {
+    if (s->apu_q_tail - s->apu_q_head >= QUEUE_LEN) s->apu_q_head++;   /* overflow: drop oldest */
+    uint32_t i = s->apu_q_tail % QUEUE_LEN;
+    s->apu_queue[i].port = port & 3;
+    s->apu_queue[i].value = v;
+    s->apu_queue[i].batch_start = s->apu_new_batch;
+    s->apu_new_batch = false;
+    s->apu_q_tail++;
+    return;
+  }
   apu_run_until(s, s->master);
   A_->in_ports[port & 3] = v;
 }

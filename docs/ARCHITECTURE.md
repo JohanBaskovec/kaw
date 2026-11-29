@@ -49,6 +49,15 @@ core's interpreter; milestone 3 replaces it function by function with C.
 | Input | Joypad and SNES Mouse (32-bit report, sensitivity cycling) (`input.c`) |
 | Front ends | SDL3 desktop + web (same `main.c`), headless runner |
 
+**Speed-up with music at normal speed:** the game only *sends* commands to the
+sound processor during play (it never waits for replies, except while uploading
+data between levels). So when sped up, the core runs the APU on real time
+(`snes_audio_run`, driven by the front end) instead of with the CPU: commands are
+queued and delivered in order, and a CPU read of the APU ports re-locks the two
+clocks for the upload. Checked: at ×2 the game shows identical frames at the same
+frame numbers as at ×1, and the music's beat period is unchanged. At ×1 the APU
+stays locked to the CPU, so faithful mode is untouched.
+
 Performance: about 9× real time on one core of the cloud container, so there's
 plenty of headroom for phones and browsers.
 

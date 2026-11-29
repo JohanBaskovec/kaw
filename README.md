@@ -25,6 +25,8 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
 - **Smooth zoom** in and out over the battlefield
 - **Level editor** with instant playtesting; custom levels can be shared as small files
 - **Faithful mode** that matches the original game exactly, pixel for pixel
+- **Speed-up** (×1.5, ×2, ×3, hold to fast-forward) with the music kept at normal speed *(available now)*
+- **On-screen buttons** when playing the web version on a phone or tablet *(available now)*
 
 ## You need your own copy of the game
 

@@ -79,7 +79,7 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/platform/sdl/main.c` | SDL3 front end (desktop + web), SDL callback model |
 | `src/platform/web/index.html` | Web page: ROM picker, IndexedDB, canvas |
 | `src/tools/headless.c` | `kaw-headless`: screenshots, CPU traces, audio dumps |
-| `tests/` | `regress.sh` (frame hashes), `web/smoke.cjs` (Playwright) |
+| `tests/` | `regress.sh` (frame hashes), `web/smoke.cjs` + `web/mobile.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |
 | `wrangler.jsonc`, `tools/cloudflare-build.sh` | Web deploy to Cloudflare (Workers static assets); `main` = production |
 
@@ -96,6 +96,7 @@ tools/compare/compare_mame.sh "300 900 1500"      # vs MAME (needs tools/setup_m
 source /home/user/emscripten-core/emsdk/emsdk_env.sh   # if installed in this container
 emcmake cmake -S . -B build-web && cmake --build build-web -j4
 node tests/web/smoke.cjs build-web rom/kaw.sfc work/web
+node tests/web/mobile.cjs build-web rom/kaw.sfc work/web
 ```
 
 In a fresh cloud container: SDL3 isn't packaged on Ubuntu 24.04, so either let

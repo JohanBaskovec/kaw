@@ -17,6 +17,11 @@ Each milestone ends with something that can be checked.
 
 Android (7) could move earlier, right after 3, if playing on a phone is wanted sooner.
 
+**Extras done between milestones 2 and 3:** speed control (×1.5/×2/×3, hold to
+fast-forward) with the music kept at normal speed, and an on-screen SNES pad for
+the web version on touchscreens. The pad is a stop-gap until the touch controls
+of milestone 7 (tap, drag, pinch), and stays available as an option after that.
+
 ---
 
 ## 1. ROM analysis

@@ -147,6 +147,19 @@ struct Snes {
   bool frame_done;
   bool hdma_done_this_line;
   uint64_t apu_master;        /* master time the APU has been run up to */
+  uint64_t apu_base_master;   /* master time / APU cycle pair the coupled */
+  uint64_t apu_base_cycles;   /*   clock is measured from */
+
+  /* "music at normal speed": the APU runs on real time (driven by the front end
+   * through snes_audio_run) while the CPU may run faster. CPU writes to the APU
+   * ports are queued and delivered in order; a CPU read of the ports (only done
+   * while uploading data) couples the clocks again for a couple of frames. */
+  bool apu_decoupled;         /* the setting */
+  int apu_coupled_frames;     /* > 0: temporarily coupled */
+  bool apu_new_batch;         /* next queued write starts a new batch (frame) */
+  struct { uint8_t port, value; bool batch_start; } apu_queue[512];
+  uint32_t apu_q_head, apu_q_tail;
+  uint64_t apu_next_write;    /* earliest APU cycle for the next queued write */
 
   /* audio ring buffer, stereo frames */
   int16_t audio[8192 * 2];
@@ -188,6 +201,9 @@ void apu_reset(Apu *a);
 void apu_run_until(Snes *s, uint64_t master);
 uint8_t apu_cpu_read(Snes *s, uint8_t port);
 void apu_cpu_write(Snes *s, uint8_t port, uint8_t v);
+bool apu_is_decoupled(Snes *s);
+void apu_recouple(Snes *s);
+void apu_run_cycles(Snes *s, uint64_t cycles);
 void audio_push(Snes *s, int16_t l, int16_t r);
 
 /* dsp.c */

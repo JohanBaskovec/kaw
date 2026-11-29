@@ -22,6 +22,11 @@ F11 or Alt+Enter = full screen, F3 = 4:3 / square pixels, F2 = plug in the SNES
 Mouse (experimental, milestone 4), Esc = quit. You can also drop the ROM file onto
 the window.
 
+Speed: F4 cycles ×1 → ×1.5 → ×2 → ×3, hold Tab to fast-forward (×3). By default
+the music keeps its normal tempo while the game runs faster; F5 switches to
+"everything sped up" (music and effects faster and higher-pitched). At ×1,
+timing is exactly the original.
+
 ## Web
 
 Needs Emscripten (tested with 3.1.74):
@@ -40,7 +45,10 @@ web server (or GitHub Pages) can host. Browsers won't load WebAssembly from
 `python3 -m http.server -d build-web`.
 
 The page asks for the ROM, reads it locally, and keeps it in the browser's
-storage (IndexedDB). It's never uploaded.
+storage (IndexedDB). It's never uploaded. Below the game there's a speed
+selector, the "music at normal speed" switch and a full-screen button. On
+touchscreens an on-screen SNES pad appears (below the game in portrait, beside it
+in landscape); it supports several fingers and sliding across the D-pad.
 
 ## Deploying the web version (Cloudflare)
 
@@ -107,6 +115,7 @@ npx wrangler deploy                # Workers (uses wrangler.jsonc)
 ./build/kaw-headless rom/kaw.sfc -n 300 -t trace.txt -T 100000  # CPU trace
 ./build/kaw-headless rom/kaw.sfc -n 2400 -a audio.raw       # audio, s16le stereo 32 kHz
 ./build/kaw-headless rom/kaw.sfc -i 700:S -i 703:- ...      # hold Start from 700, release at 703
+./build/kaw-headless rom/kaw.sfc -x 2 -a audio.raw ...      # simulate x2 with music at normal speed
 ```
 
 ## Tests
@@ -115,6 +124,7 @@ npx wrangler deploy                # Workers (uses wrangler.jsonc)
 |---|---|---|
 | `tests/regress.sh` | Frames at fixed points haven't changed (hashes in `tests/regress_hashes.txt`) | ROM |
 | `tests/web/smoke.cjs` | Web build: pick ROM, title screen, gameplay, ROM remembered after reload, wrong file rejected | ROM, Playwright |
+| `tests/web/mobile.cjs` | Phone emulation: pad shown only on touch devices, START/D-pad by touch, ×2 speed reaches 2× frame rate, landscape layout | ROM, Playwright |
 | `tools/compare/compare_mame.sh` | Frames vs MAME at the same frame numbers and inputs | ROM, MAME (`tools/setup_mame.sh`) |
 | `tools/compare/compare_audio.py` | Audio loudness/spectrum vs a MAME `-wavwrite` recording | ROM, MAME |
 | CI (`.github/workflows/build.yml`) | Builds desktop (3 OSes) and web | nothing |
