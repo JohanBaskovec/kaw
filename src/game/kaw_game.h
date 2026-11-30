@@ -146,6 +146,10 @@ void kaw_level_load_end(Snes *s);     /* 0D:E473 */
 void kaw_panel_blank_pictures(Snes *s); /* 0D:EF17 */
 void kaw_panel_boxes(Snes *s);        /* 0D:EF4B */
 void kaw_level_spawn_points(Snes *s); /* 0D:E752 */
+void kaw_init_65cf(Snes *s);          /* 0D:E198 */
+void kaw_init_6559(Snes *s);          /* 0D:E1B9 */
+void kaw_init_fb68(Snes *s);          /* 0D:E1C9 */
+void kaw_init_objects(Snes *s);       /* 0D:E1E3 */
 void kaw_level_units(Snes *s);        /* 04:D3C6 */
 void kaw_panel_rebuild(Snes *s);      /* 0D:EECA */
 void kaw_text_upload(Snes *s);        /* 0D:EC3C */
@@ -169,6 +173,7 @@ void kaw_vblank_upload6000(Snes *s);  /* 00:8377, VBlank */
 void kaw_status_counts_setup(Snes *s); /* 04:D0C6 */
 void kaw_status_icons(Snes *s);       /* 04:CED4 */
 void kaw_find_free_entry(Snes *s);    /* 04:C595 */
+void kaw_make_unit(Snes *s);          /* 0E:E2B0 */
 void kaw_spawn_units(Snes *s);        /* 0E:9014 */
 void kaw_level_map_copy(Snes *s);     /* 0E:BCB2 */
 void kaw_map_put(Snes *s);            /* 0E:DBD8 */

@@ -47,6 +47,10 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0DE473, kaw_level_load_end, "level_load_end", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DEF17, kaw_panel_blank_pictures, "panel_blank_pictures", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DEF4B, kaw_panel_boxes, "panel_boxes", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0DE198, kaw_init_65cf, "init_65cf", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0DE1B9, kaw_init_6559, "init_6559", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0DE1C9, kaw_init_fb68, "init_fb68", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0DE1E3, kaw_init_objects, "init_objects", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DE752, kaw_level_spawn_points, "level_spawn_points", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04D3C6, kaw_level_units, "level_units", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DEECA, kaw_panel_rebuild, "panel_rebuild", SNES_NATIVE_RTL);
@@ -76,6 +80,7 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0E84F3, kaw_frame_counters, "frame_counters", SNES_NATIVE_RTS);
   snes_set_native(s, 0x04C111, kaw_input_mode, "input_mode", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04C595, kaw_find_free_entry, "find_free_entry", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EE2B0, kaw_make_unit, "make_unit", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E9014, kaw_spawn_units, "spawn_units", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EBCB2, kaw_level_map_copy, "level_map_copy", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0EDBD8, kaw_map_put, "map_put", SNES_NATIVE_RTS);

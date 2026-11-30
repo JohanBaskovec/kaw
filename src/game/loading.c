@@ -469,3 +469,79 @@ void kaw_level_spawn_points(Snes *s) {
   nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);   /* cpx $49 */
   nat_rtl(s);
 }
+
+/* 0D:E198 (jsl): 7 words from 00:8F3D to 7F:65CF */
+void kaw_init_65cf(Snes *s) {
+  Cpu *c = &s->cpu;
+  for (uint16_t x = 0; x != 0x0E; x += 2) { c->a = nat_r16(s, 0x008F3Du + x); wram_set(s, W7F(0x65CF) + x, c->a); }
+  c->x = 0x0E;
+  nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);
+  nat_rtl(s);
+}
+
+/* 0D:E1B9 (jsl): 7F:6559 = 0B:D4EC[level - 1] */
+void kaw_init_6559(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  uint16_t k = (uint16_t)(dp_get(s, DP_LEVEL) - 1);
+  nat_setp(s, FLAG_C, k & 0x8000);                         /* (asl) */
+  c->x = (uint16_t)(k << 1);
+  c->a = nat_r16(s, 0x0BD4ECu + c->x);
+  nat_nz16(s, c->a);
+  wram_set(s, W7F(0x6559), c->a);
+  nat_rtl(s);
+}
+
+/* 0D:E1C9 (jsl): 2 KB from 00:E919 to 7E:FB68; DP_GRID_PHASE = 4 */
+void kaw_init_fb68(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  for (uint16_t x = 0; x != 0x0800; x += 2) wram_set(s, (uint32_t)(0xFB68 + x), nat_r16(s, 0x00E919u + x));
+  c->x = 0x0800;
+  c->a = 4;
+  dp_set(s, DP_GRID_PHASE, 4);
+  nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, false); nat_setp(s, FLAG_N, false);
+  nat_rtl(s);
+}
+
+/* 0D:E1E3 (jsl, level start): the object pool and unit tables reset: the
+ * four group lists' offsets (W $0731: 0, $0C, $18, $24), the unit-type
+ * tables at 7E:F200-F318 cleared and the first four types' entries set,
+ * dp $39 / $3B / $3D = 0 / $18 / $30, the free list (W_FREE_LIST) holding
+ * every object of the pool ($3E bytes each from W_OBJ_POOL to $1C7D, each
+ * walking, kind 1, no type), DP_FREE_INDEX = 0, DP_ACTIVE_COUNT2 = 2, the
+ * group lists emptied. Registers and flags as the original. */
+void kaw_init_objects(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint32_t db = (uint32_t)c->db << 16;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  for (uint16_t i = 0; i < 4; i++) nat_w16(s, db | (uint16_t)(0x0731 + 2 * i), (uint16_t)(0x0C * i));
+  static const uint16_t tab[8] = { 0xF200, 0xF228, 0xF250, 0xF278, 0xF2A0, 0xF2C8, 0xF2F0, 0xF318 };
+  for (uint16_t x = 0; x != 0x14; x += 2) for (int t = 0; t < 8; t++) wram_set(s, (uint32_t)(tab[t] + x), 0);
+  static const uint16_t first[4][5] = {
+    { 0x02C4, 0x041C, 0x0474, 0x053C, 0x0604 }, { 0x031A, 0x0432, 0x04A6, 0x056E, 0x0610 },
+    { 0x0370, 0x0448, 0x04D8, 0x05A0, 0x061C }, { 0x03C6, 0x045E, 0x050A, 0x05D2, 0x0628 } };
+  for (int i = 0; i < 4; i++) for (int t = 0; t < 5; t++) wram_set(s, (uint32_t)(tab[t + 1] + 2 * i), first[i][t]);
+  dp_set(s, 0x39, 0); dp_set(s, 0x3B, 0x18); dp_set(s, 0x3D, 0x30);
+  dp_set(s, DP_FREE_INDEX, 0);
+  dp_set(s, DP_ACTIVE_COUNT2, 2);
+  uint16_t y = 0, o = W_OBJ_POOL;
+  do {
+    nat_w16(s, db | (uint16_t)(W_FREE_LIST + y), o);
+    obj_set(s, o, OBJ_HANDLER, 0xA1F0);
+    obj_set(s, o, OBJ_KIND, 1);
+    obj_set(s, o, OBJ_UNIT, 0xFFFF);
+    y += 2;
+    o = nat_adc16(s, o, 0x003E, false);
+  } while (o != 0x1C7D);
+  for (uint16_t x = 0; x != 8; x += 2) {
+    nat_w16(s, db | (uint16_t)(0x0721 + x), 0xFFFF);
+    nat_w16(s, db | (uint16_t)(0x0729 + x), 0);
+    c->y = nat_r16(s, db | (uint16_t)(0x0731 + x));
+    for (uint16_t k = 0; k < 12; k += 2) nat_w16(s, db | (uint16_t)(W_UNIT_GROUPS + c->y + k), 0xFFFF);
+  }
+  c->a = 0xFFFF;
+  c->x = 8;
+  nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);
+  nat_rtl(s);
+}

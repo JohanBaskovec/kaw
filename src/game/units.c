@@ -196,3 +196,69 @@ out:
   c->p = p0;
   nat_rts(s);
 }
+
+/* 0E:E2B0 (jsr, from 0E:E258 while units are being made): one new unit at
+ * the focus point (DP_FOCUS_X / Y): an object (0E:8FCF; none free: nothing),
+ * chained to the previous new unit (OBJ_TARGET = dp $CC; the first becomes
+ * the leader), walking (handler 0E:E38A), its type and group from dp $D4 /
+ * $CE / $D8, a countdown from dp $D0 (then $D0 += $1D), its group's count
+ * (DB $0729) up, its slot in the group list (DB $0739), its type's values
+ * (04:9ECC / 9ED0 by 7E:F340); dp $CE steps on and at dp $DA making stops
+ * (dp $D2 = 0). Registers and flags as the original. */
+void kaw_make_unit(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint32_t db = (uint32_t)c->db << 16;
+  nat_call_near(s, 0x8FCF);
+  uint16_t o = c->x;
+  nat_setp(s, FLAG_C, o == 0xFFFF); nat_nz16(s, (uint16_t)(o + 1));
+  if (o == 0xFFFF) { nat_rts(s); return; }
+  uint16_t prev = dp_get(s, 0xCC);
+  obj_set(s, o, OBJ_TARGET, prev);
+  if (!prev) dp_set(s, DP_LEADER, o);
+  dp_set(s, 0xCC, o);
+  obj_set(s, o, OBJ_X, dp_get(s, DP_FOCUS_X));
+  obj_set(s, o, OBJ_Y, dp_get(s, DP_FOCUS_Y));
+  static const uint8_t zero[] = { OBJ_GOAL_X, OBJ_GOAL_Y, OBJ_X_FRAC, OBJ_Y_FRAC, OBJ_VX, OBJ_VX_FRAC, OBJ_VY };
+  for (unsigned i = 0; i < sizeof zero; i++) obj_set(s, o, zero[i], 0);
+  obj_set(s, o, OBJ_VY_FRAC, 0x3E80);
+  obj_set(s, o, OBJ_STATE, 0);
+  obj_set(s, o, OBJ_KIND, 1);
+  obj_set(s, o, OBJ_ANIM_TIME, 0);
+  obj_set(s, o, OBJ_ANIM_STEP, 0x0130);
+  obj_set(s, o, OBJ_ANIM_PERIOD, 0x4000);
+  obj_set(s, o, OBJ_COUNTER, dp_get(s, 0xD0));
+  dp_set(s, 0xD0, nat_adc16(s, dp_get(s, 0xD0), 0x001D, false));
+  obj_set(s, o, OBJ_TILE, dp_get(s, 0xD8));
+  obj_set(s, o, OBJ_MOVE, 0);
+  obj_set(s, o, OBJ_DRAW, 0x0020);
+  obj_set(s, o, OBJ_PARTS, 0x0E8B);
+  obj_set(s, o, OBJ_COLLIDE, 0);
+  obj_set(s, o, OBJ_HANDLER, 0xE38A);
+  obj_set(s, o, OBJ_ATTR, 0x2600);
+  obj_set(s, o, OBJ_LAYER, 1);
+  uint16_t ce = (uint16_t)(dp_get(s, 0xCE) << 1);
+  dp_set(s, 0x08, (uint16_t)((ce >> 8) | (ce << 8)));    /* asl ; xba */
+  uint16_t unit = nat_adc16(s, dp_get(s, 0xD4), dp_get(s, 0x08), false);
+  obj_set(s, o, OBJ_UNIT, unit);
+  c->y = unit & 0x00FF;
+  nat_w16(s, db | (uint16_t)(0x0729 + c->y), (uint16_t)(nat_r16(s, db | (uint16_t)(0x0729 + c->y)) + 1));
+  obj_set(s, o, OBJ_GRID_CELL, 0xA000);
+  obj_set(s, o, OBJ_HANDLER2, 0x877D);
+  c->x = o;
+  nat_call_near(s, 0xD59F);
+  c->y = obj_get(s, o, OBJ_UNIT) & 0x00FF;
+  dp_set(s, 0x08, nat_r16(s, db | (uint16_t)(0x0731 + c->y)));
+  c->y = nat_adc16(s, (uint16_t)(dp_get(s, 0xCE) << 1), dp_get(s, 0x08), false);
+  nat_w16(s, db | (uint16_t)(W_UNIT_GROUPS + c->y), o);
+  obj_set(s, o, OBJ_GRID_PARTS, obj_get(s, o, OBJ_PARTS));
+  uint16_t t = wram_get(s, (uint32_t)(0xF340 + (obj_get(s, o, OBJ_UNIT) & 0x00FF)));
+  dp_set(s, 0x08, nat_r16(s, 0x049ECCu + t));
+  obj_set(s, o, OBJ_RECOVER, nat_r16(s, 0x049ED0u + t));
+  obj_set(s, o, OBJ_COUNTDOWN, dp_get(s, 0x08));
+  c->x = o;
+  uint16_t n = (uint16_t)(dp_get(s, 0xCE) + 1), da = dp_get(s, 0xDA);
+  nat_setp(s, FLAG_C, n >= da); nat_nz16(s, (uint16_t)(n - da));
+  if (n == da) { c->a = 0; nat_nz16(s, 0); dp_set(s, 0xD2, 0); }
+  else { c->a = n; dp_set(s, 0xCE, n); }
+  nat_rts(s);
+}
