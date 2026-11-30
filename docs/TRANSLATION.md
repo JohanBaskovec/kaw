@@ -17,6 +17,10 @@ step, and every translated function is checked against the original.
   subsystem is native).
 - **Registration** is in `src/game/kaw_game.c`; the API for translated code is
   `src/core/snes_native.h` (memory access with side effects, direct page, RTL/RTS).
+- **Enhancements** use the same mechanism with `SNES_NATIVE_ALWAYS`: they run
+  in every native mode and are never verified, because they change the game on
+  purpose (the in-game menus, [MENUS.md](MENUS.md)). They're installed only
+  outside faithful mode and verify mode.
 
 Modes (`snes_set_native_mode`, `kaw-headless -N`, `KAW_NATIVE=` in the front ends):
 

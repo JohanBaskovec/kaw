@@ -4,8 +4,9 @@
  * Uses SDL's main-callback model: SDL calls kaw_init / iterate / event, so the
  * program never owns an infinite loop (required for the web build).
  *
- * Controls (keyboard): arrows = D-pad, Z = B, X = A, A = Y, S = X, Q = L,
- * W = R, Enter = Start, Right Shift / Backspace = Select.
+ * Controls (keyboard, by default; Options > Keys in the game changes them):
+ * arrows = D-pad, Z = B, X = A, A = Y, S = X, Q = L, W = R, Enter = Start,
+ * Right Shift = Select. In a level, Start opens the pause menu.
  * F11 or Alt+Enter = fullscreen, F2 = plug the SNES Mouse in / out (as on the
  * console: it replaces the joypad in port 1; the game notices at once), F3 =
  * toggle 4:3 / square pixels, F4 = speed (x1, x1.5, x2,
@@ -21,6 +22,11 @@
  * shown; KAW_MOUSE_SPEED=<factor> scales that, KAW_MOUSE=1 starts with it in.
  * Gamepads work automatically (SNES layout: south = B, east = A, west = Y,
  * north = X).
+ * The game's main menu has Options (widescreen, zoom, full screen, input,
+ * music speed, keys); settings are saved (desktop: settings.txt in the
+ * user's preferences folder; web: the browser's storage).
+ * --faithful (before the ROM path) runs the original game only: no
+ * translated code, widescreen, zoom or new menus.
  */
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
@@ -86,6 +92,10 @@ typedef struct {
   int world_big_w, world_big_h;
   uint32_t *view;          /* VIEW_W x VIEW_H */
   uint32_t hud_px[SNES_WIDTH * HUD_H];
+  /* in-game menus, keys */
+  bool faithful;           /* original game only (chosen before it starts) */
+  SDL_Scancode keys[KAW_KEY_COUNT];
+  int capture_key;         /* -1, or the key row waiting for a key press */
 } App;
 
 static App app;
@@ -95,6 +105,7 @@ static double current_speed(void) { return app.fast_forward ? 3.0 : app.speed; }
 /* ---- ROM loading ---- */
 
 static void set_mouse_mode(bool on);
+static void install_menus(void);
 static bool start_rom(const uint8_t *data, size_t size) {
   KawRomCheck c = kaw_check_rom(data, size);
   if (c != KAW_ROM_OK) {
@@ -107,6 +118,14 @@ static bool start_rom(const uint8_t *data, size_t size) {
   if (snes_load_rom(app.snes, data, size) != SNES_ROM_OK) {
     snprintf(app.status, sizeof app.status, "Couldn't load this ROM.");
     return false;
+  }
+  if (app.faithful) {
+    /* the original game only: interpreted code, original picture */
+    snes_set_native_mode(app.snes, SNES_NATIVE_OFF);
+    app.wide = WIDE_OFF;
+    app.zoom = app.zoom_target = 1.0f;
+  } else if (snes_native_mode(app.snes) != SNES_NATIVE_VERIFY) {
+    install_menus();
   }
   app.running = true;
   app.frames_run = 0;
@@ -146,7 +165,13 @@ EMSCRIPTEN_KEEPALIVE void kaw_web_set_speed(int tenths) { app.speed = tenths / 1
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_fast_forward(int on) { app.fast_forward = on != 0; }
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_music_normal(int on) { app.music_normal = on != 0; }
 EMSCRIPTEN_KEEPALIVE double kaw_web_frame_count(void) { return (double)app.frames_run; }   /* tests */
-EMSCRIPTEN_KEEPALIVE void kaw_web_set_wide(int on) { app.wide = on ? WIDE_FIT : WIDE_OFF; }
+EMSCRIPTEN_KEEPALIVE void kaw_web_set_wide(int on) { if (!app.faithful) app.wide = on ? WIDE_FIT : WIDE_OFF; }
+/* before the game starts: the original game only (no extras) */
+EMSCRIPTEN_KEEPALIVE void kaw_web_set_faithful(int on) { if (!app.running) app.faithful = on != 0; }
+EMSCRIPTEN_KEEPALIVE int kaw_web_menu_screen(void) { return app.running ? kaw_menu_screen(app.snes) : -1; }   /* tests */
+EMSCRIPTEN_KEEPALIVE int kaw_web_capturing_key(void) { return app.capture_key; }                            /* tests */
+EMSCRIPTEN_KEEPALIVE int kaw_web_menu_pointer_y(void) { int x = 0, y = 0; if (app.running) kaw_menu_pointer(app.snes, &x, &y); return y; }   /* tests */
+EMSCRIPTEN_KEEPALIVE int kaw_web_in_level(void) { return app.running && kaw_in_level(app.snes); }          /* tests */
 static void set_mouse_mode(bool on);
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_mouse(int on) { if (app.running && (on != 0) != app.mouse_mode) set_mouse_mode(on != 0); }
 EMSCRIPTEN_KEEPALIVE int kaw_web_mouse(void) { return app.mouse_mode; }
@@ -159,7 +184,7 @@ static void mouse_motion(float xrel, float yrel, int buttons);
 EMSCRIPTEN_KEEPALIVE void kaw_web_test_mouse(int dx, int dy, int buttons) { if (app.mouse_mode) mouse_motion((float)dx, (float)dy, buttons); }
 static void zoom_by(float f);
 /* zoom: dir -1 out, +1 in, 0 back to normal; or a pinch ratio in thousandths */
-EMSCRIPTEN_KEEPALIVE void kaw_web_zoom(int dir) { if (dir) zoom_by(dir > 0 ? 1.25f : 0.8f); else app.zoom_target = 1.0f; }
+EMSCRIPTEN_KEEPALIVE void kaw_web_zoom(int dir) { if (app.faithful) return; if (dir) zoom_by(dir > 0 ? 1.25f : 0.8f); else app.zoom_target = 1.0f; }
 EMSCRIPTEN_KEEPALIVE void kaw_web_zoom_scale(int milli) { zoom_by(milli / 1000.0f); }
 EMSCRIPTEN_KEEPALIVE double kaw_web_zoom_level(void) { return app.zoom; }
 #else
@@ -171,22 +196,25 @@ static void SDLCALL on_file_chosen(void *user, const char *const *files, int fil
 
 /* ---- input ---- */
 
+static const SDL_Scancode DEFAULT_KEYS[KAW_KEY_COUNT] = {
+  SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN,
+  SDL_SCANCODE_RSHIFT, SDL_SCANCODE_X, SDL_SCANCODE_Z, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_Q,
+  SDL_SCANCODE_W,
+};
+
 static uint16_t keyboard_buttons(void) {
+  if (app.capture_key >= 0) return 0;          /* waiting for a key to map */
   const bool *k = SDL_GetKeyboardState(NULL);
+  bool alt = SDL_GetModState() & SDL_KMOD_ALT;  /* Alt+Enter = full screen */
   uint16_t b = 0;
-  if (k[SDL_SCANCODE_UP]) b |= SNES_PAD_UP;
-  if (k[SDL_SCANCODE_DOWN]) b |= SNES_PAD_DOWN;
-  if (k[SDL_SCANCODE_LEFT]) b |= SNES_PAD_LEFT;
-  if (k[SDL_SCANCODE_RIGHT]) b |= SNES_PAD_RIGHT;
-  if (k[SDL_SCANCODE_Z]) b |= SNES_PAD_B;
-  if (k[SDL_SCANCODE_X]) b |= SNES_PAD_A;
-  if (k[SDL_SCANCODE_A]) b |= SNES_PAD_Y;
-  if (k[SDL_SCANCODE_S]) b |= SNES_PAD_X;
-  if (k[SDL_SCANCODE_Q]) b |= SNES_PAD_L;
-  if (k[SDL_SCANCODE_W]) b |= SNES_PAD_R;
-  if (k[SDL_SCANCODE_RETURN] && !(SDL_GetModState() & SDL_KMOD_ALT)) b |= SNES_PAD_START;
-  if (k[SDL_SCANCODE_RSHIFT] || k[SDL_SCANCODE_BACKSPACE]) b |= SNES_PAD_SELECT;
+  for (int i = 0; i < KAW_KEY_COUNT; i++)
+    if (k[app.keys[i]] && !(alt && app.keys[i] == SDL_SCANCODE_RETURN)) b |= KAW_SNES_BUTTON[i];
   return b;
+}
+
+static bool key_mapped(SDL_Scancode sc) {
+  for (int i = 0; i < KAW_KEY_COUNT; i++) if (app.keys[i] == sc) return true;
+  return false;
 }
 
 static uint16_t gamepad_buttons(void) {
@@ -263,6 +291,172 @@ static void mouse_motion(float xrel, float yrel, int buttons) {
   snes_set_mouse(app.snes, 0, dx, dy, buttons);
 }
 
+/* ---- settings (saved) ---- */
+
+#ifdef __EMSCRIPTEN__
+/* the page keeps widescreen, music and mouse (its toolbar shows them); the
+ * keys are kept here, in the browser's storage */
+static void settings_save(void) {
+  char t[256] = "";
+  for (int i = 0; i < KAW_KEY_COUNT; i++) SDL_snprintf(t + SDL_strlen(t), sizeof t - SDL_strlen(t), "%s%d", i ? "," : "", (int)app.keys[i]);
+  EM_ASM({ try { localStorage.setItem("kaw.keys", UTF8ToString($0)); } catch (e) {} }, t);
+}
+static void settings_load(void) {
+  char t[256];
+  EM_ASM({
+    let v = ""; try { v = localStorage.getItem("kaw.keys") || ""; } catch (e) {}
+    stringToUTF8(v, $0, $1);
+  }, t, (int)sizeof t);
+  const char *p = t;
+  for (int i = 0; i < KAW_KEY_COUNT && *p; i++) {
+    int v = SDL_atoi(p);
+    if (v > 0 && v < SDL_SCANCODE_COUNT) app.keys[i] = (SDL_Scancode)v;
+    while (*p && *p != ',') p++;
+    if (*p == ',') p++;
+  }
+}
+/* tells the page an option changed in the game (it updates its toolbar) */
+static void page_option(const char *name, int v) {
+  EM_ASM({ if (Module.kawOption) Module.kawOption(UTF8ToString($0), $1); }, name, v);
+}
+#else
+static char *settings_path(void) {
+  char *dir = SDL_GetPrefPath("kaw", "King Arthur's World");
+  if (!dir) return NULL;
+  char *path = NULL;
+  SDL_asprintf(&path, "%ssettings.txt", dir);
+  SDL_free(dir);
+  return path;
+}
+static void settings_save(void) {
+  char *path = settings_path();
+  if (!path) return;
+  FILE *f = fopen(path, "w");
+  SDL_free(path);
+  if (!f) return;
+  fprintf(f, "widescreen=%d\nmusic_speeds_up=%d\nmouse=%d\nfullscreen=%d\nkeys=",
+          app.wide != WIDE_OFF, !app.music_normal, app.mouse_mode,
+          (SDL_GetWindowFlags(app.window) & SDL_WINDOW_FULLSCREEN) != 0);
+  for (int i = 0; i < KAW_KEY_COUNT; i++) fprintf(f, "%s%d", i ? "," : "", (int)app.keys[i]);
+  fprintf(f, "\n");
+  fclose(f);
+}
+static bool start_mouse, start_fullscreen;
+static void settings_load(void) {
+  char *path = settings_path();
+  if (!path) return;
+  FILE *f = fopen(path, "r");
+  SDL_free(path);
+  if (!f) return;
+  char line[512];
+  while (fgets(line, sizeof line, f)) {
+    char *eq = SDL_strchr(line, '=');
+    if (!eq) continue;
+    *eq = 0;
+    const char *v = eq + 1;
+    if (!SDL_strcmp(line, "widescreen")) app.wide = SDL_atoi(v) ? WIDE_FIT : WIDE_OFF;
+    else if (!SDL_strcmp(line, "music_speeds_up")) app.music_normal = !SDL_atoi(v);
+    else if (!SDL_strcmp(line, "mouse")) start_mouse = SDL_atoi(v) != 0;
+    else if (!SDL_strcmp(line, "fullscreen")) start_fullscreen = SDL_atoi(v) != 0;
+    else if (!SDL_strcmp(line, "keys")) {
+      for (int i = 0; i < KAW_KEY_COUNT && *v; i++) {
+        int k = SDL_atoi(v);
+        if (k > 0 && k < SDL_SCANCODE_COUNT) app.keys[i] = (SDL_Scancode)k;
+        while (*v && *v != ',') v++;
+        if (*v == ',') v++;
+      }
+    }
+  }
+  fclose(f);
+}
+static void page_option(const char *name, int v) { (void)name; (void)v; }
+#endif
+
+static bool fullscreen(void) {
+#ifdef __EMSCRIPTEN__
+  return EM_ASM_INT({ return document.fullscreenElement ? 1 : 0; });
+#else
+  return (SDL_GetWindowFlags(app.window) & SDL_WINDOW_FULLSCREEN) != 0;
+#endif
+}
+
+static void set_fullscreen(bool on) {
+#ifdef __EMSCRIPTEN__
+  page_option("fullscreen", on);               /* the page does it (the stage element) */
+#else
+  SDL_SetWindowFullscreen(app.window, on);
+#endif
+}
+
+/* ---- in-game menus: the settings they show ---- */
+
+static int fe_get(void *u, KawOption o) {
+  (void)u;
+  switch (o) {
+  case KAW_OPT_WIDESCREEN: return app.wide != WIDE_OFF;
+  case KAW_OPT_ZOOM: return (int)SDL_lroundf(app.zoom_target * 100);
+  case KAW_OPT_FULLSCREEN: return fullscreen();
+  case KAW_OPT_INPUT: return app.mouse_mode;
+  case KAW_OPT_MUSIC_SPEED: return !app.music_normal;
+  default: return 0;
+  }
+}
+
+static void fe_set(void *u, KawOption o, int v) {
+  (void)u;
+  switch (o) {
+  case KAW_OPT_WIDESCREEN: app.wide = v ? WIDE_FIT : WIDE_OFF; page_option("wide", v); break;
+  case KAW_OPT_ZOOM: app.zoom_target = v / 100.0f; break;
+  case KAW_OPT_FULLSCREEN: set_fullscreen(v != 0); break;
+  case KAW_OPT_INPUT: if ((v != 0) != app.mouse_mode) set_mouse_mode(v != 0); page_option("mouse", v); break;
+  case KAW_OPT_MUSIC_SPEED: app.music_normal = !v; page_option("music", !v); break;
+  default: break;
+  }
+  settings_save();
+}
+
+/* short key names, for the Keys screen (6 characters) */
+static const char *fe_key_name(void *u, int k) {
+  (void)u;
+  static char out[KAW_KEY_COUNT][16];
+  const char *n = SDL_GetScancodeName(app.keys[k]);
+  char t[64] = "";
+  if (!n || !*n) n = "?";
+  if (!SDL_strcmp(n, "Return")) n = "Enter";
+  else if (!SDL_strcmp(n, "Backspace")) n = "Bksp";
+  else if (!SDL_strncmp(n, "Left ", 5)) { SDL_snprintf(t, sizeof t, "L%s", n + 5); n = t; }
+  else if (!SDL_strncmp(n, "Right ", 6)) { SDL_snprintf(t, sizeof t, "R%s", n + 6); n = t; }
+  else if (!SDL_strncmp(n, "Keypad ", 7)) { SDL_snprintf(t, sizeof t, "KP%s", n + 7); n = t; }
+  int j = 0;
+  for (int i = 0; n[i] && j < 6; i++) if (n[i] != ' ') out[k][j++] = n[i];
+  out[k][j] = 0;
+  return out[k];
+}
+static void fe_capture(void *u, int k) { (void)u; app.capture_key = k; }
+static bool fe_capturing(void *u) { (void)u; return app.capture_key >= 0; }
+static void fe_reset_keys(void *u) {
+  (void)u;
+  SDL_memcpy(app.keys, DEFAULT_KEYS, sizeof app.keys);
+  settings_save();
+}
+static void install_menus(void) {
+  static const KawFrontend fe = { NULL, fe_get, fe_set, fe_key_name, fe_capture, fe_capturing, fe_reset_keys };
+  kaw_menus_install(app.snes, &fe);
+}
+
+/* a key pressed while the Keys screen waits for one */
+static void capture_key(SDL_Scancode sc) {
+  if (sc == SDL_SCANCODE_ESCAPE) { app.capture_key = -1; return; }
+  /* keys the front end uses itself can't be mapped */
+  if ((sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F12) || sc == SDL_SCANCODE_TAB) return;
+  int k = app.capture_key;
+  for (int i = 0; i < KAW_KEY_COUNT; i++)
+    if (i != k && app.keys[i] == sc) app.keys[i] = app.keys[k];   /* swap with the row that had it */
+  app.keys[k] = sc;
+  app.capture_key = -1;
+  settings_save();
+}
+
 /* ---- SDL callbacks ---- */
 
 SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
@@ -300,6 +494,9 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   app.music_normal = true;
   app.wide = WIDE_FIT;
   app.zoom = app.zoom_target = 1.0f;
+  app.capture_key = -1;
+  SDL_memcpy(app.keys, DEFAULT_KEYS, sizeof app.keys);
+  settings_load();
   app.mouse_speed = SDL_getenv("KAW_MOUSE_SPEED") ? (float)SDL_atof(SDL_getenv("KAW_MOUSE_SPEED")) : 1.0f;
   if (app.mouse_speed <= 0) app.mouse_speed = 1.0f;
   if (SDL_getenv("KAW_ZOOM")) app.zoom = app.zoom_target = SDL_atof(SDL_getenv("KAW_ZOOM"));   /* testing aid */
@@ -316,8 +513,15 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   if (SDL_getenv("KAW_SPEED")) app.speed = SDL_atof(SDL_getenv("KAW_SPEED"));   /* testing aid */
   snprintf(app.status, sizeof app.status, "Choose your King Arthur's World (USA) ROM");
 #ifndef __EMSCRIPTEN__
-  if (argc > 1) {
-    load_rom_file(argv[1]);
+  const char *rom_arg = NULL;
+  for (int i = 1; i < argc; i++) {
+    if (!SDL_strcmp(argv[i], "--faithful")) app.faithful = true;
+    else rom_arg = argv[i];
+  }
+  if (start_fullscreen && !app.faithful) SDL_SetWindowFullscreen(app.window, true);
+  if (start_mouse) app.mouse_mode = true;      /* plugged in when the game starts */
+  if (rom_arg) {
+    load_rom_file(rom_arg);
   } else {
     static const SDL_DialogFileFilter filters[] = { { "SNES ROM", "sfc;smc" }, { "All files", "*" } };
     SDL_ShowOpenFileDialog(on_file_chosen, NULL, app.window, filters, 2, NULL, false);
@@ -330,6 +534,7 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
 }
 
 static void zoom_by(float f) {
+  if (app.faithful) return;
   float z = app.zoom_target * f;
   app.zoom_target = z < ZOOM_MIN ? ZOOM_MIN : z > ZOOM_MAX ? ZOOM_MAX : z;
   if (SDL_fabsf(app.zoom_target - 1.0f) < 0.03f) app.zoom_target = 1.0f;   /* snap to normal */
@@ -562,6 +767,7 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
     return SDL_APP_SUCCESS;
   case SDL_EVENT_KEY_DOWN:
     if (e->key.repeat) break;
+    if (app.capture_key >= 0) { capture_key(e->key.scancode); break; }
 #ifndef __EMSCRIPTEN__
     if (e->key.scancode == SDL_SCANCODE_ESCAPE) {
       if (app.mouse_mode && SDL_GetWindowRelativeMouseMode(app.window)) {
@@ -577,8 +783,9 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
         (e->key.scancode == SDL_SCANCODE_RETURN && (e->key.mod & SDL_KMOD_ALT))) {
       bool fs = SDL_GetWindowFlags(app.window) & SDL_WINDOW_FULLSCREEN;
       SDL_SetWindowFullscreen(app.window, !fs);
+      settings_save();
     }
-    if (e->key.scancode == SDL_SCANCODE_F2 && app.running) set_mouse_mode(!app.mouse_mode);
+    if (e->key.scancode == SDL_SCANCODE_F2 && app.running) { set_mouse_mode(!app.mouse_mode); settings_save(); }
     if (e->key.scancode == SDL_SCANCODE_F3) app.square_pixels = !app.square_pixels;
     if (e->key.scancode == SDL_SCANCODE_F4) {
       static const double levels[] = {1.0, 1.5, 2.0, 3.0};
@@ -587,11 +794,13 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
       app.speed = levels[(k + 1) % 4];
       app.notice_until = SDL_GetTicksNS() + 2000000000ull;
     }
-    if (e->key.scancode == SDL_SCANCODE_F6) app.wide = app.wide ? WIDE_OFF : WIDE_FIT;
-    if (e->key.scancode == SDL_SCANCODE_EQUALS || e->key.scancode == SDL_SCANCODE_KP_PLUS) zoom_by(1.25f);
-    if (e->key.scancode == SDL_SCANCODE_MINUS || e->key.scancode == SDL_SCANCODE_KP_MINUS) zoom_by(0.8f);
-    if (e->key.scancode == SDL_SCANCODE_0 || e->key.scancode == SDL_SCANCODE_KP_0) app.zoom_target = 1.0f;
-    if (e->key.scancode == SDL_SCANCODE_F5) { app.music_normal = !app.music_normal; app.notice_until = SDL_GetTicksNS() + 2000000000ull; }
+    if (e->key.scancode == SDL_SCANCODE_F6 && !app.faithful) { app.wide = app.wide ? WIDE_OFF : WIDE_FIT; settings_save(); }
+    if (!key_mapped(e->key.scancode)) {          /* zoom keys, unless mapped to a button */
+      if (e->key.scancode == SDL_SCANCODE_EQUALS || e->key.scancode == SDL_SCANCODE_KP_PLUS) zoom_by(1.25f);
+      if (e->key.scancode == SDL_SCANCODE_MINUS || e->key.scancode == SDL_SCANCODE_KP_MINUS) zoom_by(0.8f);
+      if ((e->key.scancode == SDL_SCANCODE_0 || e->key.scancode == SDL_SCANCODE_KP_0) && !app.faithful) app.zoom_target = 1.0f;
+    }
+    if (e->key.scancode == SDL_SCANCODE_F5) { app.music_normal = !app.music_normal; app.notice_until = SDL_GetTicksNS() + 2000000000ull; settings_save(); }
     if (e->key.scancode == SDL_SCANCODE_TAB) app.fast_forward = true;
     break;
   case SDL_EVENT_MOUSE_WHEEL:

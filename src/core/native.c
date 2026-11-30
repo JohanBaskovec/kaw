@@ -296,10 +296,12 @@ bool native_dispatch(Snes *s, uint32_t pc24) {
   if (!bit(t, pc24)) return false;
   for (int i = 0; i < t->nhooks; i++)
     if (t->hooks[i].addr == pc24) t->hooks[i].fn(s, t->hooks[i].user);
-  if (s->native_mode == SNES_NATIVE_OFF || s->in_shadow) return false;
+  bool translations = s->native_mode != SNES_NATIVE_OFF && !s->in_shadow;
   for (int i = 0; i < t->nnat; i++) {
     Native *n = &t->nat[i];
     if (n->addr != pc24) continue;
+    if (n->flags & SNES_NATIVE_ALWAYS) { n->calls++; run_native(s, n); return true; }
+    if (!translations) return false;
     n->calls++;
     if (s->native_mode == SNES_NATIVE_VERIFY) verify(s, n);
     else run_native(s, n);

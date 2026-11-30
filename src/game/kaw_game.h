@@ -65,4 +65,43 @@ void kaw_find_animated_tiles(Snes *s); /* 0D:E5E7 */
 void kaw_collision_swap(Snes *s);      /* 0E:C24A */
 void kaw_pair_handler(Snes *s);        /* 0E:C22F */
 
+/* ---- In-game menus (src/game/menus.c) ----
+ * Enhanced mode only (not installed in faithful mode): the main menu gets
+ * Load (greyed for now) and Options; Start in a level opens a pause menu
+ * (Resume, Options, Save / Load greyed, Main menu). Built with the game's
+ * own menu engine. The front end provides the settings: */
+typedef enum {
+  KAW_OPT_WIDESCREEN,   /* 0 / 1 */
+  KAW_OPT_ZOOM,         /* percent (100 = normal) */
+  KAW_OPT_FULLSCREEN,   /* 0 / 1 */
+  KAW_OPT_INPUT,        /* 0 = joypad, 1 = SNES Mouse */
+  KAW_OPT_MUSIC_SPEED,  /* 1 = music speeds up with the game, 0 = normal tempo */
+  KAW_OPT_COUNT
+} KawOption;
+/* key mapping rows, in this order */
+enum { KAW_KEY_UP, KAW_KEY_DOWN, KAW_KEY_LEFT, KAW_KEY_RIGHT, KAW_KEY_START, KAW_KEY_SELECT,
+       KAW_KEY_A, KAW_KEY_B, KAW_KEY_X, KAW_KEY_Y, KAW_KEY_L, KAW_KEY_R, KAW_KEY_COUNT };
+typedef struct KawFrontend {
+  void *user;
+  int (*get)(void *user, KawOption o);
+  void (*set)(void *user, KawOption o, int value);
+  /* name of the key for a row (at most 6 characters shown) */
+  const char *(*key_name)(void *user, int key);
+  /* the next key pressed becomes this row's key (Esc cancels); while it
+   * waits, capturing() is true and the game gets no keys */
+  void (*capture_key)(void *user, int key);
+  bool (*capturing)(void *user);
+  void (*reset_keys)(void *user);
+} KawFrontend;
+void kaw_menus_install(Snes *s, const KawFrontend *fe);
+extern const uint16_t KAW_SNES_BUTTON[KAW_KEY_COUNT];   /* SNES_PAD_* bit for each row */
+/* test hook: the menu screen shown (0 = main menu, KAW_SCREEN_* = ours,
+ * other = the game's own), or -1 outside the menus (or not installed) */
+enum { KAW_SCREEN_OPTIONS = 0xF000, KAW_SCREEN_KEYS = 0xF100, KAW_SCREEN_PAUSE = 0xF200 };
+int kaw_menu_screen(Snes *s);
+/* test hook: the menu pointer's position (it presses a button at bx, by when
+ * x + 22 - bx and y + 2 - by are both 0..15) */
+void kaw_menu_pointer(Snes *s, int *x, int *y);
+bool kaw_in_level(Snes *s);           /* test hook: a level runs (VBlank handler 00:8045) */
+
 #endif

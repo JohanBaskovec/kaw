@@ -122,6 +122,8 @@ void snes_audio_run(Snes *s, int samples) {
 
 const uint32_t *snes_framebuffer(const Snes *s) { return s->ppu.front; }
 const uint16_t *snes_vram(const Snes *s) { return s->ppu.vram; }
+const uint16_t *snes_cgram(const Snes *s) { return s->ppu.cgram; }
+const uint8_t *snes_oam(const Snes *s) { return s->ppu.oam; }
 
 /* ---- widescreen ---- */
 static PpuWide *wide_state(Snes *s) {
@@ -205,3 +207,28 @@ uint8_t *snes_wram(Snes *s) { return s->wram; }
 uint64_t snes_frame_count(const Snes *s) { return s->frames; }
 void snes_set_trace(Snes *s, SnesTraceFn fn, void *user) { s->trace = fn; s->trace_user = user; }
 void snes_set_profile(Snes *s, uint32_t *counts, size_t len) { s->profile = counts; s->profile_len = len; }
+
+/* ---- machine state ---- */
+size_t snes_state_size(void) { return sizeof(Snes) + dsp_state_size(); }
+
+void snes_save_state(const Snes *s, void *buf) {
+  memcpy(buf, s, sizeof(Snes));
+  memcpy((uint8_t *)buf + sizeof(Snes), s->apu.dsp, dsp_state_size());
+}
+
+void snes_load_state(Snes *s, const void *buf) {
+  /* host-side fields to keep */
+  Snes keep;
+  memcpy(&keep, s, sizeof keep);
+  memcpy(s, buf, sizeof(Snes));
+  s->rom = keep.rom; s->rom_size = keep.rom_size;
+  s->apu.dsp = keep.apu.dsp;
+  memcpy(s->audio, keep.audio, sizeof s->audio);
+  s->audio_wr = keep.audio_wr; s->audio_rd = keep.audio_rd;
+  s->trace = keep.trace; s->trace_user = keep.trace_user;
+  s->natives = keep.natives; s->native_mode = keep.native_mode; s->in_shadow = keep.in_shadow;
+  s->profile = keep.profile; s->profile_len = keep.profile_len; s->profile_nested = keep.profile_nested;
+  s->ppu.w = keep.ppu.w; s->ppu.wide = keep.ppu.wide; s->ppu.wide_next = keep.ppu.wide_next;
+  s->apu_decoupled = keep.apu_decoupled;
+  memcpy(s->apu.dsp, (const uint8_t *)buf + sizeof(Snes), dsp_state_size());
+}

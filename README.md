@@ -8,6 +8,8 @@ directly on modern hardware instead of through an emulator.
 > own SNES core, and most of its logic is translated to C. Widescreen works at any
 > window shape, with smooth zoom from 0.5× to 4× ([docs/WIDESCREEN.md](docs/WIDESCREEN.md)),
 > and the SNES Mouse works with your computer's mouse ([docs/MOUSE.md](docs/MOUSE.md)).
+> The game's own menus have Options (widescreen, zoom, full screen, input, keys)
+> and a pause menu ([docs/MENUS.md](docs/MENUS.md)).
 > The editor and Android come later.
 > See [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -28,7 +30,8 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
 - **Widescreen** at any aspect ratio, from 16:9 monitors to ultra-wide phones
 - **Smooth zoom** in and out over the battlefield
 - **Level editor** with instant playtesting; custom levels can be shared as small files
-- **Faithful mode** that matches the original game exactly, pixel for pixel
+- **Faithful mode** that matches the original game exactly, pixel for pixel *(available now: `--faithful`, or the checkbox on the web start screen)*
+- **Options and pause menus** inside the game, in its own style, with key mapping *(available now)*
 - **Speed-up** (×1.5, ×2, ×3, hold to fast-forward) with the music kept at normal speed *(available now)*
 - **On-screen buttons** when playing the web version on a phone or tablet *(available now)*
 

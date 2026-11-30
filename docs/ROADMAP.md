@@ -17,6 +17,12 @@ Each milestone ends with something that can be checked.
 
 Android (7) could move earlier, right after 3, if playing on a phone is wanted sooner.
 
+**In-game menus (done):** Options in the game's main menu (widescreen, zoom,
+full screen, input, music speed, key mapping), a pause menu on Start (Resume,
+Options, Main menu; Save / Load greyed until saves exist), faithful mode chosen
+before the game starts ([MENUS.md](MENUS.md)). **Saves** (Load in the main
+menu, Save / Load in the pause menu) come later.
+
 **Extras done between milestones 2 and 3:** speed control (×1.5/×2/×3, hold to
 fast-forward) with the music kept at normal speed, and an on-screen SNES pad for
 the web version on touchscreens. The pad is a stop-gap until the touch controls

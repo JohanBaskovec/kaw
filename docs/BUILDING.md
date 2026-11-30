@@ -17,10 +17,15 @@ development packages first (X11/Wayland, ALSA/PulseAudio; see
 `.github/workflows/build.yml` for the list).
 
 Controls: arrows = D-pad, Z = B, X = A, A = Y, S = X, Q/W = L/R, Enter = Start,
-Backspace or Right Shift = Select. Gamepads work automatically (SNES layout).
-F11 or Alt+Enter = full screen, F3 = 4:3 / square pixels, F2 = plug in the SNES
-Mouse (experimental, milestone 4), Esc = quit. You can also drop the ROM file onto
-the window.
+Right Shift = Select (change them in the game: Options > Keys). Gamepads work
+automatically (SNES layout). F11 or Alt+Enter = full screen, F3 = 4:3 / square
+pixels, F2 = plug in the SNES Mouse, F6 = widescreen, wheel or = / - = zoom,
+Esc = quit. You can also drop the ROM file onto the window.
+
+The game's main menu has **Options** (widescreen, zoom, full screen, input,
+music speed, keys) and Start in a level opens a **pause menu**; settings are
+saved ([MENUS.md](MENUS.md)). `./build/kaw --faithful path/to/kaw.sfc` runs
+the original game only: no translated code, widescreen, zoom or new menus.
 
 Speed: F4 cycles ×1 → ×1.5 → ×2 → ×3, hold Tab to fast-forward (×3). By default
 the music keeps its normal tempo while the game runs faster; F5 switches to
@@ -116,13 +121,16 @@ npx wrangler deploy                # Workers (uses wrangler.jsonc)
 ./build/kaw-headless rom/kaw.sfc -n 2400 -a audio.raw       # audio, s16le stereo 32 kHz
 ./build/kaw-headless rom/kaw.sfc -i 700:S -i 703:- ...      # hold Start from 700, release at 703
 ./build/kaw-headless rom/kaw.sfc -x 2 -a audio.raw ...      # simulate x2 with music at normal speed
+./build/kaw-headless rom/kaw.sfc -O ...                     # with the in-game menus (Options, pause)
+./build/kaw-headless rom/kaw.sfc -D 1350:mem.bin ...        # dump WRAM, VRAM, CGRAM, OAM after a frame
 ```
 
 ## Tests
 
 | Test | What it checks | Needs |
 |---|---|---|
-| `tests/regress.sh` | Faithful-mode frames haven't changed (hashes in `tests/regress_hashes.txt`); translated code matches the original on all 26 levels | ROM |
+| `tests/regress.sh` | Faithful-mode frames haven't changed (hashes in `tests/regress_hashes.txt`); translated code matches the original on all 26 levels; random play doesn't hang; widescreen leaves the game unchanged; in-game menus (Options, pause / resume, back to the main menu) | ROM |
+| `tests/web/menus.cjs` | In-game menus in the browser: Options changes the page's widescreen setting, Keys maps a key, pause / resume, faithful mode has no new menus | ROM, Playwright |
 | `tests/web/smoke.cjs` | Web build: pick ROM, title screen, gameplay, ROM remembered after reload, wrong file rejected | ROM, Playwright |
 | `tests/web/mouse.cjs` | SNES Mouse in the browser: toggle plugs it in, pointer lock, moves reach the game, motion scaled to game pixels | ROM, Playwright |
 | `tests/web/zoom.cjs` | Zoom in the browser: buttons zoom out/in/back, picture at each zoom, 60 fps kept | ROM, Playwright |

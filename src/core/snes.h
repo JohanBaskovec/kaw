@@ -154,6 +154,8 @@ enum {
   SNES_NATIVE_RTS = 1,        /* returns with RTS (called by JSR) */
   SNES_NATIVE_FLAGS_DEAD = 2, /* callers don't read N/V/Z/C after the return */
   SNES_NATIVE_AXY_DEAD = 4,   /* callers don't read A, X, Y or N/V/Z/C after the return */
+  SNES_NATIVE_ALWAYS = 8,     /* an enhancement, not a translation: runs in every mode
+                                 (OFF included) and is never verified */
 };
 void snes_set_native(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, unsigned flags);
 /* For code entered and left by jumps (object state handlers): the function
@@ -176,10 +178,21 @@ int snes_native_stats(Snes *s, SnesNativeStat *out, int max);
 typedef void (*SnesExecHook)(Snes *s, void *user);
 void snes_set_exec_hook(Snes *s, uint32_t addr, SnesExecHook fn, void *user);
 
+/* ---- Machine state (snapshots) ----
+ * The whole emulated machine: CPU, memory, video, sound chip and its state,
+ * controllers, timing. Host-side things stay as they are: the ROM, audio
+ * already produced, native code tables, widescreen buffers, profiling,
+ * tracing and front-end settings (decoupled music). */
+size_t snes_state_size(void);
+void snes_save_state(const Snes *s, void *buf);
+void snes_load_state(Snes *s, const void *buf);
+
 /* Debug access. */
 uint8_t snes_peek(Snes *s, uint32_t addr);          /* no side effects for RAM/ROM */
 uint8_t *snes_wram(Snes *s);                        /* 128 KB */
 const uint16_t *snes_vram(const Snes *s);           /* 32K words, read only */
+const uint16_t *snes_cgram(const Snes *s);          /* 256 colours (BGR555), read only */
+const uint8_t *snes_oam(const Snes *s);             /* 544 bytes, read only */
 uint64_t snes_frame_count(const Snes *s);
 
 /* Optional profile: master cycles spent per instruction, accumulated into

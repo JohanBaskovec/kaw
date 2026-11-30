@@ -117,6 +117,8 @@ Details: [WIDESCREEN.md](WIDESCREEN.md). Zoom can build on the same pieces.
 - **Touch** (Android and mobile web): tap = click, drag = pan, pinch = zoom,
   long-press / two-finger tap = second mouse button.
 - **Gamepad**: through SDL on all platforms.
+- **Keyboard**: mapped to SNES buttons in the game's Options > Keys screen;
+  settings are saved. In-game menus (Options, pause): [MENUS.md](MENUS.md).
 - All pointer input is mapped through the current zoom and camera.
 
 ## Platform targets

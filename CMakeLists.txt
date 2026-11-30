@@ -48,6 +48,7 @@ add_library(kaw_game STATIC
   src/game/cursor.c
   src/game/camera.c
   src/game/wide.c
+  src/game/menus.c
 )
 target_include_directories(kaw_game PUBLIC src/game)
 target_link_libraries(kaw_game PUBLIC kaw_core)
@@ -84,8 +85,9 @@ if(KAW_SDL)
       set_target_properties(kaw PROPERTIES SUFFIX ".js")
       target_link_options(kaw PRIVATE
         -sALLOW_MEMORY_GROWTH=1
-        -sEXPORTED_FUNCTIONS=_main,_kaw_web_load_rom,_kaw_web_set_buttons,_kaw_web_set_speed,_kaw_web_set_fast_forward,_kaw_web_set_music_normal,_kaw_web_set_wide,_kaw_web_zoom,_kaw_web_zoom_scale,_kaw_web_zoom_level,_kaw_web_set_mouse,_kaw_web_mouse,_kaw_web_mouse_sent,_kaw_web_mouse_events,_kaw_web_test_mouse,_kaw_web_game_px,_kaw_web_frame_count,_malloc,_free
+        -sEXPORTED_FUNCTIONS=_main,_kaw_web_load_rom,_kaw_web_set_buttons,_kaw_web_set_speed,_kaw_web_set_fast_forward,_kaw_web_set_music_normal,_kaw_web_set_wide,_kaw_web_zoom,_kaw_web_zoom_scale,_kaw_web_zoom_level,_kaw_web_set_mouse,_kaw_web_mouse,_kaw_web_mouse_sent,_kaw_web_mouse_events,_kaw_web_test_mouse,_kaw_web_game_px,_kaw_web_frame_count,_kaw_web_set_faithful,_kaw_web_menu_screen,_kaw_web_capturing_key,_kaw_web_in_level,_kaw_web_menu_pointer_y,_malloc,_free
         -sEXPORTED_RUNTIME_METHODS=ccall,HEAPU8
+        -sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$UTF8ToString,$stringToUTF8
         -sENVIRONMENT=web)
       configure_file(src/platform/web/index.html ${CMAKE_BINARY_DIR}/index.html COPYONLY)
     endif()

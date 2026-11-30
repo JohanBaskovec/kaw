@@ -65,6 +65,14 @@ async function strip(page, x0, x1) {
     await page.waitForTimeout(5);
   }
   await page.evaluate(() => { Module._kaw_web_set_buttons(0); Module._kaw_web_set_speed(10); });
+  // a Start press that landed in the level opens the pause menu: resume
+  for (let i = 0; i < 3; i++) {
+    await page.waitForTimeout(1200);
+    if (await page.evaluate(() => Module._kaw_web_menu_screen()) !== 0xF200) break;
+    await page.evaluate(() => Module._kaw_web_set_buttons(1 << 7));     // A on Resume
+    await page.waitForTimeout(120);
+    await page.evaluate(() => Module._kaw_web_set_buttons(0));
+  }
   await page.waitForTimeout(1500);
 
   const box = await page.locator('#stage').boundingBox();

@@ -26,6 +26,11 @@
  *     -W PIXELS          widescreen: this many extra pixels each side (screenshots
  *                        are then that much wider)
  *     -S                 print a hash of WRAM after the last frame (compare runs)
+ *     -O                 in-game menus (Options, pause menu) as in the front
+ *                        ends, with settings kept in memory (prints changes,
+ *                        and at the end the menu screen and whether a level runs)
+ *     -D FRAME:PATH      dump memory after FRAME: WRAM (128 KB), VRAM (64 KB),
+ *                        CGRAM (512 bytes), OAM (544 bytes), in that order
  *     -Z ZOOM:FRAME:PATH.png  save the zoomed view (as the front ends compose it,
  *                        2x, nearest) after FRAME, e.g. -Z 0.5:3000:out.png
  *     -x SPEED           simulate playing at SPEED (e.g. 2) with "music at
@@ -42,6 +47,20 @@
 #include "kaw_game.h"
 
 typedef struct { int frame; char path[512]; } Shot;
+
+/* -O: a front end for the in-game menus that keeps the settings in memory */
+static int opt_value[KAW_OPT_COUNT] = { 1, 100, 0, 0, 0 };
+static int opt_get(void *u, KawOption o) { (void)u; return opt_value[o]; }
+static void opt_set(void *u, KawOption o, int v) { (void)u; opt_value[o] = v; printf("option %d = %d\n", (int)o, v); }
+static const char *opt_key(void *u, int k) {
+  (void)u;
+  static const char *const names[KAW_KEY_COUNT] = { "Up", "Down", "Left", "Right", "Enter", "RShift", "X", "Z", "S", "A", "Q", "W" };
+  return names[k];
+}
+static int opt_capturing_key = -1;
+static void opt_capture(void *u, int k) { (void)u; opt_capturing_key = k; printf("capture key %d\n", k); }
+static bool opt_capturing(void *u) { (void)u; return opt_capturing_key >= 0; }
+static void opt_reset(void *u) { (void)u; printf("reset keys\n"); }
 typedef struct { int frame; uint16_t buttons; } Input;
 
 static FILE *trace_file;
@@ -95,6 +114,8 @@ int main(int argc, char **argv) {
   int mouse = 0, mouse_from = 0;
   unsigned long hook_addr = 0;
   int wide = 0, state_hash = 0;
+  int dump_frame = 0; const char *dump_path = NULL;
+  int menus = 0;
   struct { float z; int frame; char path[256]; } zooms[16];
   int nzooms = 0;
   double speed = 1.0;
@@ -115,6 +136,11 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "-T") && i + 1 < argc) trace_left = atol(argv[++i]);
     else if (!strcmp(argv[i], "-W") && i + 1 < argc) wide = atoi(argv[++i]);
     else if (!strcmp(argv[i], "-S")) state_hash = 1;
+    else if (!strcmp(argv[i], "-O")) menus = 1;
+    else if (!strcmp(argv[i], "-D") && i + 1 < argc) {
+      char *c = strchr(argv[++i], ':');
+      if (c) { dump_frame = atoi(argv[i]); dump_path = c + 1; }
+    }
     else if (!strcmp(argv[i], "-Z") && i + 1 < argc && nzooms < 16) {
       char *a = argv[++i], *b = strchr(a, ':'), *c = b ? strchr(b + 1, ':') : NULL;
       if (!c) continue;
@@ -162,6 +188,10 @@ int main(int argc, char **argv) {
   if (snes_load_rom(s, rom, size) != SNES_ROM_OK) { fprintf(stderr, "unsupported ROM\n"); return 1; }
   if (mouse) snes_set_device(s, 0, SNES_DEVICE_MOUSE);
   kaw_install_natives(s);
+  if (menus && native != SNES_NATIVE_VERIFY) {  /* (additions: not with verify) */
+    static const KawFrontend fe = { NULL, opt_get, opt_set, opt_key, opt_capture, opt_capturing, opt_reset };
+    kaw_menus_install(s, &fe);
+  }
   if (wide) kaw_wide_set(s, wide);
   else if (nzooms) kaw_wide_install(s);  /* zoom renders need the game layer */
   if (warp_level) snes_set_exec_hook(s, 0x0DF63C, warp_hook, NULL);
@@ -223,6 +253,16 @@ int main(int argc, char **argv) {
     int16_t buf[4096];
     int n;
     while ((n = snes_audio_read(s, buf, 2048)) > 0) if (audio) fwrite(buf, 4, n, audio);
+    if (dump_path && fr == dump_frame) {
+      FILE *df = fopen(dump_path, "wb");
+      if (df) {
+        fwrite(snes_wram(s), 1, 0x20000, df);
+        fwrite(snes_vram(s), 2, 0x8000, df);
+        fwrite(snes_cgram(s), 2, 256, df);
+        fwrite(snes_oam(s), 1, 544, df);
+        fclose(df);
+      }
+    }
     for (int k = 0; k < nzooms; k++) {
       if (zooms[k].frame != fr) continue;
       if (!kaw_zoom_ready(s)) { fprintf(stderr, "-Z: not in gameplay at frame %d\n", fr); continue; }
@@ -284,6 +324,7 @@ int main(int argc, char **argv) {
     free(profile);
   }
   if (trace_file) fclose(trace_file);
+  if (menus) printf("menus: screen %d, in a level %d\n", kaw_menu_screen(s), kaw_in_level(s) ? 1 : 0);
   if (state_hash) {                     /* FNV-1a over WRAM */
     uint64_t h = 1469598103934665603ull;
     for (int i = 0; i < 0x20000; i++) h = (h ^ snes_wram(s)[i]) * 1099511628211ull;
