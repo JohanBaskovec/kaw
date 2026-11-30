@@ -209,6 +209,58 @@ void kaw_sparks(Snes *s) {
   jump_to(s, 0x0E877D);
 }
 
+/* 0E:BB2F (state handler, X = a rolling object): moves by its velocity over
+ * the terrain (0E:AC25, 0E:AC73; DB $011C = the slope found, $FFFF none).
+ * On a tile with attribute bit 1 under either side (dp $BE, $C2) it breaks
+ * (0E:BBDD: sound $9C, a puff (0E:95F3), three pieces (0E:8EDF), handler
+ * 0E:8CBA). On a slope it speeds up by $1388 / 65536 a frame; it faces its
+ * direction (OBJ_ATTR bit 14 set while moving right) and its animation speed
+ * follows its speed (table 00:875C). Only standing still was seen in
+ * testing (animation stopped); breaking, slopes and moving hand over to the
+ * original. Next object after. */
+void kaw_roll(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x;
+  uint32_t db = (uint32_t)c->db << 16;
+  nat_w16(s, db | 0x011C, 0xFFFF);
+  obj_set(s, o, OBJ_MOVE, (uint16_t)(obj_get(s, o, OBJ_MOVE) & 0xDFFD));
+  nat_call_near(s, 0xAC25);
+  nat_call_near(s, 0xAC73);
+  c->x = o;
+  for (int side = 0; side < 2; side++) {
+    uint16_t tile = dp_get(s, side ? 0xC2 : 0xBE);
+    c->y = (uint16_t)((tile & 0x03FF) << 1);
+    c->a = nat_r16(s, db | (uint16_t)(W_TILE_ATTR + c->y)) & 0x0002;
+    if (c->a) { nat_nz16(s, c->a); c->pc = 0xBBDD; return; }   /* it breaks (not seen in testing: original) */
+  }
+  c->a = nat_r16(s, db | 0x011C);
+  if (c->a != 0xFFFF) {                                    /* on a slope (not seen in testing: original) */
+    nat_setp(s, FLAG_C, true); nat_nz16(s, (uint16_t)(c->a + 1));
+    c->pc = 0xBB6E;
+    return;
+  }
+  if (obj_get(s, o, OBJ_VX) || obj_get(s, o, OBJ_VX_FRAC)) {   /* moving (not seen in testing: original) */
+    nat_setp(s, FLAG_C, true); nat_nz16(s, 0);
+    c->pc = 0xBB95;
+    return;
+  }
+  c->a = 0;                                                /* standing: no animation */
+  obj_set(s, o, OBJ_ANIM_STEP, 0);
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:BA31 (state handler): the grid walker (0D:F2A8), next object */
+void kaw_grid_walk_handler(Snes *s) {
+  nat_call_long(s, 0x0DF2A8);
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:9211 (state handler): blinking map tiles (0D:F547), next object */
+void kaw_blink_handler(Snes *s) {
+  nat_call_long(s, 0x0DF547);
+  jump_to(s, 0x0E877D);
+}
+
 /* 0E:D491 (secondary handler): three chances of a sparkle (0E:9843) moving
  * up 4 pixels a frame, then on to the object's handler (0E:8778) */
 void kaw_triple_sparkle(Snes *s) {
@@ -621,4 +673,40 @@ to_b637:                                                  /* 0E:B4F0 */
   obj_set(s, o, OBJ_HANDLER, 0xB637);
   c->a = 0xB637; c->x = o;
   jump_to(s, CODE_NEXT_OBJECT);
+}
+
+/* 0E:C005 (jsr, A = a sound, X = the object making it): the sound (masked by
+ * 7F:65E9, dp $C6) is played when the object is near the view: dx = camera
+ * x + 128 - x, dy = camera y + 70 - y (one's complement when negative); when
+ * |dx| < $F0 and |dy| / 16 < 15, an entry of the table at 00:8FC1 (left of
+ * centre: 00:90C1) by (|dx| & $F0) | |dy| / 16 goes with it to the sound CPU
+ * (0E:BFDC: port 2 = the entry, port 1 = the sound, +1 every other call by
+ * the toggle at dp $10). X, Y and P kept; A as the original leaves it. */
+void kaw_sound_at(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x;
+  uint16_t snd = (uint16_t)(c->a & wram_get(s, W7F(0x65E9)));
+  dp_set(s, 0xC6, snd);
+  dp_set(s, 0xC4, 0);
+  uint16_t dx = (uint16_t)(dp_get(s, DP_CAMERA_X) + 0x80 - obj_get(s, o, OBJ_X));
+  bool right = dx & 0x8000;
+  if (right) dx ^= 0xFFFF;
+  c->a = dx;
+  if (dx >= 0x00F0) goto out;
+  dp_set(s, 0xC8, dx & 0x00F0);
+  uint16_t dy = (uint16_t)(dp_get(s, DP_CAMERA_Y) + 0x46 - obj_get(s, o, OBJ_Y));
+  if (dy & 0x8000) dy ^= 0xFFFF;
+  uint16_t v = (uint16_t)((dy >> 4) + dp_get(s, 0xC4));
+  c->a = v;
+  if (v >= 0x000F) goto out;
+  uint16_t idx = (uint16_t)((v & 0x000F) | dp_get(s, 0xC8));
+  uint8_t entry = nat_r8(s, (right ? 0x0090C1u : 0x008FC1u) + idx);   /* sep #$20 ; lda ; tay (B = 0) */
+  uint8_t t = (uint8_t)(nat_r8(s, 0x000010) ^ 1);          /* 0E:BFDC */
+  nat_w8(s, 0x000010, t);
+  nat_w8(s, 0x002142, entry);
+  uint8_t port1 = (uint8_t)(snd + (t & 1));
+  nat_w8(s, 0x002141, port1);
+  c->a = port1;
+out:
+  nat_rts(s);
 }

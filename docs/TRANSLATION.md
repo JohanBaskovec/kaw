@@ -146,6 +146,12 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0E:C107` (update) | `kaw_collide` | | the usual empty pair handler (`0E:C249`, an `rts`) and its return path (`rts`, `jmp $c22e`, `rts`, `rtl`) now finish natively |
 | `0E:9638`, `0E:9698`, `0E:D491` | `kaw_sparks`, `kaw_free_when_done2`, `kaw_triple_sparkle` (`effects.c`) | ~370-1,200 / ~5,000-8,800 / ~1,800-2,800 | sparks spread over a box while a countdown lasts (with the original's carries); an object freed when its parts are done; three sparkle chances per frame |
 | `00:801E`, `00:8045`, `00:8038` | `kaw_nmi_entry`, `kaw_nmi_level`, `kaw_nmi_exit` (`vblank.c`) | ~2,800 each (3,000 frames) | the NMI handler's fixed parts: save the registers and jump to the first VBlank part; in a level, streaming only when the main code is behind, else the second part; after the joypad auto-read wait (which stays original: it waits for emulated time), joypad, VBlank count, registers back, `rti`. Verified by instruction count |
+| `0E:8219`, `0E:8236`, `0E:827A` | `kaw_gameplay_first_half`, `kaw_gameplay_second_half`, `kaw_gameplay_next_frame` (`mainloop.c`) | ~900 each per 3,000 frames | **the gameplay loop** between its VBlank waits: each native runs from just after one wait to the next wait loop (jump natives ending at `0E:822F`, `0E:8273`, or the fade-out `0E:828D`); the waits stay original. The second half and `04:C22A` are guarded: a frame where Start or B is newly pressed, or the mouse drives the pointer, runs as original code (the pause and unit actions wait for frames) |
+| `04:C22A` | `kaw_input_frame` (`input.c`) | ~870 per 3,000 frames | per-frame input: status bar counters, newly pressed buttons, the joypad routine (guarded, as above) |
+| `0D:F547`, `0D:F5C4`, `0E:9211` | `kaw_blink_tiles`, `kaw_map_offset` (`tiles.c`), `kaw_blink_handler` | ~3,700-5,700 | blinking map tiles: a 2 x 2 block switching between the level as loaded and four other tiles |
+| `0E:BB2F` | `kaw_roll` (`effects.c`) | ~2,400 (level 1) | a rolling object's state handler; only standing still was seen in testing: breaking, slopes and moving hand over to the original |
+| `0E:C005` | `kaw_sound_at` (`effects.c`) | ~50-2,600 | positional sound: volume / pan entry by distance from the view's centre, sent to the sound CPU's ports |
+| `0E:FCB5`, `0E:932E`, `0E:BA31` | `kaw_camera_offset`, `kaw_unit_group_action` (`mainloop.c`), `kaw_grid_walk_handler` | ~2,300 / ~2,600 / ~950-20,000 | small per-frame pieces; their parts not reached in testing (levels `$15` / `$0B`, a unit group action) hand over to the original |
 | `04:B6C0` | `kaw_script_vram_copy` (`loading.c`) | level loads | screen-script VRAM copy |
 | `0D:F782` | `kaw_copy_to_buffer` (`loading.c`) | level loads | copy into the streaming buffer; jump native ending at `0D:F724`, which streams over frames and stays original |
 | `0E:EE7B` | `kaw_scene_setup` (`loading.c`) | level loads | scene setup before a level |
@@ -199,9 +205,11 @@ call), so each wait becomes a resume point:
 
 - **Gameplay** (`0E:8219`) runs at 30 frames a second: input and the first
   half (`04:C111` … `04:B80A`), wait for one VBlank, the second half
-  (`04:C22A` … `0E:84F3`), wait for the second, brighten if fading in. As a
-  per-frame step that is a state machine with two states (plus the fade-out
-  at `0E:828D`).
+  (`04:C22A` … `0E:84F3`), wait for the second, brighten if fading in. Done
+  as natives that each run from just after one wait to the next wait loop
+  (`0E:8219`, `0E:8236`, `0E:827A`); the wait loops themselves stay original
+  (idle time), so the program still advances one frame per call. The
+  fade-out at the level's end (`0E:828D`) stays original.
 - **Menus, title, fades, screen scripts**: the same, one state per wait.
 - Until a flow is native, its natives end by jumping to the original wait
   loop (as object handlers end by jumping to `0E:877D`), so native and
@@ -231,10 +239,11 @@ session 4.9 s interpreted of 85.9 s (`-N off`), **~94.3% native**; four busy
 levels from frame 2000: 7.1 s (11.3 s before this batch), 6.2 s with the
 grid walker's arrival, 5.2 s with `0E:B3EC` and the loading routines,
 4.4 s with unit spawning, firing and the map writes, 3.0 s with the status
-bar panel, the NMI handler's fixed parts and more object handlers. Largest
-left: the gameplay loop itself (`0E:8219`, listed under `0E:81B4`, ~15%),
-level loading (`0D:E35F`, `0D:F547`, ~4% each), the joypad's pause check
-(`04:C33F`) and `04:C22A`, then many routines at 1.5-3% each.
+bar panel, the NMI handler's fixed parts and more object handlers, 2.4 s
+with the gameplay loop's natives, 2.1 s with blinking tiles, positional
+sound and a few more. Largest left: level loading (`0D:E35F`, ~6%), then many
+routines at 1.5-3.5% each (object handlers, the camera, the joypad's unit
+actions `04:C48D` / `04:C5C7`).
 
 **Coverage runs must enter the level properly**: use the regression test's
 inputs (Start presses from frame 700, as `tests/regress.sh`), not `-l` with

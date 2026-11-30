@@ -132,3 +132,30 @@ void kaw_joypad(Snes *s) {
   nat_call_near(s, 0xC48D);
   nat_rts(s);
 }
+
+/* Whether a gameplay frame's input can run natively: joypad pointer mode
+ * (W_POINTER_MODE = 0), and neither Start (the pause) nor B (a unit action,
+ * 0E:9302) newly pressed: those wait for frames, which native code can't.
+ * Newly pressed = DP_JOY & ~DP_JOY_HELD, as 04:C33F computes it. */
+bool kaw_input_frame_guard(Snes *s) {
+  uint16_t fresh = (uint16_t)(dp_get(s, DP_JOY) & ~dp_get(s, DP_JOY_HELD));
+  return wram_get(s, W_POINTER_MODE) == 0 && !(fresh & (SNES_PAD_START | SNES_PAD_B));
+}
+
+/* 04:C22A (jsl, each gameplay frame; guarded by kaw_input_frame_guard): the
+ * status bar counters (04:D0C6), then in joypad mode 04:C33F: keep only the
+ * newly pressed buttons in DP_JOY (DP_JOY_HELD = those still held), and the
+ * joypad routine (04:C356). php ... plp: flags as on entry. */
+void kaw_input_frame(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint8_t p0 = c->p;
+  nat_call_long(s, 0x04D0C6);
+  nz(s, wram_get(s, W_POINTER_MODE));
+  uint16_t held = nz(s, (uint16_t)(dp_get(s, DP_JOY_HELD) & dp_get(s, DP_JOY)));
+  dp_set(s, DP_JOY_HELD, held);
+  dp_set(s, DP_JOY, nz(s, (uint16_t)(dp_get(s, DP_JOY) ^ held)));
+  c->a = nz(s, (uint16_t)(dp_get(s, DP_JOY) & SNES_PAD_START));
+  nat_call_near(s, 0xC356);                                /* (the rest of C33F; its rts) */
+  c->p = p0;                                               /* plp */
+  nat_rtl(s);
+}

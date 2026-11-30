@@ -214,3 +214,94 @@ void kaw_leader_panel(Snes *s) {
   nat_nz16(s, c->x);
   nat_rts(s);
 }
+
+/* ---- the gameplay loop (0E:8219), between its VBlank waits ---- */
+
+/* 0E:8219: the first half of a gameplay frame: input mode, frame timers,
+ * the selected unit, unit spawning, animated tiles, the occupancy grid
+ * cleared; then the wait for the first VBlank (0E:822F, original) */
+static void gameplay_first_half(Snes *s) {
+  nat_call_long(s, 0x04C111);
+  nat_call_near(s, 0x82CE);
+  nat_call_long(s, 0x04D200);
+  nat_call_near(s, 0x9014);
+  nat_call_long(s, 0x04CFBD);
+  nat_call_long(s, 0x04B80A);
+  jump_to(s, 0x0E822F);
+}
+void kaw_gameplay_first_half(Snes *s) { gameplay_first_half(s); }
+
+/* 0E:8236 (after the first VBlank; guarded like 04:C22A): input, the two
+ * per-frame table jumps, the status bar panel and HUD, 0E:E258, the camera,
+ * 0E:FCB5, all objects (0E:875F), lists, the occupancy grid; when the level
+ * has ended (W_OUTCOME) on to the fade-out (0E:828D); else sprites, the
+ * camera's map address, scroll values, counters, then the wait for the
+ * second VBlank (0E:8273). */
+void kaw_gameplay_second_half(Snes *s) {
+  Cpu *c = &s->cpu;
+  nat_call_long(s, 0x04C22A);
+  nat_call_long(s, 0x04CBC1);
+  nat_call_long(s, 0x04CCD9);
+  nat_call_near(s, 0x830B);
+  nat_call_long(s, 0x04CD69);
+  nat_call_near(s, 0xE258);
+  nat_call_long(s, 0x0FEB33);
+  nat_call_long(s, 0x0EFCB1);
+  nat_call_near(s, 0x875F);
+  nat_call_long(s, 0x04C564);
+  nat_call_long(s, 0x04B915);
+  c->a = wram_get(s, W_OUTCOME);
+  nat_nz16(s, c->a);
+  if (c->a) { jump_to(s, 0x0E828D); return; }
+  nat_call_long(s, 0x0FECAD);
+  nat_call_long(s, 0x0FF3E1);
+  nat_call_near(s, 0x9360);
+  nat_call_near(s, 0x84F3);
+  jump_to(s, 0x0E8273);
+}
+
+/* 0E:827A (after the second VBlank): dp $8C = 1, the VBlank count back to 0,
+ * brighten one step while fading in (DP_BRIGHTNESS up to 15), then the next
+ * frame's first half */
+void kaw_gameplay_next_frame(Snes *s) {
+  Cpu *c = &s->cpu;
+  dp_set(s, 0x8C, 1);
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  uint16_t b = dp_get(s, DP_BRIGHTNESS);
+  nat_setp(s, FLAG_C, b >= 0x0F); nat_nz16(s, (uint16_t)(b - 0x0F));   /* cmp #$000f */
+  c->a = b;
+  if (b != 0x0F) { b++; dp_set(s, DP_BRIGHTNESS, b); nat_nz16(s, b); }  /* inc $96 */
+  gameplay_first_half(s);
+}
+
+/* 0E:FCB5 (jsr, each gameplay frame): on levels $15 and $0B, DB $0128 /
+ * $012A = the position of the object at DB $0771 relative to the camera
+ * (x - camera x - $58, y - camera y); X = that object. Those two levels
+ * weren't reached in testing, so that part hands over to the original. */
+void kaw_camera_offset(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint32_t db = (uint32_t)c->db << 16;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                     /* rep #$30 */
+  c->x = nat_r16(s, db | 0x0771);
+  uint16_t level = dp_get(s, DP_LEVEL);
+  c->a = level;
+  if (level != 0x15 && level != 0x0B) {
+    nat_setp(s, FLAG_C, level >= 0x0B); nat_nz16(s, (uint16_t)(level - 0x0B));   /* cmp #$000b */
+    nat_rts(s);
+    return;
+  }
+  nat_setp(s, FLAG_C, true); nat_nz16(s, 0);               /* (cmp, equal) */
+  c->pc = level == 0x15 ? 0xFCDB : 0xFCC6;                 /* (not seen in testing: original) */
+}
+
+/* 0E:932E (jsl; jsr $9332 ; rtl), X = an object: A = DB $0719[its unit
+ * type]; when that is 0, nothing. Otherwise (never seen in play) the
+ * original goes on, with its stack as at 0E:933D. */
+void kaw_unit_group_action(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->y = obj_get(s, c->x, OBJ_UNIT) & 0x00FF;
+  c->a = nat_r16(s, ((uint32_t)c->db << 16) | (uint16_t)(0x0719 + c->y));
+  nat_nz16(s, c->a);
+  if (c->a) { nat_push8(s, 0x93); nat_push8(s, 0x30); c->pc = 0x933D; return; }
+  nat_rtl(s);
+}

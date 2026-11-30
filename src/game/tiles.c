@@ -222,3 +222,75 @@ void kaw_map_put(Snes *s) {
   nat_nz16(s, c->y);
   nat_rts(s);
 }
+
+/* 0D:F5C4 (jsl, X = an object): DB $1C7D = the level map offset of the
+ * object's position, (y / 4 & $FE) << 8 | (x / 4 & $1FE), built as the
+ * original does (byte writes through $1C7E); A = it, flags of the ora, C =
+ * x bit 1 (the last lsr). */
+void kaw_map_offset(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint32_t db = (uint32_t)c->db << 16;
+  uint16_t x = obj_get(s, c->x, OBJ_X), y = obj_get(s, c->x, OBJ_Y);
+  nat_w16(s, db | 0x1C7D, 0);
+  nat_w16(s, db | 0x1C7E, (uint16_t)((y >> 2) & 0x00FE));
+  c->a = (uint16_t)(((x >> 2) & 0x01FE) | nat_r16(s, db | 0x1C7D));
+  nat_w16(s, db | 0x1C7D, c->a);
+  nat_nz16(s, c->a);
+  nat_setp(s, FLAG_C, x & 2);
+  nat_rtl(s);
+}
+
+/* the 2 x 2 map tiles at DB $1C7D: words a, b on one row, c, d below */
+static void put_block(Snes *s, uint16_t at, uint16_t a, uint16_t b, uint16_t c2, uint16_t d) {
+  wram_set(s, (uint32_t)(W_LEVEL_MAP + at) & 0x1FFFF, a);
+  wram_set(s, (uint32_t)(W_LEVEL_MAP + at + 2) & 0x1FFFF, b);
+  wram_set(s, (uint32_t)(W_LEVEL_MAP + 0x200 + at) & 0x1FFFF, c2);
+  wram_set(s, (uint32_t)(W_LEVEL_MAP + 0x202 + at) & 0x1FFFF, d);
+  s->cpu.a = d;
+  nat_nz16(s, d);
+}
+
+/* 0D:F547 (jsl, X = a blinking-tiles object): OBJ_LAYER ($3C, here the phase) =
+ * $FFFF starts it (countdown OBJ_COUNTER = OBJ_GOAL_X, phase 0). Each time the
+ * countdown runs out the phase flips and the 2 x 2 map tiles under the object
+ * (0D:F5C4) switch: phase 1 back to the level as loaded (W_MAP_COPY) for
+ * OBJ_GOAL_X frames, phase 0 to the four tiles at 7F:63A1 for OBJ_GOAL_Y. */
+void kaw_blink_tiles(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x, phase = obj_get(s, o, OBJ_LAYER);
+  nat_setp(s, FLAG_C, phase == 0xFFFF);                    /* cmp #$ffff */
+  if (phase == 0xFFFF) {
+    c->a = obj_get(s, o, OBJ_GOAL_X);
+    obj_set(s, o, OBJ_COUNTER, c->a);
+    obj_set(s, o, OBJ_LAYER, 0);
+    nat_nz16(s, c->a);
+    nat_rtl(s);
+    return;
+  }
+  c->a = phase;
+  dp_set(s, DP_CUR_OBJ, o);
+  uint16_t n = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+  obj_set(s, o, OBJ_COUNTER, n);
+  nat_nz16(s, n);
+  if (!(n & 0x8000)) { nat_rtl(s); return; }
+  nat_call_long(s, 0x0DF5C4);
+  o = dp_get(s, DP_CUR_OBJ);
+  c->x = o;
+  phase = (uint16_t)(obj_get(s, o, OBJ_LAYER) ^ 1);
+  obj_set(s, o, OBJ_LAYER, phase);
+  uint32_t db = (uint32_t)c->db << 16;
+  if (phase & 1) {
+    obj_set(s, o, OBJ_COUNTER, obj_get(s, o, OBJ_GOAL_X));
+    uint16_t at = nat_r16(s, db | 0x1C7D);
+    c->x = at;
+    put_block(s, at, wram_get(s, (W_MAP_COPY + at) & 0x1FFFF), wram_get(s, (W_MAP_COPY + at + 2) & 0x1FFFF),
+              wram_get(s, (W_MAP_COPY + 0x200 + at) & 0x1FFFF), wram_get(s, (W_MAP_COPY + 0x202 + at) & 0x1FFFF));
+  } else {
+    dp_set(s, DP_CUR_OBJ, o);
+    obj_set(s, o, OBJ_COUNTER, obj_get(s, o, OBJ_GOAL_Y));
+    uint16_t at = nat_r16(s, db | 0x1C7D);
+    c->x = at;
+    put_block(s, at, wram_get(s, W7F(0x63A1)), wram_get(s, W7F(0x63A3)), wram_get(s, W7F(0x63A5)), wram_get(s, W7F(0x63A7)));
+  }
+  nat_rtl(s);
+}
