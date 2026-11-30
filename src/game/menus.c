@@ -434,18 +434,6 @@ static void boot_context(Snes *s, void *user) {
 #define POINTER_STEPS 3          /* pointer speed (joypad), times the original */
 #define FADE_STEP 3              /* brightness change a frame (the original: 1) */
 
-/* 0E:EA16 jsl $0dece0: the menu pointer's move. With the joypad it glides one
- * pixel a frame towards the next button; run it POINTER_STEPS times. With the
- * mouse ($07AB set) it follows the mouse: once. */
-static void pointer_move(Snes *s) {
-  Cpu *c = &s->cpu;
-  int n = wram_get(s, W_POINTER_MODE) ? 1 : POINTER_STEPS;
-  uint16_t x = c->x;
-  c->pc = 0xEA1A;                                /* return here (plx) */
-  for (int i = 0; i < n; i++) { c->x = x; nat_call_long(s, 0x0DECE0); }
-  c->pc = 0xEA1A;
-}
-
 /* 04:B339 dec $96 (8-bit): fading out before a menu screen changes */
 static void fade_out_step(Snes *s) {
   uint8_t v = nat_r8(s, (uint16_t)(s->cpu.d + DP_BRIGHTNESS));
@@ -491,7 +479,7 @@ void kaw_menus_install(Snes *s, const KawFrontend *fe) {
   snes_set_native(s, CODE_PAUSE, pause_begin, "pause", SNES_NATIVE_RTL | SNES_NATIVE_ALWAYS);
   snes_set_native(s, PAUSE_FADED, pause_faded, "pause_faded", SNES_NATIVE_RTL | SNES_NATIVE_ALWAYS);
   snes_set_native(s, PAUSE_DONE, pause_done, "pause_done", SNES_NATIVE_RTL | SNES_NATIVE_ALWAYS);
-  snes_set_native(s, 0x0EEA16, pointer_move, "menu_pointer_move", SNES_NATIVE_ALWAYS);
+  kaw_pointer_set_steps(POINTER_STEPS);          /* (src/game/pointer.c) */
   snes_set_native(s, 0x04B339, fade_out_step, "menu_fade_out", SNES_NATIVE_ALWAYS);
   snes_set_native(s, 0x0EE96F, fade_in_step, "menu_fade_in", SNES_NATIVE_ALWAYS);
   snes_set_native(s, 0x0E93EF, fade_in_step, "pause_fade_in", SNES_NATIVE_ALWAYS);

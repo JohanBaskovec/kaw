@@ -45,7 +45,7 @@ add_library(kaw_game STATIC
   src/game/handlers.c
   src/game/collide.c
   src/game/hud.c
-  src/game/cursor.c
+  src/game/pointer.c
   src/game/camera.c
   src/game/wide.c
   src/game/menus.c

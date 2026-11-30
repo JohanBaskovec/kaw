@@ -130,14 +130,80 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0D:E5E7` | `kaw_find_animated_tiles` | 39 (level starts) | finds the animated map tiles at level start |
 | `0E:9379` | `kaw_random` | ~440,000 | random numbers (table at `00:85CC` mixed into `$B0`) |
 | `04:CD69` | `kaw_hud_update` | ~29,000 | per-frame status bar update (buffer `7F:5270`) |
+| `04:D046` | `kaw_hud_counts` | ~4,900 (4 busy levels) | status bar unit counters (two digit tiles each); written clean from the start (names, no flag emulation, exact A/X/Y/flags at exit for the original routine that follows); both paths shown exercised by planted bugs. The first piece of the "no interpreter" order (a per-frame callee) |
 | `0E:B309` | `kaw_turn_at_edge` | ~195,000 | handler tail: turn at walls / gaps (jump-entered) |
 | `0E:8D29`, `0E:88BA` | `kaw_move`, `kaw_fly` | ~134,000 / ~5,700 | position += velocity; flying-object handler |
-| `0D:ECE0` | `kaw_cursor_move` | ~6,500 (mouse and joypad runs) | selection cursor: follows the mouse, or glides to the nearest unit in the pressed direction; the edge clamps at the right/bottom stay original (never ran) |
+| `0E:E98E`, `0E:EA67` | `kaw_pointer_handler`, `kaw_button_handler` (`pointer.c`) | ~3,900 / ~24,000 (menu runs: joypad, mouse, click) | **clean subsystem** (see below): the menu pointer (press, move with `0D:ECE0` folded in, sparkles) and menu buttons (release, action), plain C with names, no flag emulation |
 | `0E:890B` | `kaw_fall` | ~35,000 | falling / thrown objects (gravity, landing); rare blocks stay original |
 | `0E:BD56` | `kaw_spawn` | ~15,000 | create an object from a template (`04:9EA6`, 24 words) |
 | `0F:EB37` | `kaw_camera_follow` | ~15,000 | camera follows the leader (or the marked spot), level limits; the leader marker. **Widescreen**: centring offsets `$72`/`$6A` and the limits live here |
 | `0D:F2A8` | `kaw_grid_walk` | ~25,000 (level 6) | grid walker: 2 px/frame towards an 8-aligned target; arrival stays original |
 | `0E:A257` | `kaw_follow_waypoint` | ~110,000 (4 busy levels) | unit pathfinding over the waypoint graph at `0B:E39A` |
+
+### Toward no interpreter
+
+The end of milestone 3: in normal play the interpreter runs nothing (it stays
+for faithful mode and as verify mode's reference). Where things stand
+(`kaw-headless -N on -p prof.bin`, boot → title → menus → Training 1 with
+random play, 6,000 frames, `profile.py`): 8.9 s of interpreted working CPU
+time against 86.1 s with `-N off`, so **~90% of the whole session's work is
+native** (93% in gameplay alone). The largest remaining pieces:
+
+| Share | What | Note |
+|---|---|---|
+| 16% | `0E:C0A4` sound upload handshake | waits on the sound CPU's ports; a native version must let emulated time pass (`nat_charge`) so the SPC700 answers |
+| 12% | `0D:E858` level setup | |
+| 13% | VBlank (NMI) handlers `00:801E`, `00:80DB`, `00:83A9`, `00:8478` | DMA uploads, scroll, HUD; per frame |
+| 6% | `02:DD24` boot init | once |
+| rest | menus, title, HUD, objects' state handlers, collision pair handlers, screen scripts | many small routines |
+
+**The structural part: waits.** The game's main code waits for VBlank in
+busy loops on `$AA` (23 places: `0E:822F`/`8273`/`828D`/`82BD` in the
+gameplay loop, `0E:E953` the menu loop, `0E:E50D`/`E577` the title, fades
+`04:B335`, `0E:93B5`-`93DF`, `0D:E3BA`/`E459`/`E469`/`EC0B`/`EC66`, screen
+scripts `04:B51D`/`B549`/`B625`, streaming `0D:F750`, `0E:EF84`, `0E:BC6C`,
+`00:8047`). A native routine can't wait (the program advances one frame per
+call), so each wait becomes a resume point:
+
+- **Gameplay** (`0E:8219`) runs at 30 frames a second: input and the first
+  half (`04:C111` … `04:B80A`), wait for one VBlank, the second half
+  (`04:C22A` … `0E:84F3`), wait for the second, brighten if fading in. As a
+  per-frame step that is a state machine with two states (plus the fade-out
+  at `0E:828D`).
+- **Menus, title, fades, screen scripts**: the same, one state per wait.
+- Until a flow is native, its natives end by jumping to the original wait
+  loop (as object handlers end by jumping to `0E:877D`), so native and
+  interpreted parts keep working together at every step.
+
+**Order:** what the gameplay loop calls each frame first (the routines still
+interpreted in it, object handlers, collision pairs), then the VBlank
+handlers, then the loop itself, then menus and the title (the menu pointer
+and buttons are done), then loading (level setup, the sound upload), boot
+last. A native routine holds VBlank interrupts while it runs, and the
+interpreted code it calls takes emulated time; so a native loop that still
+called slow interpreted code could push the VBlank work late. Hence the
+callees before the loop. Progress is measured with the profile above (interpreted working
+time → 0) and checked with verify mode; once the main loop is native, the
+lockstep check (native and interpreted runs side by side, WRAM compared each
+frame) takes over, with native code charged the original's CPU time where
+frame-exact timing matters.
+
+### Clean subsystems
+
+Once a subsystem's routines are all native, they can be rewritten as plain C:
+names from `kaw_mem.h`, no instruction-by-instruction flag emulation, only
+the registers and flags its callers actually use set exactly. Verify mode
+checks them like any translation (it compares memory and the live
+registers). The first is the menu pointer and buttons (`src/game/pointer.c`):
+the pointer's handler `0E:E98E` with its movement `0D:ECE0` (which replaced
+the literal `kaw_cursor_move`) and the button handler `0E:EA67`. The
+enhanced mode's faster pointer is a setting of it (`kaw_pointer_set_steps`)
+instead of a hook. Writing it found a latent bug in the literal version: its
+button search started one list entry early (`ldy $5f ; dey ; dey` taken as
+two subtractions of 2); harmless (that entry is the pointer or a sparkle,
+never a button), so verify mode couldn't see it. These routines run only in
+menus, so `tests/regress.sh` verifies three menu runs (joypad, mouse, a
+mouse click) besides the levels.
 
 ### Coverage
 

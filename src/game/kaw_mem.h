@@ -114,6 +114,9 @@ enum {
   W_TILE_ATTR = 0xE100,       /* tile attributes, a word per tile number */
   W_TEXT_BUFFER = 0xF368,     /* BG1 tilemap buffer for menu text, 32 x 32 words */
 };
+#define W_HUD_COUNT_TILES W7F(0x5EC3) /* status bar: two digit tiles per unit counter */
+#define W_UNIT_COUNTS W7F(0x5F03)     /* 7 unit counters (status bar), bit 15 = shown blank */
+#define W_UNIT_COUNTS_SHOWN W7F(0x5F11) /* the values the status bar shows now */
 #define W_OUTCOME W7F(0x6465)         /* how a level ended (index into 00:8572; 3 = quit) */
 #define W_CAMERA_MODE W7F(0x646F)
 #define W_SCRIPT_CURSOR W7F(0x6575)   /* screen script / menu item cursor */

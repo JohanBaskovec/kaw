@@ -19,7 +19,46 @@ static void put_tiles(Regs *r, uint16_t at, uint16_t block) {    /* block = offs
             rd_long(r, HUD_TILES + 4, block), rd_long(r, HUD_TILES + 6, block));
 }
 
-/* 04:CD69  Per-frame HUD update: 04:D046 and 04:CED4 (still original), the
+/* 04:D046  The status bar's unit counters: each of the 7 counters
+ * (W_UNIT_COUNTS) that changed since it was last shown gets its two digit
+ * tiles in the status bar buffer (tens from tile $1441, units from $144B), or
+ * two blanks ($946B) when its bit 15 is set. The digits come from repeated
+ * subtraction of 10, then 1 (the table at DB:$924B), as the original does.
+ * Leaves A, X, Y, the flags and the scratch variables as the original: the
+ * next routine (04:CED4, original) gets them. */
+void kaw_hud_counts(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint32_t db = (uint32_t)c->db << 16;
+  uint16_t ten = nat_r16(s, db | 0x924B), one = nat_r16(s, db | 0x924D);
+  for (uint16_t x = 0; x < 0x0E; x += 2) {
+    uint16_t now = wram_get(s, W_UNIT_COUNTS + x);
+    if (now == wram_get(s, W_UNIT_COUNTS_SHOWN + x)) continue;
+    uint16_t tens_tile = 0x946B, units_tile = 0x946B;     /* blank */
+    if (!(now & 0x8000)) {
+      uint16_t v = now & 0x007F, y = 0x1441;
+      while (v >= ten) { uint16_t r = (uint16_t)(v - ten); nat_setp(s, FLAG_V, (v ^ ten) & (v ^ r) & 0x8000); v = r; y++; }
+      tens_tile = y;
+      y = 0x144B;
+      while (v >= one) { uint16_t r = (uint16_t)(v - one); nat_setp(s, FLAG_V, (v ^ one) & (v ^ r) & 0x8000); v = r; y++; }
+      units_tile = y;
+      dp_set(s, 0x08, v);
+      c->y = y;
+    }
+    dp_set(s, 0x0A, tens_tile);
+    dp_set(s, 0x0C, units_tile);
+    dp_set(s, DP_CUR_OBJ, x);                      /* (used as a save slot here) */
+    uint16_t at = nat_r16(s, db | (uint16_t)(0x92B3 + x));
+    wram_set(s, (uint32_t)(W_HUD_COUNT_TILES + at) & 0x1FFFF, tens_tile);
+    wram_set(s, (uint32_t)(W_HUD_COUNT_TILES + at + 2) & 0x1FFFF, units_tile);
+    wram_set(s, W_UNIT_COUNTS_SHOWN + x, now);
+  }
+  c->a = wram_get(s, W_UNIT_COUNTS + 0x0C);       /* the last counter, loaded either way */
+  c->x = 0x000E;
+  nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_N, false);   /* cpx #$000e */
+  nat_rtl(s);
+}
+
+/* 04:CD69  Per-frame HUD update: 04:D046 (kaw_hud_counts) and 04:CED4 (still original), the
  * selected group's icon (unit type of the leader in $FC; 0D:F04D draws the
  * count from $0729, or a blank block), the blocks chosen in $39/$3B/$3D, and
  * four indicator slots ($0769: >0 = shows $3D's block and counts down,

@@ -84,9 +84,9 @@ mode):
 - Greyed items: text in BG palette 3 and buttons in OBJ palette 7, greyed
   copies of the text and button palettes (the menu scene doesn't use those
   palettes); greyed buttons get type `$20`, which the pointer ignores.
-- Speed: `0E:EA16` (`jsl $0DECE0`, the pointer's move, called only from the
-  menu pointer's handler) runs the move 3 times when the pointer glides
-  (`$07AB` = 0: joypad); the fade steps `04:B339` (`dec $96`, fading out,
+- Speed: the menu pointer is native (`src/game/pointer.c`); in enhanced
+  mode it runs its move (`0D:ECE0`) 3 times a frame when it glides (`$07AB`
+  = 0: joypad), set with `kaw_pointer_set_steps`; the fade steps `04:B339` (`dec $96`, fading out,
   `04:B331`), `0E:E96F` (`inc $96`, the menu loop fading in) and `0E:93EF`
   (the pause's fade back in) move by 3, kept within 0-15.
 - Values (On / Off, zoom, key names) are redrawn when they change, checked

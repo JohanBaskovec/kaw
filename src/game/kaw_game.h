@@ -55,7 +55,6 @@ void kaw_collide(Snes *s);             /* 0E:C107 */
 void kaw_random(Snes *s);              /* 0E:9379 */
 void kaw_hud_update(Snes *s);          /* 04:CD69 */
 void kaw_turn_at_edge(Snes *s);        /* 0E:B309, handler tail */
-void kaw_cursor_move(Snes *s);         /* 0D:ECE0 */
 void kaw_move(Snes *s);                /* 0E:8D29 */
 void kaw_camera_follow(Snes *s);       /* 0F:EB37 */
 void kaw_grid_walk(Snes *s);           /* 0D:F2A8 */
@@ -95,6 +94,11 @@ typedef struct KawFrontend {
   void (*reset_keys)(void *user);
 } KawFrontend;
 void kaw_menus_install(Snes *s, const KawFrontend *fe);
+/* The menu pointer and buttons (src/game/pointer.c): 0E:E98E, 0E:EA67 */
+void kaw_hud_counts(Snes *s);         /* 04:D046 */
+void kaw_pointer_handler(Snes *s);
+void kaw_button_handler(Snes *s);
+void kaw_pointer_set_steps(int n);    /* pointer speed with the joypad (1 = original) */
 extern const uint16_t KAW_SNES_BUTTON[KAW_KEY_COUNT];   /* SNES_PAD_* bit for each row */
 /* test hook: the menu screen shown (0 = main menu, KAW_SCREEN_* = ours,
  * other = the game's own), or -1 outside the menus (or not installed) */

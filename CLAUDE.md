@@ -87,6 +87,7 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/tools/headless.c` | `kaw-headless`: screenshots, CPU traces, audio dumps |
 | `src/game/wide.c` | Widescreen and zoom: the game-specific half (core half in `ppu.c`, `snes.h`) |
 | `src/game/menus.c` | In-game menus (main menu entries, Options, Keys, pause) on the game's menu engine |
+| `src/game/pointer.c` | Menu pointer and buttons: the first clean (plain C) subsystem |
 | `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/menus.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |
 | `wrangler.jsonc`, `tools/cloudflare-build.sh` | Web deploy to Cloudflare (Workers static assets); `main` = production |

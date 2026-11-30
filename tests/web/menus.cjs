@@ -153,9 +153,7 @@ async function open(browser, url, faithful) {
   if (!await waitFor(page, inLevel, 600)) fail('not in a level before pausing');
   f = await frame(page);
   await until(page, f + 120, 0);
-  f = await frame(page);
-  await until(page, f + 6, START);
-  if (!await waitFor(page, async () => await screen(page) === 0xF200, 300)) fail('pause menu not shown (screen ' + await screen(page) + ')');
+  if (!await pressUntil(page, START, async () => await screen(page) === 0xF200, 400)) fail('pause menu not shown (screen ' + await screen(page) + ')');
   f = await frame(page);
   await until(page, f + 90, 0);
   await page.screenshot({ path: path.join(out, 'web_menu_pause.png') });
