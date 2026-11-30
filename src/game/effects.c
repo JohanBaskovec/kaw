@@ -249,6 +249,59 @@ void kaw_roll(Snes *s) {
   jump_to(s, 0x0E877D);
 }
 
+/* 0E:B948 (state handler, X = an object): while it has parts, it moves
+ * (0E:8D29) and its y velocity drops by $1388 / 65536 a frame (sbc without
+ * sec: the carry 0E:8D29 leaves counts); once its parts are done it is freed
+ * (Y = DB $0114). Next object after. */
+void kaw_rise(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x;
+  c->a = obj_get(s, o, OBJ_PARTS);
+  if (!c->a) {
+    c->y = nat_r16(s, ((uint32_t)c->db << 16) | 0x0114);
+    nat_call_near(s, 0x8FF9);
+    jump_to(s, 0x0E877D);
+    return;
+  }
+  nat_call_near(s, 0x8D29);
+  o = c->x;
+  obj_set(s, o, OBJ_VY_FRAC, nat_adc16(s, obj_get(s, o, OBJ_VY_FRAC), (uint16_t)~0x1388, c->p & FLAG_C));
+  c->a = nat_adc16(s, obj_get(s, o, OBJ_VY), 0xFFFF, c->p & FLAG_C);
+  obj_set(s, o, OBJ_VY, c->a);
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:8F3A (state handler, X = an object): a spark (template $05C4) at its
+ * position moved by (random & 7) - 3 and (random & 7) - 4, with the
+ * original's carries (adc after the random routine, sbc after the adc); then
+ * it falls (0E:890B). */
+void kaw_spark_fall(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x;
+  dp_set(s, 0x08, obj_get(s, o, OBJ_X));
+  c->a = obj_get(s, o, OBJ_Y);
+  dp_set(s, 0x0A, c->a);
+  c->x = 0x05C4;
+  nat_nz16(s, c->x);
+  nat_call_near(s, CODE_SPAWN & 0xFFFF);
+  uint16_t p = c->x;
+  nat_setp(s, FLAG_C, p == 0xFFFF); nat_nz16(s, (uint16_t)(p + 1));   /* cpx #$ffff */
+  if (p != 0xFFFF) {
+    for (int axis = 0; axis < 2; axis++) {
+      nat_call_near(s, CODE_RANDOM & 0xFFFF);
+      uint16_t v = nat_adc16(s, (uint16_t)(c->a & 7), dp_get(s, axis ? 0x0A : 0x08), c->p & FLAG_C);
+      v = nat_adc16(s, v, (uint16_t)~(axis ? 4 : 3), c->p & FLAG_C);
+      dp_set(s, axis ? 0x0E : 0x0C, v);
+    }
+    obj_set(s, p, OBJ_X, dp_get(s, 0x0C));
+    c->a = dp_get(s, 0x0E);
+    obj_set(s, p, OBJ_Y, c->a);
+  }
+  c->x = o;
+  nat_nz16(s, o);                                          /* plx */
+  jump_to(s, 0x0E890B);
+}
+
 /* 0E:BA31 (state handler): the grid walker (0D:F2A8), next object */
 void kaw_grid_walk_handler(Snes *s) {
   nat_call_long(s, 0x0DF2A8);
@@ -709,4 +762,10 @@ void kaw_sound_at(Snes *s) {
   c->a = port1;
 out:
   nat_rts(s);
+}
+
+/* 0E:9375 (jsl): the random number routine (jsr $9379 ; rtl) */
+void kaw_random_long(Snes *s) {
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);
+  nat_rtl(s);
 }

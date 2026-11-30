@@ -237,3 +237,16 @@ void kaw_status_icons(Snes *s) {
   nat_setp(s, FLAG_C, false);                           /* clc */
   nat_rts(s);
 }
+
+/* 0E:E75F (jsr): clear the BG1 text buffer (W_TEXT_BUFFER, 2 KB), then
+ * 0E:E5F2 with A = 2 */
+void kaw_clear_text(Snes *s) {
+  Cpu *c = &s->cpu;
+  for (uint16_t x = 0; x < 0x0800; x += 2) wram_set(s, (uint32_t)(W_TEXT_BUFFER + x), 0);
+  c->x = 0x0800;
+  nat_setp(s, FLAG_C, true);                               /* cpx #$0800, equal */
+  c->a = 2;
+  nat_nz16(s, 2);
+  nat_call_near(s, 0xE5F2);
+  nat_rts(s);
+}

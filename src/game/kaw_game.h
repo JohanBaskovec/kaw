@@ -134,6 +134,8 @@ void kaw_call_fcb5(Snes *s);          /* 0E:FCB1 */
 void kaw_camera_map_address(Snes *s); /* 0F:F3E1 */
 void kaw_scroll_values(Snes *s);      /* 0E:9360 */
 void kaw_leader_panel(Snes *s);       /* 0E:830B */
+void kaw_level_load_start(Snes *s);   /* 0D:E35F */
+void kaw_level_load_end(Snes *s);     /* 0D:E473 */
 void kaw_camera_offset(Snes *s);      /* 0E:FCB5 */
 void kaw_unit_group_action(Snes *s);  /* 0E:932E */
 void kaw_run_handler2(Snes *s);       /* 0E:8778 */
@@ -153,10 +155,15 @@ void kaw_find_free_entry(Snes *s);    /* 04:C595 */
 void kaw_spawn_units(Snes *s);        /* 0E:9014 */
 void kaw_level_map_copy(Snes *s);     /* 0E:BCB2 */
 void kaw_map_put(Snes *s);            /* 0E:DBD8 */
+void kaw_block_draw(Snes *s);         /* 0E:DA38, object state handler */
 void kaw_map_offset(Snes *s);         /* 0D:F5C4 */
 void kaw_blink_tiles(Snes *s);        /* 0D:F547 */
+void kaw_random_long(Snes *s);        /* 0E:9375 */
 void kaw_sound_at(Snes *s);           /* 0E:C005 */
 void kaw_roll(Snes *s);               /* 0E:BB2F, object state handler */
+void kaw_spark_fall(Snes *s);         /* 0E:8F3A, object state handler */
+void kaw_clear_text(Snes *s);         /* 0E:E75F */
+void kaw_rise(Snes *s);               /* 0E:B948, object state handler */
 void kaw_grid_walk_handler(Snes *s);  /* 0E:BA31, object state handler */
 void kaw_blink_handler(Snes *s);      /* 0E:9211, object state handler */
 void kaw_unit_idle(Snes *s);          /* 0E:D359, object state handler */

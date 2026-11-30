@@ -567,7 +567,15 @@ void kaw_fall(Snes *s) {
   wr_dp(r, 0x0C, r->y);
   op_lda(r, rd_abs(r, 0x0000, r->y)); op_and(r, 0x03FF); op_asl(r); op_tay(r);
   lda_f(r, OBJ_MOVE); op_and(r, 0x0040);
-  if (!f_z(r)) { to = 0x8A23; goto out; }
+  if (!f_z(r)) {                                               /* 8A23: dp $0C = the map address */
+    op_ldy(r, rd_dp(r, 0x0C));
+    op_lda(r, rd_abs(r, 0x0000, r->y)); op_and(r, 0x03FF); op_asl(r); op_tay(r);
+    op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x0800);
+    if (!f_z(r)) { to = 0x8A38; goto out; }                    /* a special tile */
+    op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x000F);     /* 8AF0 */
+    if (!f_z(r)) { to = 0x8A99; goto out; }                    /* solid: it breaks or goes */
+    to = 0x877D; goto out;
+  }
   op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x0007);       /* 897C */
   if (!f_z(r)) {
     op_and(r, 0x0005);

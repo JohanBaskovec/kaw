@@ -294,3 +294,49 @@ void kaw_blink_tiles(Snes *s) {
   }
   nat_rtl(s);
 }
+
+/* 0E:DA38 (state handler, X = an object; php/phb, DB = 7E): draws the block
+ * of map tiles at its position, 9 wide, from the rows of 7F:3968 picked by
+ * OBJ_COUNTER (rows ($6F - counter) & $70, x 2, up to $E0: the block grows
+ * as the counter rises), through 0E:DBD8 (Y starts at 0E:E213's address of
+ * the tile left of it, row $22 down, minus 6); then 0E:DB82 (a puff now and
+ * then); the counter rises and at $70 the object is freed (7F:6477 = 1).
+ * Flags and DB as on entry. Next object after. */
+void kaw_block_draw(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint8_t p0 = c->p, db0 = c->db;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  c->db = 0x7E;
+  wram_set(s, W7F(0x6477), 0);
+  uint16_t o = c->x;
+  nat_w16(s, 0x7E1C7D, 0);                                 /* 0E:E213 */
+  nat_w16(s, 0x7E1C7E, (uint16_t)((obj_get(s, o, OBJ_Y) >> 2) & 0x00FE));
+  uint16_t at = (uint16_t)(((((obj_get(s, o, OBJ_X) >> 2) - 1) & 0x01FE) | nat_r16(s, 0x7E1C7D)) + 0x2200);
+  c->y = (uint16_t)(at - 6);
+  c->x = (uint16_t)(((uint16_t)(0x006F - obj_get(s, o, OBJ_COUNTER)) & 0x0070) << 1);
+  do {
+    for (uint16_t k = 0; k < 18; k += 2) {
+      c->a = wram_get(s, W7F(0x3968) + (uint16_t)(c->x + k));
+      nat_nz16(s, c->a);
+      nat_call_near(s, 0xDBD8);
+    }
+    c->y = (uint16_t)(c->y - 0x0212);
+    c->x = (uint16_t)(c->x + 0x0020);
+  } while (c->x != 0x00E0);
+  c->x = dp_get(s, DP_CUR_OBJ);
+  nat_call_near(s, 0xDB82);
+  o = c->x;
+  c->a = (uint16_t)(obj_get(s, o, OBJ_COUNTER) + 1);
+  obj_set(s, o, OBJ_COUNTER, c->a);
+  if (c->a == 0x0070) {
+    c->x = dp_get(s, DP_CUR_OBJ);
+    c->a = 1;
+    wram_set(s, W7F(0x6477), 1);
+    c->y = nat_r16(s, 0x7E0114);
+    nat_call_near(s, 0x8FF9);
+  }
+  c->x = dp_get(s, DP_CUR_OBJ);
+  c->db = db0;
+  c->p = p0;
+  jump_to(s, 0x0E877D);
+}

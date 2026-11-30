@@ -152,6 +152,10 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0E:BB2F` | `kaw_roll` (`effects.c`) | ~2,400 (level 1) | a rolling object's state handler; only standing still was seen in testing: breaking, slopes and moving hand over to the original |
 | `0E:C005` | `kaw_sound_at` (`effects.c`) | ~50-2,600 | positional sound: volume / pan entry by distance from the view's centre, sent to the sound CPU's ports |
 | `0E:FCB5`, `0E:932E`, `0E:BA31` | `kaw_camera_offset`, `kaw_unit_group_action` (`mainloop.c`), `kaw_grid_walk_handler` | ~2,300 / ~2,600 / ~950-20,000 | small per-frame pieces; their parts not reached in testing (levels `$15` / `$0B`, a unit group action) hand over to the original |
+| `0D:E35F`, `0D:E473` | `kaw_level_load_start`, `kaw_level_load_end` (`loading.c`) | once per level | a level's loading routine before its first wait (palette, VRAM uploads, screen registers) and after its last fade-out wait (seven upload / copy loops; an RTL native, nothing being pushed there); the waits and the middle stay original |
+| `0E:890B` (update) | `kaw_fall` | | the block at `0E:8A23` (objects with movement flag `$40`: the tile under them) is native up to its common end; special and solid tiles hand over |
+| `0E:DA38` | `kaw_block_draw` (`tiles.c`) | 112 per block | a block of map tiles drawn row by row as its counter rises (54 tile writes a frame through `0E:DBD8`) |
+| `0E:B948`, `0E:8F3A`, `0E:E75F`, `0E:9375` | `kaw_rise`, `kaw_spark_fall` (`effects.c`), `kaw_clear_text` (`hud.c`), `kaw_random_long` | ~1,100-3,100 / ~500-1,000 / ~6-14 / ~14,000 | a rising object; a spark then a fall; clearing the 2 KB text buffer; the random routine's `jsl` entry |
 | `04:B6C0` | `kaw_script_vram_copy` (`loading.c`) | level loads | screen-script VRAM copy |
 | `0D:F782` | `kaw_copy_to_buffer` (`loading.c`) | level loads | copy into the streaming buffer; jump native ending at `0D:F724`, which streams over frames and stays original |
 | `0E:EE7B` | `kaw_scene_setup` (`loading.c`) | level loads | scene setup before a level |
@@ -241,9 +245,10 @@ grid walker's arrival, 5.2 s with `0E:B3EC` and the loading routines,
 4.4 s with unit spawning, firing and the map writes, 3.0 s with the status
 bar panel, the NMI handler's fixed parts and more object handlers, 2.4 s
 with the gameplay loop's natives, 2.1 s with blinking tiles, positional
-sound and a few more. Largest left: level loading (`0D:E35F`, ~6%), then many
-routines at 1.5-3.5% each (object handlers, the camera, the joypad's unit
-actions `04:C48D` / `04:C5C7`).
+sound and a few more, 1.3 s with level loading's upload loops, the block
+drawer and more handlers. No routine is above ~4% now: object handlers, map
+setup (`0D:EB5C`, `0D:EF4B`, `0D:EECA`, `0D:EF17`), the joypad's unit actions
+(`04:C48D` / `04:C5C7`).
 
 **Coverage runs must enter the level properly**: use the regression test's
 inputs (Start presses from frame 700, as `tests/regress.sh`), not `-l` with
