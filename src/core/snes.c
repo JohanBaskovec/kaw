@@ -98,14 +98,7 @@ void snes_run_frame(Snes *s) {
   s->frame_done = false;
   s->apu_new_batch = true;
   while (!s->frame_done) {
-    if (s->profile) {
-      uint32_t pc = s->cpu.pc, off = (((uint32_t)s->cpu.pb & 0x7F) << 15) | (pc & 0x7FFF);
-      uint64_t m0 = s->master;
-      cpu_step(s);
-      if (pc >= 0x8000 && off < s->profile_len) s->profile[off] += (uint32_t)(s->master - m0);
-    } else {
-      cpu_step(s);
-    }
+    cpu_step(s);
     scheduler(s);
   }
   if (s->apu_coupled_frames > 0) s->apu_coupled_frames--;

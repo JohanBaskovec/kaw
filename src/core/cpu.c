@@ -358,7 +358,23 @@ static void alu_mode(Snes *s, uint8_t op) {
   exec_alu(s, group, v);
 }
 
+static void cpu_step_inner(Snes *s);
+
+/* With profiling on, each instruction is charged its own master cycles only:
+ * time spent in instructions run from inside it (a native function calling
+ * original code) is charged to those instructions instead. */
 void cpu_step(Snes *s) {
+  if (!s->profile) { cpu_step_inner(s); return; }
+  uint32_t pc = CPU->pc, off = (((uint32_t)CPU->pb & 0x7F) << 15) | (pc & 0x7FFF);
+  uint64_t m0 = s->master, outer_nested = s->profile_nested;
+  s->profile_nested = 0;
+  cpu_step_inner(s);
+  uint64_t total = s->master - m0, self = total - s->profile_nested;
+  if (pc >= 0x8000 && off < s->profile_len) s->profile[off] += (uint32_t)self;
+  s->profile_nested = outer_nested + total;
+}
+
+static void cpu_step_inner(Snes *s) {
   if (CPU->stopped) { idle(s); return; }
   if (CPU->nmi_pending) {
     CPU->nmi_pending = false;

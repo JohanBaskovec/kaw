@@ -18,6 +18,8 @@
 #include <string.h>
 #include "snes_internal.h"
 
+#define MAX_VERIFY_DEPTH 6
+
 typedef struct {
   uint32_t addr;
   SnesNativeFn fn;
@@ -37,9 +39,11 @@ struct NativeTable {
   Native *nat; int nnat, capnat;
   ExecHook *hooks; int nhooks, caphooks;
   SnesReportFn report; void *report_user;
-  /* verify buffers */
-  Snes *snap0, *snapA;
-  struct DspState *dsp0, *dspA;
+  /* verify buffers, one set per nesting level (a native called, through
+   * interpreted code, from another native's run is verified on its own) */
+  Snes *snap0[MAX_VERIFY_DEPTH], *snapA[MAX_VERIFY_DEPTH];
+  struct DspState *dsp0[MAX_VERIFY_DEPTH], *dspA[MAX_VERIFY_DEPTH];
+  int depth;
   int reported;                   /* limit the amount of report text */
 };
 
@@ -55,7 +59,7 @@ void native_free(Snes *s) {
   struct NativeTable *t = s->natives;
   if (!t) return;
   free(t->bits); free(t->nat); free(t->hooks);
-  free(t->snap0); free(t->snapA); free(t->dsp0); free(t->dspA);
+  for (int i = 0; i < MAX_VERIFY_DEPTH; i++) { free(t->snap0[i]); free(t->snapA[i]); free(t->dsp0[i]); free(t->dspA[i]); }
   free(t);
   s->natives = NULL;
 }
@@ -192,25 +196,32 @@ static int compare(struct NativeTable *t, const Native *n, const Snes *a, const 
 
 static void verify(Snes *s, Native *n) {
   struct NativeTable *t = s->natives;
-  if (!t->snap0) {
-    t->snap0 = malloc(sizeof(Snes)); t->snapA = malloc(sizeof(Snes));
-    t->dsp0 = malloc(dsp_state_size()); t->dspA = malloc(dsp_state_size());
+  int d0 = t->depth;
+  if (d0 >= MAX_VERIFY_DEPTH) { n->fn(s); return; }       /* too deep: just run it */
+  if (!t->snap0[d0]) {
+    t->snap0[d0] = malloc(sizeof(Snes)); t->snapA[d0] = malloc(sizeof(Snes));
+    t->dsp0[d0] = malloc(dsp_state_size()); t->dspA[d0] = malloc(dsp_state_size());
   }
+  Snes *snap0 = t->snap0[d0], *snapA = t->snapA[d0];
+  struct DspState *dsp0 = t->dsp0[d0], *dspA = t->dspA[d0];
   bool nmi = s->cpu.nmi_pending;
   s->cpu.nmi_pending = false;
-  save(s, t->snap0, t->dsp0);
+  save(s, snap0, dsp0);
 
   bool ok = run_original(s, n->flags);
-  save(s, t->snapA, t->dspA);
+  save(s, snapA, dspA);
   if (!ok) {
     report(t, "%s (%06X): the original didn't return; native result not checked", n->name, n->addr);
   } else {
-    load(s, t->snap0, t->dsp0);
-    s->in_shadow = true;
+    load(s, snap0, dsp0);
+    /* natives reached from this one (through original code it calls) are
+     * verified too, each on its own; their originals' results are what this
+     * one continues from, so a difference is reported where it starts */
+    t->depth++;
     n->fn(s);
-    s->in_shadow = false;
+    t->depth--;
     /* compare native state (s) with the original's (snapA); time isn't compared */
-    int d = compare(t, n, t->snapA, s);
+    int d = compare(t, n, snapA, s);
     n->verified++;
     if (d) {
       n->mismatches++;
@@ -219,7 +230,7 @@ static void verify(Snes *s, Native *n) {
     }
   }
   /* continue from the original's result */
-  load(s, t->snapA, t->dspA);
+  load(s, snapA, dspA);
   s->cpu.nmi_pending = s->cpu.nmi_pending || nmi;
 }
 
@@ -261,3 +272,14 @@ static void call_original(Snes *s, uint32_t addr, bool jsl) {
 }
 void nat_call_long(Snes *s, uint32_t addr) { call_original(s, addr, true); }
 void nat_call_near(Snes *s, uint16_t addr) { call_original(s, addr, false); }
+
+/* Runs original code from its current PC until it reaches pb:pc (for code
+ * that "returns" by jumping to a fixed address). Line events and NMIs are held
+ * back meanwhile, as for nat_call_long. */
+void nat_run_until(Snes *s, uint8_t pb, uint16_t pc) {
+  Cpu *c = &s->cpu;
+  bool nmi = c->nmi_pending;
+  c->nmi_pending = false;
+  while (!(c->pc == pc && c->pb == pb)) cpu_step(s);
+  c->nmi_pending = c->nmi_pending || nmi;
+}

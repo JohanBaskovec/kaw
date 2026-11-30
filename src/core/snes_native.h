@@ -49,6 +49,11 @@ static inline void nat_rts(Snes *s) {
  * run natively when native mode is on. */
 void nat_call_long(Snes *s, uint32_t addr);
 void nat_call_near(Snes *s, uint16_t addr);
+/* Runs original code from the current PC until it reaches pb:pc. */
+void nat_run_until(Snes *s, uint8_t pb, uint16_t pc);
+/* Pushes / pulls one byte on the 65816 stack (native mode). */
+static inline void nat_push8(Snes *s, uint8_t v) { bus_write_a(s, s->cpu.s, v); s->cpu.s--; }
+static inline uint8_t nat_pull8(Snes *s) { s->cpu.s++; return bus_read_a(s, s->cpu.s, false); }
 
 /* Charges CPU time (master cycles) for work done natively, optional. */
 static inline void nat_charge(Snes *s, uint32_t master_cycles) { bus_advance(s, master_cycles); }

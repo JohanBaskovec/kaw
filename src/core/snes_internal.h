@@ -174,6 +174,7 @@ struct Snes {
   bool in_shadow;             /* verify mode: running the original as reference */
   uint32_t *profile;          /* optional: master cycles per ROM offset */
   size_t profile_len;
+  uint64_t profile_nested;    /* cycles of nested instructions (native calls) */
 };
 
 /* bus.c */

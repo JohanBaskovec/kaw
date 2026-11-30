@@ -41,6 +41,12 @@ In `verify` mode, at each call of a translated function the core:
 5. continues from the **original's** result, so verifying never changes how
    the game plays.
 
+Verification nests: when a translated function runs original code that calls
+another translated function (the object dispatcher runs interpreted handlers
+that call `kaw_terrain`, for example), that inner call is verified on its own
+the same way, and the outer function continues from the inner original's
+result. So a difference is reported at the function where it starts.
+
 Memory below the final stack pointer isn't compared: it only holds stale
 pushes and return addresses that nothing reads again.
 
@@ -86,7 +92,7 @@ with MAME and the frame-hash test use `off` mode.
 ## Status
 
 Gameplay profile (5 levels, frames 2000-6000): interpreted working CPU time
-went from 178 s (`-N off`) to 42 s (`-N on`), i.e. **about 76% of the gameplay
+went from 178 s (`-N off`) to 38.6 s (`-N on`), i.e. **about 78% of the gameplay
 work now runs as native C**. Of the rest, ~16% is the VBlank DMA handler
 (`00:80DB`), whose time is the DMA itself and can't be reduced.
 
@@ -105,6 +111,7 @@ work now runs as native C**. Of the rest, ~16% is the VBlank DMA handler
 | `0E:AE6D` | `kaw_edge_check` | ~85,000 (3 busy levels) | stop at gap edges, turn at walls |
 | `04:CFBD` | `kaw_animate_tiles` | ~2,600 | animated map tiles (records from the level-start scan `0D:E5E7`) |
 | `0D:F009` | `kaw_scroll_accumulators` | ~680 | 128 scroll accumulators at `7F:F70B` (Cloud World) |
+| `0E:875F` | `kaw_update_objects` | 7,635 | per-frame object dispatcher: runs each active object's state handler (field `$24`, bank `0E`); handlers stay original and return by jumping to `0E:877D` (`nat_run_until`) |
 | `0E:A257` | `kaw_follow_waypoint` | ~110,000 (4 busy levels) | unit pathfinding over the waypoint graph at `0B:E39A` |
 
 Long busy runs: `kaw-headless -N verify -R SEED -l LEVEL -n 7000` adds random
@@ -117,16 +124,17 @@ Lessons so far:
   matched (the verifier pinpointed the fields it wrote differently).
 - Routines can have more than one entry (`0F:ECA7` jumps into `0F:ECAD`'s
   body); look for jumps into a routine and register every entry.
-- When native code calls original code, the profiler charges that time to the
-  native routine's entry instruction (`04:B915`'s share is really `0E:C107`).
+- The profiler attributes time spent in nested original code to the
+  instructions that ran it, not to the native caller's entry.
+- Some original code doesn't return but jumps to a fixed address (object
+  handlers jump back into the dispatcher loop); `nat_run_until` runs it.
 - Carries can survive across loop iterations and even from called routines
   (`04:B915`'s `adc $23` without `clc`); track them.
 
 Next candidates (share of the remaining interpreted gameplay work):
-`0E:875F` object dispatcher (9%), `0E:C107` + type-pair handlers (~8%,
-collisions), `0E:A1F0` unit handler driver (8%), `0D:E5E7` level-start map scan
-(5.5% in runs that restart levels), `0E:AAF6`, `04:CD69`, `0E:9379` (random),
-`0E:B2F0` (2-3% each).
+`0E:A1F0` unit handler driver (9%), `0E:C10B` collisions + type-pair handlers
+(7%), `0D:E5E7` level-start map scan (6% in runs that restart levels),
+`0E:AAF6`, `0E:9379` (random), `04:CD69`, `0E:B2F0` (3% each).
 
 New translated code can use the helpers in `src/game/kaw_util.h` (register
 mirror, object fields, DB-relative memory, `call_near` that hands registers to
