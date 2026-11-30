@@ -93,10 +93,10 @@ with MAME and the frame-hash test use `off` mode.
 
 ## Status
 
-Gameplay profile (5 levels, frames 2000-6000): interpreted working CPU time
-went from 178 s (`-N off`) to 22.6 s (`-N on`), i.e. **about 87% of the gameplay
-work now runs as native C**. Of the rest, ~30% is the VBlank DMA handler
-(`00:80DB`), whose time is the DMA itself and can't be reduced.
+Gameplay profile (5 levels, frames 2000-6000, `profile.py` with DMA time
+counted apart): interpreted working CPU time went from 169.1 s (`-N off`) to
+11.4 s (`-N on`), i.e. **about 93% of the gameplay work now runs as native
+C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 
 | Address | Function | Calls checked (all 26 levels) | Notes |
 |---|---|---|---|
@@ -124,6 +124,8 @@ work now runs as native C**. Of the rest, ~30% is the VBlank DMA handler
 | `0D:ECE0` | `kaw_cursor_move` | ~6,500 (mouse and joypad runs) | selection cursor: follows the mouse, or glides to the nearest unit in the pressed direction; the edge clamps at the right/bottom stay original (never ran) |
 | `0E:890B` | `kaw_fall` | ~35,000 | falling / thrown objects (gravity, landing); rare blocks stay original |
 | `0E:BD56` | `kaw_spawn` | ~15,000 | create an object from a template (`04:9EA6`, 24 words) |
+| `0F:EB37` | `kaw_camera_follow` | ~15,000 | camera follows the leader (or the marked spot), level limits; the leader marker. **Widescreen**: centring offsets `$72`/`$6A` and the limits live here |
+| `0D:F2A8` | `kaw_grid_walk` | ~25,000 (level 6) | grid walker: 2 px/frame towards an 8-aligned target; arrival stays original |
 | `0E:A257` | `kaw_follow_waypoint` | ~110,000 (4 busy levels) | unit pathfinding over the waypoint graph at `0B:E39A` |
 
 ### Coverage
@@ -178,8 +180,7 @@ Lessons so far:
 separately: it can't be reduced. Of the rest, the NMI handler `00:801E`
 mostly waits for the joypad read.
 
-Next candidates (share of the remaining non-DMA work): `0E:B3EC`, `0F:EB37`,
-`0D:F2A8` (~4% each), `0E:94B1`, `04:D046`, `04:D0C6`, `0E:B948`, `04:B6C0`,
+Next candidates (share of the remaining non-DMA work): `0E:B3EC` (~4%), `0E:94B1`, `04:D046`, `04:D0C6`, `0E:B948`, `04:B6C0`,
 `0E:81B4` (2-3% each).
 
 New translated code can use the helpers in `src/game/kaw_util.h` (register
@@ -189,4 +190,5 @@ Not worth translating: the VBlank handlers in bank `00` (~14% by attribution):
 their time is almost all DMA, charged to the `sta $420b` that starts it.
 
 Findings from translating: the camera position is dp `$9E` (X) / `$A2` (Y);
-`0F:F400`'s culling limits are where widescreen has to widen the view.
+`0F:F400`'s culling limits are where widescreen has to widen the view, and
+`0F:EB37`'s centring offsets and limits where it has to re-centre the camera.

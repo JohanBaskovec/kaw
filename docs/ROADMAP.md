@@ -8,7 +8,7 @@ Each milestone ends with something that can be checked.
 | 0 | Planning and documentation | ✅ Done |
 | 1 | ROM analysis | ✅ Done (see `docs/ROM_ANALYSIS.md`); coverage keeps growing |
 | 2 | Native boot: desktop and web builds | ✅ Done: the whole game runs natively (still by interpreting its code) |
-| 3 | Game logic translated and verified | 🚧 In progress: native-function mechanism, verify harness and profiler done; 27 routines (plus helpers) translated, ~87% of gameplay CPU work native (see `docs/TRANSLATION.md`) |
+| 3 | Game logic translated and verified | 🚧 In progress: native-function mechanism, verify harness and profiler done; 32 routines (plus helpers) translated, ~93% of gameplay CPU work (not counting DMA) native (see `docs/TRANSLATION.md`) |
 | 4 | Mouse support | Not started |
 | 5 | Native renderer | Not started |
 | 6 | Widescreen and smooth zoom | Not started |

@@ -630,3 +630,53 @@ void kaw_spawn(Snes *s) {
   regs_leave(r);
   nat_rts(s);
 }
+
+/* 0D:F2A8  Grid walker (jsl'd from handler 0E:BA29): counts $3A up to 0 and
+ * $36 down (at 0: $32 = $30); then steps 2 pixels a frame towards the
+ * target ($0A/$0C, aligned to 8), x first, facing the way it goes ($22,
+ * direction 1-4 in $1E). Arrived: the original takes over (0D:F2C7). */
+void kaw_grid_walk(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  lda_f(r, 0x3A);
+  if (f_n(r)) { uint16_t v = (uint16_t)(rd_f(r, r->x, 0x3A) + 1); wr_f(r, r->x, 0x3A, v); nat_nz16(s, v); }
+  lda_f(r, 0x36);
+  if (!f_z(r)) {
+    uint16_t v = (uint16_t)(rd_f(r, r->x, 0x36) - 1); wr_f(r, r->x, 0x36, v); nat_nz16(s, v);
+    if (f_z(r)) { op_lda(r, 0x0030); sta_f(r, 0x32); }
+  }
+  lda_f(r, 0x0A); op_cmp(r, rd_f(r, r->x, 0x00));               /* F2BB */
+  if (f_z(r)) {
+    lda_f(r, 0x0C); op_cmp(r, rd_f(r, r->x, 0x04));
+    if (f_z(r)) { regs_leave(r); nat_cpu(s)->pc = 0xF2C7; return; }   /* arrived */
+  }
+  and_f(r, 0x0A, 0xFFF8);                                       /* F2DD */
+  and_f(r, 0x0C, 0xFFF8);
+  stz_f(r, 0x16); stz_f(r, 0x1A);
+  /* (axis, speed field, other speed field, snap field, facing, direction) */
+  uint16_t speed = 0, other = 0, snap = 0, face = 0, dir = 0, v = 0;
+  lda_f(r, 0x0A); op_cmp(r, rd_f(r, r->x, 0x00));
+  if (!f_z(r)) {
+    bool right = f_c(r);
+    speed = 0x14; other = 0x18; snap = 0x04;
+    v = right ? 0x0002 : 0xFFFE; face = right ? 0x6A00 : 0x2A00; dir = right ? 1 : 2;
+  } else {
+    lda_f(r, 0x0C); op_cmp(r, rd_f(r, r->x, 0x04));              /* F32B */
+    if (!f_z(r)) {
+      bool down = f_c(r);
+      speed = 0x18; other = 0x14; snap = 0x00;
+      v = down ? 0x0002 : 0xFFFE; face = down ? 0x6A00 : 0x2A00; dir = down ? 3 : 4;
+    }
+  }
+  if (speed) {
+    /* the stores in the original's order (x: speed, other, face, snap;
+     * y: speed, other, then face/snap swapped for down) */
+    op_lda(r, v); sta_f(r, speed);
+    stz_f(r, other);
+    if (speed == 0x18 && dir == 3) { and_f(r, snap, 0xFFF8); op_lda(r, face); sta_f(r, 0x22); }
+    else { op_lda(r, face); sta_f(r, 0x22); and_f(r, snap, 0xFFF8); }
+    op_lda(r, dir); sta_f(r, 0x1E);
+  }
+  move(r);                                                      /* F365 */
+  regs_leave(r);
+  nat_rtl(s);
+}
