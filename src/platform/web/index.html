@@ -49,6 +49,7 @@
   .seg button { background: transparent; color: var(--fg); border-radius: 0; padding: 6px 12px; font-weight: 500; }
   .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
   .toolbar label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  body.touch .mouse-opt { display: none; }
   .toolbar .fs { background: transparent; color: var(--fg); border: 1px solid var(--border); padding: 6px 12px; font-weight: 500; }
 
   /* ---- on-screen pad (touch devices only) ----
@@ -151,6 +152,7 @@
     </span>
     <label><input type="checkbox" id="music" checked> Music at normal speed</label>
     <label><input type="checkbox" id="wide" checked> Widescreen</label>
+    <label class="mouse-opt" title="Plug the SNES Mouse in instead of the joypad. Click the game to use it; Esc releases the pointer."><input type="checkbox" id="mouse"> SNES Mouse</label>
     <span>Zoom</span>
     <span class="seg" id="zoom" role="group" aria-label="Zoom">
       <button data-zoom="-1" aria-label="Zoom out" aria-pressed="false">−</button>
@@ -196,6 +198,7 @@
         <li><kbd>Z</kbd> B · <kbd>X</kbd> A · <kbd>A</kbd> Y · <kbd>S</kbd> X · <kbd>Q</kbd>/<kbd>W</kbd> L/R</li>
         <li>Hold <kbd>Tab</kbd> to fast-forward · <kbd>F4</kbd> speed · <kbd>F6</kbd> widescreen · <kbd>F11</kbd> full screen</li>
         <li>Mouse wheel, <kbd>+</kbd>/<kbd>−</kbd> or pinch to zoom · <kbd>0</kbd> normal size</li>
+        <li><b>SNES Mouse</b> (toolbar or <kbd>F2</kbd>): plugs the original mouse in; click the game to use it, <kbd>Esc</kbd> releases the pointer</li>
         <li>Gamepads work too. On touchscreens, on-screen buttons appear.</li>
       </ul>
     </div>
@@ -305,10 +308,11 @@
 
   // ---- speed / music / full screen ----
   const speedButtons = Array.from(document.querySelectorAll("#speed button"));
-  const music = $("music"), wide = $("wide");
+  const music = $("music"), wide = $("wide"), mouse = $("mouse");
   let speed = parseInt(store.get("speed", "10"), 10) || 10;
   music.checked = store.get("music", "1") === "1";
   wide.checked = store.get("wide", "1") === "1";
+  mouse.checked = store.get("mouse", "0") === "1";
   function applySettings() {
     speedButtons.forEach((b) => b.setAttribute("aria-pressed", String(parseInt(b.dataset.speed, 10) === speed)));
     $("stage").classList.toggle("wide", wide.checked);   /* the game widens to the stage's shape */
@@ -316,6 +320,7 @@
     Module._kaw_web_set_speed(speed);
     Module._kaw_web_set_music_normal(music.checked ? 1 : 0);
     Module._kaw_web_set_wide(wide.checked ? 1 : 0);
+    Module._kaw_web_set_mouse(mouse.checked ? 1 : 0);
   }
   applySettings();
   speedButtons.forEach((b) => b.addEventListener("click", () => {
@@ -323,6 +328,12 @@
   }));
   music.addEventListener("change", () => { store.set("music", music.checked ? "1" : "0"); applySettings(); canvas.focus(); });
   wide.addEventListener("change", () => { store.set("wide", wide.checked ? "1" : "0"); applySettings(); canvas.focus(); });
+  mouse.addEventListener("change", () => { store.set("mouse", mouse.checked ? "1" : "0"); applySettings(); canvas.focus(); });
+  document.addEventListener("keyup", (e) => {          /* F2 plugs the mouse in / out inside the game */
+    if (e.key !== "F2" || !gameReady) return;
+    mouse.checked = Module._kaw_web_mouse() === 1;
+    store.set("mouse", mouse.checked ? "1" : "0");
+  });
 
   // ---- zoom: buttons, mouse wheel (handled by the game), pinch on the picture ----
   document.querySelectorAll("#zoom button").forEach((b) => b.addEventListener("click", () => {

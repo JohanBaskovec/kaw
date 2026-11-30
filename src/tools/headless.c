@@ -10,7 +10,10 @@
  *                        (24-bit hex, e.g. 0EC75A) first runs (with -T: for N)
  *     -i FRAME:BUTTONS   from FRAME on, hold buttons (e.g. 700:S, 750:-)
  *                        letters: B Y s(elect) S(tart) U D L R A X l r ; '-' = none
- *     -m                 plug a mouse into port 1 instead of a joypad
+ *     -m                 plug a mouse into port 1 instead of a joypad; -i letters
+ *                        then mean: A = left button, B = right button, U/D/L/R =
+ *                        move 2 counts a frame
+ *     -M FRAME           plug the mouse in at FRAME (a joypad until then)
  *     -a PATH.raw        dump audio (stereo s16le, 32 kHz)
  *     -l LEVEL           start this level ($FE value, e.g. 1 = Real World 1) when
  *                        the game is started (press Start from frame 700)
@@ -89,7 +92,7 @@ int main(int argc, char **argv) {
   Shot shots[1024]; int nshots = 0;
   Input inputs[256]; int ninputs = 0;
   const char *audio_path = NULL;
-  int mouse = 0;
+  int mouse = 0, mouse_from = 0;
   unsigned long hook_addr = 0;
   int wide = 0, state_hash = 0;
   struct { float z; int frame; char path[256]; } zooms[16];
@@ -129,6 +132,7 @@ int main(int argc, char **argv) {
       ninputs++;
     } else if (!strcmp(argv[i], "-a") && i + 1 < argc) audio_path = argv[++i];
     else if (!strcmp(argv[i], "-m")) mouse = 1;
+    else if (!strcmp(argv[i], "-M") && i + 1 < argc) mouse_from = atoi(argv[++i]);
     else if (!strcmp(argv[i], "-x") && i + 1 < argc) speed = atof(argv[++i]);
     else if (!strcmp(argv[i], "-l") && i + 1 < argc) warp_level = atoi(argv[++i]);
     else if (!strcmp(argv[i], "-R") && i + 1 < argc) random_seed = (unsigned)atoi(argv[++i]);
@@ -208,7 +212,12 @@ int main(int argc, char **argv) {
         hold = 1 + (rng >> 16) % 30;
       }
     }
-    if (mouse) snes_set_mouse(s, 0, 0, 0, (buttons & SNES_PAD_A) ? 1 : 0);
+    if (mouse_from && fr == mouse_from) { mouse = 1; snes_set_device(s, 0, SNES_DEVICE_MOUSE); }
+    if (mouse) {
+      int dx = ((buttons & SNES_PAD_RIGHT) ? 2 : 0) - ((buttons & SNES_PAD_LEFT) ? 2 : 0);
+      int dy = ((buttons & SNES_PAD_DOWN) ? 2 : 0) - ((buttons & SNES_PAD_UP) ? 2 : 0);
+      snes_set_mouse(s, 0, dx, dy, ((buttons & SNES_PAD_A) ? 1 : 0) | ((buttons & SNES_PAD_B) ? 2 : 0));
+    }
     else snes_set_joypad(s, 0, buttons);
     snes_run_frame(s);
     int16_t buf[4096];

@@ -6,14 +6,19 @@
  *
  * Controls (keyboard): arrows = D-pad, Z = B, X = A, A = Y, S = X, Q = L,
  * W = R, Enter = Start, Right Shift / Backspace = Select.
- * F11 or Alt+Enter = fullscreen, F2 = plug the SNES Mouse into port 1
- * (experimental), F3 = toggle 4:3 / square pixels, F4 = speed (x1, x1.5, x2,
+ * F11 or Alt+Enter = fullscreen, F2 = plug the SNES Mouse in / out (as on the
+ * console: it replaces the joypad in port 1; the game notices at once), F3 =
+ * toggle 4:3 / square pixels, F4 = speed (x1, x1.5, x2,
  * x3), hold Tab = fast-forward (x3), F5 = music at normal speed / everything
  * sped up, F6 = widescreen on / off, mouse wheel or = / - = zoom in / out,
  * 0 = zoom back to normal, Esc = quit (desktop).
  * Widescreen (on by default) widens the view to the window's shape;
  * KAW_WIDE=off | fit | <pixels per side> sets it from the environment, and
  * KAW_ZOOM=<zoom> the starting zoom.
+ * SNES Mouse: while it's plugged in, the computer's mouse drives it (left /
+ * right button); the pointer is captured: click the game to capture it, Esc
+ * releases it. The game's pointer follows the mouse 1:1 with the picture as
+ * shown; KAW_MOUSE_SPEED=<factor> scales that, KAW_MOUSE=1 starts with it in.
  * Gamepads work automatically (SNES layout: south = B, east = A, west = Y,
  * north = X).
  */
@@ -50,7 +55,14 @@ typedef struct {
   Snes *snes;
   bool running;            /* a ROM is loaded */
   bool square_pixels;
-  bool mouse_mode;
+  bool mouse_mode;         /* the SNES Mouse is plugged in (port 1) */
+  float mouse_fx, mouse_fy; /* motion not yet sent (fractions of a count) */
+  float mouse_speed;       /* user factor */
+  double mouse_sent;       /* motion counts sent to the game so far (tests) */
+  int mouse_events;        /* motion events seen while plugged in (tests) */
+  float game_px_x, game_px_y;   /* screen pixels per game pixel, as last drawn */
+  char message[96];        /* on-screen message ... */
+  uint64_t message_until;  /* ... shown until (ns) */
   uint64_t start_ticks;    /* ns, when emulation (re)started */
   uint64_t frames_run;
   char status[256];
@@ -82,6 +94,7 @@ static double current_speed(void) { return app.fast_forward ? 3.0 : app.speed; }
 
 /* ---- ROM loading ---- */
 
+static void set_mouse_mode(bool on);
 static bool start_rom(const uint8_t *data, size_t size) {
   KawRomCheck c = kaw_check_rom(data, size);
   if (c != KAW_ROM_OK) {
@@ -102,6 +115,7 @@ static bool start_rom(const uint8_t *data, size_t size) {
   app.frame_acc = app.sample_acc = 0;
   app.applied_speed = 0;   /* re-apply speed settings to the new core state */
   app.status[0] = 0;
+  if (app.mouse_mode || (SDL_getenv("KAW_MOUSE") && SDL_atoi(SDL_getenv("KAW_MOUSE")))) set_mouse_mode(true);
   return true;
 }
 
@@ -133,6 +147,16 @@ EMSCRIPTEN_KEEPALIVE void kaw_web_set_fast_forward(int on) { app.fast_forward = 
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_music_normal(int on) { app.music_normal = on != 0; }
 EMSCRIPTEN_KEEPALIVE double kaw_web_frame_count(void) { return (double)app.frames_run; }   /* tests */
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_wide(int on) { app.wide = on ? WIDE_FIT : WIDE_OFF; }
+static void set_mouse_mode(bool on);
+EMSCRIPTEN_KEEPALIVE void kaw_web_set_mouse(int on) { if (app.running && (on != 0) != app.mouse_mode) set_mouse_mode(on != 0); }
+EMSCRIPTEN_KEEPALIVE int kaw_web_mouse(void) { return app.mouse_mode; }
+EMSCRIPTEN_KEEPALIVE double kaw_web_mouse_sent(void) { return app.mouse_sent; }      /* tests */
+EMSCRIPTEN_KEEPALIVE int kaw_web_mouse_events(void) { return app.mouse_events; }    /* tests */
+EMSCRIPTEN_KEEPALIVE double kaw_web_game_px(void) { return app.game_px_y; }           /* tests: window pixels per game pixel */
+static void mouse_motion(float xrel, float yrel, int buttons);
+/* tests: motion as if from the mouse (headless browsers don't give real
+ * relative motion under pointer lock) */
+EMSCRIPTEN_KEEPALIVE void kaw_web_test_mouse(int dx, int dy, int buttons) { if (app.mouse_mode) mouse_motion((float)dx, (float)dy, buttons); }
 static void zoom_by(float f);
 /* zoom: dir -1 out, +1 in, 0 back to normal; or a pinch ratio in thousandths */
 EMSCRIPTEN_KEEPALIVE void kaw_web_zoom(int dir) { if (dir) zoom_by(dir > 0 ? 1.25f : 0.8f); else app.zoom_target = 1.0f; }
@@ -190,10 +214,53 @@ static uint16_t gamepad_buttons(void) {
   return b;
 }
 
+static void show_message(const char *m, double seconds) {
+  SDL_strlcpy(app.message, m, sizeof app.message);
+  app.message_until = SDL_GetTicksNS() + (uint64_t)(seconds * 1e9);
+}
+
+/* the computer's pointer drives the SNES Mouse while captured */
+static void capture_mouse(bool on) {
+  SDL_SetWindowRelativeMouseMode(app.window, on);
+  app.mouse_fx = app.mouse_fy = 0;
+}
+
+/* Plugs the SNES Mouse in (instead of the joypad) or out. The game checks
+ * for it every frame, so this works at any time, as on the console. */
 static void set_mouse_mode(bool on) {
   app.mouse_mode = on;
   snes_set_device(app.snes, 0, on ? SNES_DEVICE_MOUSE : SNES_DEVICE_JOYPAD);
-  SDL_SetWindowRelativeMouseMode(app.window, on);
+  capture_mouse(on);
+#ifdef __EMSCRIPTEN__
+  show_message(on ? "SNES Mouse in: click the game to use it, Esc releases it" : "Joypad in", 4);
+#else
+  show_message(on ? "SNES Mouse in: Esc releases the pointer, F2 unplugs" : "Joypad in", 4);
+#endif
+}
+
+static int mouse_buttons(SDL_MouseButtonFlags m) {
+  return ((m & SDL_BUTTON_LMASK) ? 1 : 0) | ((m & SDL_BUTTON_RMASK) ? 2 : 0);
+}
+
+/* Relative motion of the computer's mouse (screen pixels) to SNES Mouse
+ * counts. A count moves the game's pointer one game pixel, so dividing by
+ * the size of a game pixel on screen makes the pointer follow the mouse 1:1
+ * with the picture; fractions carry over to the next motion. */
+static void mouse_motion(float xrel, float yrel, int buttons) {
+#ifdef __EMSCRIPTEN__
+  /* some browsers send one large jump as the pointer gets captured */
+  if (SDL_fabsf(xrel) > 300 || SDL_fabsf(yrel) > 300) return;
+#endif
+  /* motion comes in window coordinates, the picture's size in pixels */
+  float density = SDL_GetWindowPixelDensity(app.window);
+  if (density <= 0) density = 1;
+  float gx = app.game_px_x > 0 ? app.game_px_x : 1, gy = app.game_px_y > 0 ? app.game_px_y : 1;
+  app.mouse_fx += xrel * density * app.mouse_speed / gx;
+  app.mouse_fy += yrel * density * app.mouse_speed / gy;
+  int dx = (int)app.mouse_fx, dy = (int)app.mouse_fy;
+  app.mouse_fx -= dx; app.mouse_fy -= dy;
+  app.mouse_sent += SDL_abs(dx) + SDL_abs(dy);
+  snes_set_mouse(app.snes, 0, dx, dy, buttons);
 }
 
 /* ---- SDL callbacks ---- */
@@ -233,6 +300,8 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   app.music_normal = true;
   app.wide = WIDE_FIT;
   app.zoom = app.zoom_target = 1.0f;
+  app.mouse_speed = SDL_getenv("KAW_MOUSE_SPEED") ? (float)SDL_atof(SDL_getenv("KAW_MOUSE_SPEED")) : 1.0f;
+  if (app.mouse_speed <= 0) app.mouse_speed = 1.0f;
   if (SDL_getenv("KAW_ZOOM")) app.zoom = app.zoom_target = SDL_atof(SDL_getenv("KAW_ZOOM"));   /* testing aid */
   app.view = SDL_malloc((size_t)VIEW_W * VIEW_H * 4);
   app.world = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, VIEW_W, VIEW_H);
@@ -373,8 +442,22 @@ static void draw_frame(void) {
     if (ddt > 0.1) ddt = 0.1;
     /* gameplay is drawn zoomable unless both widescreen and zoom are off
      * (then the original picture is shown as it is) */
-    if (zoom_step(ddt) && (app.wide != WIDE_OFF || app.zoom != 1.0f || app.zoom_target != 1.0f)) draw_zoomed(dst, par);
+    bool zoomed = zoom_step(ddt) && (app.wide != WIDE_OFF || app.zoom != 1.0f || app.zoom_target != 1.0f);
+    if (zoomed) draw_zoomed(dst, par);
     else SDL_RenderTexture(app.renderer, app.texture, &src, &dst);
+    /* for the mouse: how big a game pixel is on screen */
+    app.game_px_y = dst.h / SNES_HEIGHT * (zoomed ? app.zoom : 1.0f);
+    app.game_px_x = app.game_px_y * par;
+    if (app.message[0] && SDL_GetTicksNS() < app.message_until) {
+      SDL_SetRenderScale(app.renderer, 2, 2);
+      float tw = 8.0f * (float)strlen(app.message) + 8;
+      SDL_FRect bg = { (dst.x + dst.w / 2) / 2 - tw / 2, (dst.y + dst.h) / 2 - 24, tw, 16 };
+      SDL_SetRenderDrawColor(app.renderer, 0, 0, 0, 180);
+      SDL_RenderFillRect(app.renderer, &bg);
+      SDL_SetRenderDrawColor(app.renderer, 255, 220, 120, 255);
+      SDL_RenderDebugText(app.renderer, bg.x + 4, bg.y + 4, app.message);
+      SDL_SetRenderScale(app.renderer, 1, 1);
+    }
     double sp = current_speed();
     if (sp != 1.0 || SDL_GetTicksNS() < app.notice_until) {
       char t[48];
@@ -481,8 +564,13 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
     if (e->key.repeat) break;
 #ifndef __EMSCRIPTEN__
     if (e->key.scancode == SDL_SCANCODE_ESCAPE) {
-      if (app.mouse_mode) set_mouse_mode(false);
-      else return SDL_APP_SUCCESS;
+      if (app.mouse_mode && SDL_GetWindowRelativeMouseMode(app.window)) {
+        capture_mouse(false);                    /* the SNES Mouse stays plugged in */
+        snes_set_mouse(app.snes, 0, 0, 0, 0);
+        show_message("Pointer released: click the game to use the SNES Mouse again", 3);
+      } else {
+        return SDL_APP_SUCCESS;
+      }
     }
 #endif
     if (e->key.scancode == SDL_SCANCODE_F11 ||
@@ -513,17 +601,23 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
     if (e->key.scancode == SDL_SCANCODE_TAB) { app.fast_forward = false; app.notice_until = SDL_GetTicksNS() + 1000000000ull; }
     break;
   case SDL_EVENT_MOUSE_MOTION:
-    if (app.mouse_mode) {
-      int b = ((e->motion.state & SDL_BUTTON_LMASK) ? 1 : 0) | ((e->motion.state & SDL_BUTTON_RMASK) ? 2 : 0);
-      snes_set_mouse(app.snes, 0, (int)e->motion.xrel, (int)e->motion.yrel, b);
-    }
+    if (app.mouse_mode) app.mouse_events++;
+    if (app.mouse_mode && SDL_GetWindowRelativeMouseMode(app.window))
+      mouse_motion(e->motion.xrel, e->motion.yrel, mouse_buttons(e->motion.state));
     break;
   case SDL_EVENT_MOUSE_BUTTON_DOWN:
   case SDL_EVENT_MOUSE_BUTTON_UP:
     if (app.mouse_mode) {
-      SDL_MouseButtonFlags m = SDL_GetMouseState(NULL, NULL);
-      snes_set_mouse(app.snes, 0, 0, 0, ((m & SDL_BUTTON_LMASK) ? 1 : 0) | ((m & SDL_BUTTON_RMASK) ? 2 : 0));
+      if (!SDL_GetWindowRelativeMouseMode(app.window)) {
+        /* the first click captures the pointer; it isn't passed to the game */
+        if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN) capture_mouse(true);
+        break;
+      }
+      snes_set_mouse(app.snes, 0, 0, 0, mouse_buttons(SDL_GetMouseState(NULL, NULL)));
     }
+    break;
+  case SDL_EVENT_WINDOW_FOCUS_LOST:
+    if (app.mouse_mode) snes_set_mouse(app.snes, 0, 0, 0, 0);    /* release the buttons */
     break;
   case SDL_EVENT_GAMEPAD_ADDED:
     if (!app.pad) app.pad = SDL_OpenGamepad(e->gdevice.which);

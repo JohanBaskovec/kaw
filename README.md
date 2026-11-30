@@ -6,7 +6,8 @@ directly on modern hardware instead of through an emulator.
 > **Status: milestone 3 (translation) in progress; widescreen and smooth zoom done.**
 > The game runs natively on desktop and in the browser, with sound, on this project's
 > own SNES core, and most of its logic is translated to C. Widescreen works at any
-> window shape, with smooth zoom from 0.5× to 4× ([docs/WIDESCREEN.md](docs/WIDESCREEN.md)).
+> window shape, with smooth zoom from 0.5× to 4× ([docs/WIDESCREEN.md](docs/WIDESCREEN.md)),
+> and the SNES Mouse works with your computer's mouse ([docs/MOUSE.md](docs/MOUSE.md)).
 > The editor and Android come later.
 > See [docs/ROADMAP.md](docs/ROADMAP.md).
 

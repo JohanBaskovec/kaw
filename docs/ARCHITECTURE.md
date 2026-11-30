@@ -109,10 +109,11 @@ Details: [WIDESCREEN.md](WIDESCREEN.md). Zoom can build on the same pieces.
 
 ## Input
 
-- **Mouse**: the game is believed to support the official SNES Mouse *(to verify)*.
-  If so, PC mouse input is fed into the game's existing mouse-reading code. An
-  optional absolute-cursor mode places the cursor exactly where the real mouse
-  is. On the web, pointer lock is available.
+- **Mouse**: the game supports the official SNES Mouse (confirmed); the PC
+  mouse drives it, captured (pointer lock on the web), and the game's pointer
+  follows it 1:1 with the picture. Details: [MOUSE.md](MOUSE.md). Next: an
+  optional absolute-cursor mode that places the game's pointer exactly where
+  the real mouse is, through widescreen and zoom.
 - **Touch** (Android and mobile web): tap = click, drag = pan, pinch = zoom,
   long-press / two-finger tap = second mouse button.
 - **Gamepad**: through SDL on all platforms.
