@@ -250,3 +250,30 @@ void kaw_clear_text(Snes *s) {
   nat_call_near(s, 0xE5F2);
   nat_rts(s);
 }
+
+/* 04:C87A (jsl, from picking a unit type): copy a 64 x 6 picture block from
+ * 03:98AC + (dp $D6 swapped) * 4 to 7F:3A68 + dp $D4 * 32: 6 times two rows
+ * of 32 words ($200 apart in both), the source then stepping $40 on. The
+ * original is unrolled (32 copies per row). Registers and flags as it
+ * leaves them. */
+void kaw_picture_copy(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t d6 = dp_get(s, 0xD6);
+  dp_set(s, 0x45, (uint16_t)(((d6 >> 8) | (d6 << 8)) << 2));
+  dp_set(s, 0x47, (uint16_t)(dp_get(s, 0xD4) << 5));
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  for (uint16_t x = 0; x < 6; x++) {
+    dp_set(s, 0x08, x);
+    for (int half = 0; half < 2; half++) {
+      uint16_t from = dp_get(s, 0x45), to = dp_get(s, 0x47);
+      for (uint16_t i = 0; i < 0x40; i += 2)
+        nat_w16(s, 0x7F3A68u + to + i, nat_r16(s, (0x0398ACu + from + i) & 0xFFFFFF));
+      dp_set(s, 0x45, half ? nat_adc16(s, from, (uint16_t)~0x01C0, true) : nat_adc16(s, from, 0x0200, false));
+      c->a = nat_adc16(s, to, 0x0200, false);
+      dp_set(s, 0x47, c->a);
+    }
+  }
+  c->x = 6;
+  nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);   /* cpx #6 */
+  nat_rtl(s);
+}

@@ -760,6 +760,134 @@ void kaw_climb(Snes *s) {
   jump_to(s, 0x0E877D);
 }
 
+/* ---- 0E:8AFE: fire ---- */
+
+static uint16_t map_word(Snes *s, uint16_t a) { return nat_r16(s, ((uint32_t)s->cpu.db << 16) | a); }
+static uint16_t tile_attr(Snes *s, uint16_t tile) {
+  s->cpu.y = (uint16_t)((tile & 0x03FF) << 1);
+  return map_word(s, (uint16_t)(W_TILE_ATTR + s->cpu.y));
+}
+
+/* 0E:8C48 (jsr, X = a fire, Y = a map offset, dp $2B / $2F = a position):
+ * when the tile there burns (attribute bit 11) and isn't burning yet
+ * (W_MAP_COPY bit 13), a new fire (template $0144) starts there, burning
+ * 16-23 frames (OBJ_COUNTER), its map offset in OBJ_TARGET. dp $49 = 1 when
+ * the tile doesn't burn or burns now (not when the spawn failed). X kept. */
+void kaw_fire_spread(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x, at = c->y;
+  dp_set(s, DP_CUR_OBJ, o);
+  dp_set(s, 0x31, at);
+  c->y = nat_adc16(s, at, 0x2000, false);                  /* (V of this add stays) */
+  uint16_t attr = tile_attr(s, map_word(s, c->y)) & 0x0800;
+  nat_setp(s, FLAG_C, false);                              /* (asl) */
+  c->x = o;
+  bool spread = attr && !(wram_get(s, (W_MAP_COPY + at) & 0x1FFFF) & 0x2000);
+  if (spread) {
+    c->a = 0;                                              /* (and #$2000) */
+    c->x = 0x0144;
+    nat_nz16(s, c->x);
+    nat_call_near(s, CODE_SPAWN & 0xFFFF);
+    uint16_t f = c->x;
+    if (f == 0xFFFF) {                                     /* 0E:8CB7 */
+      nat_setp(s, FLAG_C, true);
+      c->x = dp_get(s, DP_CUR_OBJ);
+      nat_nz16(s, c->x);
+      nat_rts(s);
+      return;
+    }
+    wram_set(s, (W_MAP_COPY + at) & 0x1FFFF, (uint16_t)(wram_get(s, (W_MAP_COPY + at) & 0x1FFFF) | 0x2000));
+    c->x = f;
+    nat_call_near(s, CODE_RANDOM & 0xFFFF);
+    obj_set(s, f, OBJ_COUNTER, nat_adc16(s, (uint16_t)(c->a & 7), 0x0010, false));
+    obj_set(s, f, OBJ_X, dp_get(s, 0x2B));
+    obj_set(s, f, OBJ_Y, dp_get(s, 0x2F));
+    obj_set(s, f, OBJ_TARGET, dp_get(s, 0x31));
+    obj_set(s, f, OBJ_ATTR, 0);
+  }
+  c->a = 1;                                                /* 0E:8CAF */
+  dp_set(s, 0x49, 1);
+  c->x = dp_get(s, DP_CUR_OBJ);
+  nat_nz16(s, c->x);
+  nat_rts(s);
+}
+
+/* 0E:8AFE (state handler, X = a fire): OBJ_COUNTER counts down; at 14 the
+ * fire tries to spread to the tiles above, below, right and left of its
+ * map offset (OBJ_TARGET; 0E:8C48), noting in OBJ_LAYER bits 1-4 the sides
+ * done; below 2 it tries again (every 5 frames, up to 90 times) until all
+ * four are done, then the tile burns out: the copy of the map loses the
+ * burning bit and the tile becomes its burnt version (7E:E900 by tile
+ * attribute), and the fire is freed. Two cases never seen in play (a tile
+ * that doesn't burn any more, a burnt tile that burns again) hand over to
+ * the original with its stack rebuilt. Next object after. */
+void kaw_fire(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x, n = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+  obj_set(s, o, OBJ_COUNTER, n);
+  c->a = n;
+  nat_setp(s, FLAG_C, n >= 0x0E); nat_nz16(s, (uint16_t)(n - 0x0E));
+  if (n != 0x0E) {
+    nat_setp(s, FLAG_C, n >= 2); nat_nz16(s, (uint16_t)(n - 2));
+    if (n >= 2) { jump_to(s, 0x0E877D); return; }
+    /* 0E:8B9F: all four sides done, or 90 tries: burn out */
+    c->a = obj_get(s, o, OBJ_LAYER) & 0x001E;
+    bool out = c->a == 0x001E;
+    if (!out) {
+      obj_set(s, o, OBJ_COUNTER, 5);
+      uint16_t k = (uint16_t)(obj_get(s, o, OBJ_ATTR) + 1);
+      obj_set(s, o, OBJ_ATTR, k);
+      out = k == 0x005A;
+    }
+    if (out) {
+      obj_set(s, o, OBJ_ATTR, 0);                          /* 0E:8BBA */
+      uint16_t at = obj_get(s, o, OBJ_TARGET);
+      nat_push8(s, (uint8_t)(o >> 8)); nat_push8(s, (uint8_t)o);   /* phx */
+      c->x = at;
+      uint16_t cp = (uint16_t)(wram_get(s, (W_MAP_COPY + at) & 0x1FFFF) & 0xDFFF);
+      wram_set(s, (W_MAP_COPY + at) & 0x1FFFF, cp);
+      dp_set(s, 0x0C, cp);
+      uint16_t y = nat_adc16(s, at, 0x2000, false);
+      uint16_t tile = map_word(s, y);
+      nat_push8(s, (uint8_t)(y >> 8)); nat_push8(s, (uint8_t)y);   /* phy */
+      c->a = tile_attr(s, tile) & 0x1000;
+      nat_nz16(s, c->a);
+      if (!c->a) { c->pc = 0x8C16; return; }               /* (never seen: original) */
+      uint16_t burnt = wram_get(s, (uint32_t)(0xE900 + c->y));
+      dp_set(s, 0x0C, burnt);
+      nat_pull8(s); nat_pull8(s);                          /* ply */
+      c->y = y;
+      uint16_t keep = (burnt & 0x1C00) ? 0xC000 : 0xDC00;
+      c->a = (uint16_t)((map_word(s, y) & keep) | burnt);
+      nat_w16(s, ((uint32_t)c->db << 16) | y, c->a);
+      wram_set(s, (W_MAP_COPY + at) & 0x1FFFF, c->a);
+      c->a = tile_attr(s, map_word(s, y)) & 0x0800;        /* 0E:8C1E */
+      nat_nz16(s, c->a);
+      if (c->a) { c->pc = 0x8C2E; return; }                /* (never seen: original) */
+      nat_pull8(s); nat_pull8(s);                          /* plx */
+      c->x = o;
+      c->y = map_word(s, 0x0114);
+      nat_call_near(s, 0x8FF9);
+      jump_to(s, 0x0E877D);
+      return;
+    }
+  }
+  /* 0E:8B12: spread up, down, right, left */
+  static const int16_t dx[4] = { 0, 0, 8, -8 }, dy[4] = { -8, 8, 0, 0 }, dm[4] = { -0x200, 0x200, 2, -2 };
+  for (int side = 0; side < 4; side++) {
+    dp_set(s, 0x49, 0);
+    o = c->x;
+    dp_set(s, 0x2B, (uint16_t)(obj_get(s, o, OBJ_X) + dx[side]));
+    dp_set(s, 0x2F, (uint16_t)(obj_get(s, o, OBJ_Y) + dy[side]));
+    c->y = (uint16_t)(obj_get(s, o, OBJ_TARGET) + dm[side]);
+    nat_call_near(s, 0x8C48);
+    c->a = 0;                                              /* lda $49 ; beq / lda ; ora ; sta */
+    if (dp_get(s, 0x49)) { c->a = (uint16_t)(obj_get(s, c->x, OBJ_LAYER) | (2 << side)); obj_set(s, c->x, OBJ_LAYER, c->a); }
+  }
+  dp_set(s, 0x49, 0);
+  jump_to(s, 0x0E877D);
+}
+
 /* 0E:BA31 (state handler): the grid walker (0D:F2A8), next object */
 void kaw_grid_walk_handler(Snes *s) {
   nat_call_long(s, 0x0DF2A8);

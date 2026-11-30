@@ -162,6 +162,8 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0D:EECA`, `0D:EF17`, `0D:EF4B`, `0D:EC3C`, `0D:EC1B` | `kaw_panel_rebuild`, `kaw_panel_blank_pictures`, `kaw_panel_boxes`, `kaw_text_upload`, `kaw_scene_setup_grid` (`loading.c`) | once per level | the status bar panel's graphics and boxes rebuilt (copy loops), the text buffer to VRAM, the occupancy grid cleared (a jump native ending before `0D:EAEA`, which waits for frames, as `0D:EB5C`'s decompression does) |
 | `04:CCD8`, `04:CD68`, `00:802E`, `00:8344` | `kaw_table_idle`, `kaw_nmi_end`, `kaw_vblank_job` | each frame | single instructions run every frame: the per-frame tables' idle state (`rtl`), the VBlank end's `rep #$30` and its job dispatch (`jmp ($0090)`) |
 | `04:C15C`, `04:BD64`, `04:BCEC`, `04:BB06` | `kaw_mouse_read`, `kaw_mouse_motion`, `kaw_mouse_clamp`, `kaw_mouse_level` (`mouse.c`) | ~1,700 per mouse session | **the SNES Mouse in levels**: reading it (serial motion bits, buttons, the frame they change), the pointer moving and kept on screen, the arrow pointing from the leader and the hand over the status bar. Frames with a click, the right button held over the play area, the pointer on the bottom row, or no leader hand over after the pointer has moved. The frame guard now lets mouse frames run natively too (buttons unchanged and the left one not held) |
+| `0E:8AFE`, `0E:8C48` | `kaw_fire`, `kaw_fire_spread` (`effects.c`) | ~30-380 per level with fire | **fire**: a burning object tries to spread to the four tiles around it (a burnable tile, attribute bit 11, not yet burning, W_MAP_COPY bit 13, catches: template `$0144`), retries every 5 frames up to 90 times, then the tile burns out (its burnt version from `7E:E900`); translated whole, two never-seen cases hand over with the stack rebuilt |
+| `04:C87A`, `0E:FCF4` (first part) | `kaw_picture_copy` (`hud.c`), `kaw_level_objects` (`loading.c`) | rare / once per level | a unit type's picture block (an unrolled copy, 12 rows of 32 words); the level's fixed objects from the table at `08:E7AF` (allocated, 20-odd fields filled, chained); the rest of `0E:FCF4` stays original |
 | `04:B6C0` | `kaw_script_vram_copy` (`loading.c`) | level loads | screen-script VRAM copy |
 | `0D:F782` | `kaw_copy_to_buffer` (`loading.c`) | level loads | copy into the streaming buffer; jump native ending at `0D:F724`, which streams over frames and stays original |
 | `0E:EE7B` | `kaw_scene_setup` (`loading.c`) | level loads | scene setup before a level |
@@ -270,6 +272,13 @@ title, menus, cutscenes, the mouse in levels, the pause, unit actions and
 most of level loading are still original. About 140 routines have natives,
 of roughly 500 entry points the analyser knows (286 functions, 221
 jump-table targets; it only knows code that ran in traces).
+
+**Natives must not change what the game copies by accident.** Level `$13`'s
+map-data pointer is 0 (not `$FFFF`), so `0D:E473` copies 512 bytes from
+address 0 (the direct page and the stack) into `7F:5F1F`, including the
+return address its `jsr` pushed; a native calling the copy pushes a different
+one. `kaw_level_load_end` hands that call to the original when the source is
+low WRAM. Verify found it (the regression's inputs didn't reach it).
 
 **Coverage runs must enter the level properly**: use the regression test's
 inputs (Start presses from frame 700, as `tests/regress.sh`), not `-l` with

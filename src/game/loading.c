@@ -147,6 +147,14 @@ void kaw_level_load_end(Snes *s) {
     c->a = 0x007F;
     dp_set(s, 0x0E, c->a);
     nat_nz16(s, c->a);
+    uint8_t bank = (uint8_t)dp_get(s, 0x0A);
+    if ((bank == 0x00 || bank == 0x7E) && dp_get(s, 0x08) < 0x2000) {
+      /* a source in low WRAM (level $13 has pointer 0: the direct page and
+       * the stack) copies the stack too, with the jsr's return address: the
+       * original's call (0D:E55D) must push it, so it goes on from there */
+      c->pc = 0xE55D;
+      return;
+    }
     nat_call_near(s, 0xF767);
   }
   nat_w16(s, 0x002116, 0x7F20);
@@ -248,4 +256,61 @@ void kaw_scene_setup_grid(Snes *s) {
   c->x = 0x4000;
   nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);
   jump_to(s, 0x0DEC2E);
+}
+
+/* 0E:FCF4 (jsr, level start), first part: the level's fixed objects from
+ * the table at 08:E7AF ($1A bytes an entry, ended by 0): for each entry of
+ * this level (DP_LEVEL), an object (0E:8FCF) with handler, secondary
+ * handler, position, animation, collision, drawing and countdown from the
+ * entry, chained to the previous one through OBJ_TARGET ($FEFE ends the
+ * chain), and listed at W $0771 (the one with handler $FC6C noted in W
+ * $078D). The rest (from 0E:FDF8) goes on as original code. */
+void kaw_level_objects(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint32_t db = (uint32_t)c->db << 16;
+  dp_set(s, 0x08, 0xFEFE);
+  dp_set(s, 0x0E, 0);
+  uint16_t x = 0;
+  for (;; x = (uint16_t)(x + 0x1A)) {
+    c->a = nat_r16(s, 0x08E7AFu + x);
+    if (!c->a) break;
+    if (c->a != dp_get(s, DP_LEVEL)) continue;
+    #define E(off) nat_r16(s, 0x08E7AFu + x + (off))
+    dp_set(s, DP_CUR_OBJ, x);
+    c->x = x;
+    nat_call_near(s, 0x8FCF);
+    uint16_t o = c->x;
+    nat_w16(s, db | 0x0114, o);
+    obj_set(s, o, OBJ_KIND, 1);
+    uint16_t h = E(2);
+    obj_set(s, o, OBJ_HANDLER, h);
+    if (h == 0xFC6C) nat_w16(s, db | 0x078D, dp_get(s, 0x0E));
+    obj_set(s, o, OBJ_HANDLER2, E(4));
+    nat_w16(s, 0x000771u + dp_get(s, 0x0E), o);
+    dp_set(s, 0x0E, (uint16_t)(dp_get(s, 0x0E) + 2));
+    obj_set(s, o, OBJ_VX_FRAC, 0); obj_set(s, o, OBJ_VX, 0); obj_set(s, o, OBJ_VY, 0);
+    obj_set(s, o, OBJ_VY_FRAC, 0); obj_set(s, o, OBJ_X_FRAC, 0); obj_set(s, o, OBJ_Y_FRAC, 0);
+    obj_set(s, o, OBJ_X, E(6));
+    obj_set(s, o, OBJ_Y, E(8));
+    obj_set(s, o, OBJ_TILE, 0x01F0);
+    obj_set(s, o, OBJ_LAYER, 0); obj_set(s, o, OBJ_MOVE, 0); obj_set(s, o, OBJ_ANIM_TIME, 0);
+    obj_set(s, o, OBJ_ATTR, 0x0C00);
+    obj_set(s, o, OBJ_UNIT, 0xFFFF);
+    obj_set(s, o, OBJ_ANIM_STEP, E(0x0A));
+    obj_set(s, o, OBJ_COLLIDE, E(0x0C));
+    obj_set(s, o, OBJ_ANIM_PERIOD, E(0x0E));
+    obj_set(s, o, OBJ_TARGET, dp_get(s, 0x08));
+    obj_set(s, o, OBJ_GOAL_X, E(0x10));
+    obj_set(s, o, OBJ_GOAL_Y, E(0x12));
+    obj_set(s, o, OBJ_STATE, 1);
+    obj_set(s, o, OBJ_PARTS, E(0x14));
+    obj_set(s, o, OBJ_DRAW, E(0x16));
+    obj_set(s, o, OBJ_COUNTDOWN, E(0x18));
+    obj_set(s, o, OBJ_COUNTER, 1);
+    dp_set(s, 0x08, o);
+    #undef E
+  }
+  c->x = x;
+  nat_nz16(s, 0);                                          /* (lda: 0, the end) */
+  c->pc = 0xFDF8;                                          /* the rest: original */
 }
