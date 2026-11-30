@@ -1,1 +1,0 @@
-/usr/bin/cc -O3 -DNDEBUG "CMakeFiles/kaw-headless.dir/src/tools/headless.c.o" "CMakeFiles/kaw-headless.dir/src/tools/png.c.o" -o kaw-headless  libkaw_game.a libkaw_core.a -lm 

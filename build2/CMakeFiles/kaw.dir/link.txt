@@ -1,1 +1,0 @@
-/usr/bin/cc -O3 -DNDEBUG CMakeFiles/kaw.dir/src/platform/sdl/main.c.o -o kaw  -Wl,-rpath,/home/user/kaw/work/deps/sdl3/lib libkaw_game.a libkaw_core.a /home/user/kaw/work/deps/sdl3/lib/libSDL3.so.0.2.10 -lm 

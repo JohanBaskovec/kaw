@@ -1,2 +1,0 @@
-/usr/bin/ar qc libkaw_core.a CMakeFiles/kaw_core.dir/src/core/apu.c.o CMakeFiles/kaw_core.dir/src/core/bus.c.o CMakeFiles/kaw_core.dir/src/core/cpu.c.o CMakeFiles/kaw_core.dir/src/core/dma.c.o CMakeFiles/kaw_core.dir/src/core/dsp.c.o CMakeFiles/kaw_core.dir/src/core/input.c.o CMakeFiles/kaw_core.dir/src/core/ppu.c.o CMakeFiles/kaw_core.dir/src/core/snes.c.o CMakeFiles/kaw_core.dir/src/core/sha256.c.o CMakeFiles/kaw_core.dir/src/core/native.c.o
-/usr/bin/ranlib libkaw_core.a
