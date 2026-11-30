@@ -3,10 +3,13 @@
 //   Build command:  bash tools/cloudflare-build.sh
 //   Deploy command: npx wrangler deploy
 // dist/ holds only index.html, kaw.js and kaw.wasm: never game data.
+// Builds of other branches run `wrangler preview`, which needs a `previews`
+// block; it can be empty (static files only, nothing preview-specific).
 {
   "name": "kaw",
   "compatibility_date": "2025-04-01",
   "assets": {
     "directory": "./dist"
-  }
+  },
+  "previews": {}
 }
