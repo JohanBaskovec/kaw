@@ -124,6 +124,7 @@ npx wrangler deploy                # Workers (uses wrangler.jsonc)
 |---|---|---|
 | `tests/regress.sh` | Faithful-mode frames haven't changed (hashes in `tests/regress_hashes.txt`); translated code matches the original on all 26 levels | ROM |
 | `tests/web/smoke.cjs` | Web build: pick ROM, title screen, gameplay, ROM remembered after reload, wrong file rejected | ROM, Playwright |
+| `tests/web/zoom.cjs` | Zoom in the browser: buttons zoom out/in/back, picture at each zoom, 60 fps kept | ROM, Playwright |
 | `tests/web/wide.cjs` | Widescreen in the browser: plays into a level, side columns hold picture, 16:9 stage; off gives 4:3 again | ROM, Playwright |
 | `tests/web/mobile.cjs` | Phone emulation: pad shown only on touch devices, START/D-pad by touch, ×2 speed reaches 2× frame rate, landscape layout | ROM, Playwright |
 | `tools/compare/compare_mame.sh` | Frames vs MAME at the same frame numbers and inputs | ROM, MAME (`tools/setup_mame.sh`) |

@@ -18,7 +18,7 @@ SNES ports) and the N64 "recomp" projects (static recompilation). See
 
 ## Current status
 
-**Milestone 3 (translation) in progress; widescreen done** (`docs/WIDESCREEN.md`).
+**Milestone 3 (translation) in progress; widescreen and zoom done** (`docs/WIDESCREEN.md`).
 The whole game runs natively on desktop and web on our own SNES core. Translated C functions (`src/game/`)
 replace original routines one at a time; everything else is still interpreted.
 Process, verification and status: `docs/TRANSLATION.md`. Licence: **MIT** (code
@@ -82,8 +82,8 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/platform/sdl/main.c` | SDL3 front end (desktop + web), SDL callback model |
 | `src/platform/web/index.html` | Web page: ROM picker, IndexedDB, canvas |
 | `src/tools/headless.c` | `kaw-headless`: screenshots, CPU traces, audio dumps |
-| `src/game/wide.c` | Widescreen: the game-specific half (core half in `ppu.c`, `snes.h`) |
-| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs` (Playwright) |
+| `src/game/wide.c` | Widescreen and zoom: the game-specific half (core half in `ppu.c`, `snes.h`) |
+| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |
 | `wrangler.jsonc`, `tools/cloudflare-build.sh` | Web deploy to Cloudflare (Workers static assets); `main` = production |
 
@@ -108,6 +108,7 @@ emcmake cmake -S . -B build-web && cmake --build build-web -j4
 node tests/web/smoke.cjs build-web rom/kaw.sfc work/web
 node tests/web/mobile.cjs build-web rom/kaw.sfc work/web
 node tests/web/wide.cjs build-web rom/kaw.sfc work/web
+node tests/web/zoom.cjs build-web rom/kaw.sfc work/web
 ```
 
 In a fresh cloud container: SDL3 isn't packaged on Ubuntu 24.04, so either let
@@ -158,6 +159,6 @@ updating, passwords (no save RAM), compression format, level map format.
 - `docs/ROM_ANALYSIS.md`: milestone 1 findings (memory map, systems, formats) and the milestone 2 plan
 - `docs/BUILDING.md`: building, running, tests
 - `docs/TRANSLATION.md`: milestone 3 process, verification, status
-- `docs/WIDESCREEN.md`: widescreen: how it's drawn, what was found, tests
+- `docs/WIDESCREEN.md`: widescreen and zoom: how they're drawn, what was found, tests
 
 Keep these docs updated as facts are verified or decisions change.

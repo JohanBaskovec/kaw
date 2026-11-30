@@ -84,7 +84,7 @@ if(KAW_SDL)
       set_target_properties(kaw PROPERTIES SUFFIX ".js")
       target_link_options(kaw PRIVATE
         -sALLOW_MEMORY_GROWTH=1
-        -sEXPORTED_FUNCTIONS=_main,_kaw_web_load_rom,_kaw_web_set_buttons,_kaw_web_set_speed,_kaw_web_set_fast_forward,_kaw_web_set_music_normal,_kaw_web_set_wide,_kaw_web_frame_count,_malloc,_free
+        -sEXPORTED_FUNCTIONS=_main,_kaw_web_load_rom,_kaw_web_set_buttons,_kaw_web_set_speed,_kaw_web_set_fast_forward,_kaw_web_set_music_normal,_kaw_web_set_wide,_kaw_web_zoom,_kaw_web_zoom_scale,_kaw_web_zoom_level,_kaw_web_frame_count,_malloc,_free
         -sEXPORTED_RUNTIME_METHODS=ccall,HEAPU8
         -sENVIRONMENT=web)
       configure_file(src/platform/web/index.html ${CMAKE_BINARY_DIR}/index.html COPYONLY)

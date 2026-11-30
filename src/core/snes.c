@@ -16,6 +16,7 @@ void snes_destroy(Snes *s) {
   if (!s) return;
   dsp_destroy(s->apu.dsp);
   native_free(s);
+  if (s->ppu.w) free(s->ppu.w->cap);
   free(s->ppu.w);
   free(s->rom);
   free(s);
@@ -145,6 +146,18 @@ void snes_set_wide_hooks(Snes *s, const SnesWideHooks *hooks) {
   if (!w) return;
   if (hooks) w->hooks = *hooks;
   else memset(&w->hooks, 0, sizeof w->hooks);
+}
+void snes_set_view_capture_line(Snes *s, int line) {
+  PpuWide *w = wide_state(s);
+  if (!w) return;
+  if (line && !w->cap) w->cap = calloc(1, sizeof(Ppu));
+  w->cap_line = w->cap ? line : 0;
+  if (!line) w->cap_valid = false;
+}
+bool snes_view_ready(const Snes *s) { return s->ppu.w && s->ppu.w->cap_valid; }
+void snes_render_view(Snes *s, int x0, int y0, int w, int h, unsigned layers,
+                      const SnesViewSprite *spr, int nspr, int back_last, uint32_t *out, int stride) {
+  ppu_render_view(s, x0, y0, w, h, layers, spr, nspr, back_last, out, stride);
 }
 void snes_set_wide_sprites(Snes *s, const SnesSprite *spr, int n) {
   PpuWide *w = wide_state(s);

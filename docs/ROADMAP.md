@@ -11,7 +11,7 @@ Each milestone ends with something that can be checked.
 | 3 | Game logic translated and verified | 🚧 In progress: native-function mechanism, verify harness and profiler done; 32 routines (plus helpers) translated, ~93% of gameplay CPU work (not counting DMA) native (see `docs/TRANSLATION.md`) |
 | 4 | Mouse support | Not started |
 | 5 | Native renderer | Not started |
-| 6 | Widescreen and smooth zoom | 🚧 Widescreen done (any window shape, desktop and web; [WIDESCREEN.md](WIDESCREEN.md)); zoom not started |
+| 6 | Widescreen and smooth zoom | ✅ Done: any window shape, zoom 0.5×-4× (wheel, keys, buttons, pinch), desktop and web ([WIDESCREEN.md](WIDESCREEN.md)) |
 | 7 | Android port and touch controls | Not started |
 | 8 | Level editor | Not started |
 
@@ -101,10 +101,12 @@ match the emulator frame for frame.
 
 **Done when:** you can play at any window shape and zoom without glitches at the edges.
 
-Widescreen status: done for gameplay as a drawing layer (the game is
-unchanged): the level comes from the WRAM map, culled units are added in the
-margins, the status bar stays 256 wide. Camera limits weren't changed: past the
-level's ends the margins show the parallax background. Zoom remains.
+Status: done, as drawing layers (the game is unchanged). Widescreen: the level
+comes from the WRAM map, culled units are added in the margins. Zoom: the
+world is drawn from the game's data at any size (pixel-identical to the game's
+frame at 1×), scaled sharply, pivoting on the leader and kept inside the level;
+the status bar stays at normal size. Mouse and touch input aren't mapped
+through the zoom yet (the SNES Mouse is relative, so it still works).
 
 ## 7. Android port and touch controls
 

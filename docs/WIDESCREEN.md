@@ -1,7 +1,7 @@
-# Widescreen
+# Widescreen and zoom
 
 The game can be shown wider than the SNES's 256 pixels, to fill a 16:9 (or
-any) window. It's an opt-in layer: with it off, the faithful renderer and the
+any) window, and zoomed in and out smoothly (see **Zoom** below). It's an opt-in layer: with it off, the faithful renderer and the
 game are exactly as before. Even with it on, **the game itself is unchanged**:
 it still runs its 256-pixel view, and the extra columns are drawn from the
 game's own data. Game state with widescreen on and off is identical
@@ -15,7 +15,7 @@ game's own data. Game state with widescreen on and off is identical
   16:9; in full screen it follows the screen. On phones in landscape the stage
   stays 4:3 because the on-screen controls use the sides.
 - `kaw-headless -W <pixels>` renders that many extra pixels per side (and
-  screenshots are that much wider).
+  screenshots are that much wider); `-Z ZOOM:FRAME:PATH.png` saves a zoomed view.
 
 Up to 128 extra pixels per side (512 x 224 in all, about 2.3:1 with square
 pixels). Only gameplay is widened: title, menus, map screens and level intros
@@ -66,18 +66,64 @@ Found while building it:
 - **Gameplay** is recognised by the game's VBlank handlers: dp `$00` =
   `00:8045` and `$02` = `00:80DB` (pause included; the BG2 window stays valid
   while paused because VRAM doesn't change).
-- **Units in the margins.** Right after the sprite pass (`0F:ECAD`, called
-  from `0E:8265`, `0E:E522`, `0E:E957`), the layer walks the active objects
-  like `0F:F400` does, read-only, and keeps the sprites the game culled that
-  fall in the margins: the same part tables (`00:93B3` / `00:BE66`), the same
-  y cull, screen-fixed parts skipped. The list goes to the core when the game
-  uploads OAM (`00:827D`), so it stays in step with the OAM sprites. It needs
-  the translated code on (the default); with `-N off` the margins show the
-  level without the culled units.
+- **Units in the margins.** As the sprite pass starts (`0F:ECAD`, or its
+  second entry `0F:ECA7`), the layer walks the active objects like `0F:F400`
+  does, read-only and in the same order (it alternates between two orders,
+  `7F:65F9`), and builds every object's sprites: the same part tables
+  (`00:93B3` / `00:BE66`), screen-fixed parts in screen coordinates. It must
+  run before the pass, not after: drawing advances each object's animation
+  pointer (`$2E`), which then points at the next frame (or, for some objects,
+  at data that isn't a part list). The sprites the game culled that fall in
+  the margins go to the core when the game uploads OAM (`00:827D`), so they
+  stay in step with the OAM sprites.
 - **Level ends.** Past the ends of the level the margins show the parallax
   background. Sliding the picture to stay inside the level was tried and
   dropped: status bar icons are sprites on the same lines as units, so they
   can't be kept still while the level slides.
+
+## Zoom
+
+Mouse wheel, **=** / **-** (desktop), the **− 1× +** buttons or pinch (web)
+zoom between 0.5× and 4×; **0** / **1×** goes back to normal size. The zoom
+eases to its new value, and pivots on the leader: the point under the
+leader stays where it is. The view is kept inside the level (the game's
+camera limits `$55`/`$57`, the map's top and bottom), so zooming out near an
+end slides the view rather than showing what lies beyond. Below the map
+(beside the status bar) its last four tile rows repeat, so the ground goes
+on. The status bar stays at its normal size, at the bottom.
+
+During gameplay the picture is drawn this way at every zoom, 1× included
+(unless widescreen and zoom are both off, which shows the original picture).
+At 1× it is pixel for pixel the game's own frame in the middle 256 columns
+(checked: zero differing pixels over 196 frames on four levels), plus the
+level beside the status bar and a smoothed camera (the game moves its camera
+in steps at 30 frames a second).
+
+How it's drawn:
+
+- **Core: view renders** (`snes_render_view`). The PPU state (registers,
+  VRAM, CGRAM) is captured as a play line (100) is drawn, and every line's
+  backdrop colour is kept (the sky gradient comes from HDMA). A view render
+  then draws any rectangle of screen coordinates from that capture, beyond
+  256 x 224 in every direction: the BG layers through the game layer's
+  `bg_source` (asked with `src->view` set), sprites from a list with 16-bit
+  positions. The line buffers take up to 2048 columns.
+- **Game layer** (`kaw_zoom_*` in `src/game/wide.c`): BG2 from the map
+  snapshot (any row), BG3 wrapping as on the SNES, BG1 left out (it's the
+  status bar); every object's sprites (the full list above, culled or not),
+  with screen-fixed sprites from line 160 down kept for the status bar.
+  `kaw_zoom_render_hud_top` draws the status bar's top edge (lines 168-180:
+  BG1 and those sprites, transparent elsewhere); lines 181-224 come from the
+  normal frame. `kaw_zoom_view` places the view (pivot, bounds).
+- **Front ends** draw the view into a texture covering what's visible,
+  scale it sharply on the GPU (nearest up to a whole multiple in a render
+  target, then linear for the fractional rest, so pixels stay crisp without
+  shimmering), and put the status bar on top.
+- **Speed**: a view render at 0.5× in 16:9 (684 x 448 game pixels) takes
+  about 5 ms on one desktop core (a tile row is decoded once per 8 pixels,
+  colours come from a table, the sub screen is only worked out when colour
+  math needs it); the web build keeps 60 fps at every zoom in headless
+  Chromium.
 
 ## Testing
 
@@ -88,3 +134,8 @@ Found while building it:
 - `node tests/web/wide.cjs build-web rom/kaw.sfc work/web`: plays into a
   level in the browser with widescreen on, checks the side columns hold
   picture, turns it off and checks the stage is 4:3 again.
+- `node tests/web/zoom.cjs build-web rom/kaw.sfc work/web`: zooms out and in
+  with the buttons, checks the zoom level, the picture at each zoom and that
+  the game keeps 60 fps.
+- `kaw-headless ... -W 72 -Z 0.5:3000:out.png` saves the zoomed view as the
+  front ends compose it.

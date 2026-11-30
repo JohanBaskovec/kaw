@@ -60,7 +60,7 @@ const uint32_t *snes_framebuffer(const Snes *s);
  * which lines may be wide, where background layers get the content that VRAM
  * doesn't hold (the SNES only keeps the visible window there), and which
  * extra sprites to draw (the game culls objects outside 256 pixels). */
-enum { SNES_WIDE_MAX = 128 };
+enum { SNES_WIDE_MAX = 128, SNES_VIEW_MAX_W = 2048 };
 void snes_set_wide(Snes *s, int extra);      /* 0..SNES_WIDE_MAX, from the next frame */
 int snes_wide(const Snes *s);
 /* (256 + 2 * extra) x 224 pixels of the last completed frame; *width gets
@@ -80,6 +80,7 @@ typedef struct {
   bool middle;                /* also draw the middle 256 columns from the map */
   uint16_t hide[4];           /* middle columns from VRAM: these tilemap entries are transparent */
   int nhide;
+  bool view;                  /* set by the core: asked for snes_render_view (all columns use *src) */
 } SnesBgSource;
 typedef struct {
   void *user;
@@ -96,6 +97,23 @@ void snes_set_wide_hooks(Snes *s, const SnesWideHooks *hooks);
 typedef struct { int16_t x; uint8_t y; uint16_t attr; uint8_t large; } SnesSprite;  /* attr: tile | attributes << 8, as OAM bytes 2-3 */
 enum { SNES_WIDE_SPRITES_MAX = 256 };
 void snes_set_wide_sprites(Snes *s, const SnesSprite *spr, int n);
+
+/* ---- View renders (for zoom): any rectangle of the screen's coordinate
+ * space, beyond 256 x 224 in every direction ----
+ * The PPU state (registers, VRAM, CGRAM) is captured as `line` is drawn, and
+ * every line's backdrop colour is kept; snes_render_view then draws from that
+ * capture: rows y0.. and columns x0.. (line numbers / columns as on screen,
+ * so negative or past 224 / 256 too). BG layers come from the wide hooks'
+ * bg_source (called with src->view set; all columns use its answer) or VRAM;
+ * sprites only from `spr` (screen coordinates, 16-bit). `layers`: bits 0-3
+ * BG1-BG4, bit 4 sprites, bit 5 backdrop; without the backdrop, uncovered
+ * pixels get alpha 0. Row r takes the backdrop of line clamp(r, 1, back_last). */
+typedef struct { int16_t x, y; uint16_t attr; uint8_t large; } SnesViewSprite;
+void snes_set_view_capture_line(Snes *s, int line);   /* 0 = off */
+bool snes_view_ready(const Snes *s);                 /* a capture exists */
+void snes_render_view(Snes *s, int x0, int y0, int w, int h, unsigned layers,
+                      const SnesViewSprite *spr, int nspr, int back_last,
+                      uint32_t *out, int stride);
 
 /* Moves up to max_frames stereo frames of generated audio into out
  * (interleaved L,R). Returns the number of frames written. */

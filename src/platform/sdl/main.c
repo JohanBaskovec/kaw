@@ -9,9 +9,11 @@
  * F11 or Alt+Enter = fullscreen, F2 = plug the SNES Mouse into port 1
  * (experimental), F3 = toggle 4:3 / square pixels, F4 = speed (x1, x1.5, x2,
  * x3), hold Tab = fast-forward (x3), F5 = music at normal speed / everything
- * sped up, F6 = widescreen on / off, Esc = quit (desktop).
+ * sped up, F6 = widescreen on / off, mouse wheel or = / - = zoom in / out,
+ * 0 = zoom back to normal, Esc = quit (desktop).
  * Widescreen (on by default) widens the view to the window's shape;
- * KAW_WIDE=off | fit | <pixels per side> sets it from the environment.
+ * KAW_WIDE=off | fit | <pixels per side> sets it from the environment, and
+ * KAW_ZOOM=<zoom> the starting zoom.
  * Gamepads work automatically (SNES layout: south = B, east = A, west = Y,
  * north = X).
  */
@@ -32,6 +34,11 @@
 
 #define FRAME_RATE 60.0988   /* NTSC SNES */
 #define TEX_W (SNES_WIDTH + 2 * SNES_WIDE_MAX)
+#define ZOOM_MIN 0.5f
+#define ZOOM_MAX 4.0f
+#define VIEW_W 2048           /* largest view render, game pixels */
+#define VIEW_H 1024
+#define HUD_H (SNES_HEIGHT - KAW_HUD_TOP + 1)    /* status bar lines KAW_HUD_TOP..224 */
 enum { WIDE_OFF = 0, WIDE_FIT = -1 };   /* app.wide: or a fixed number of pixels per side */
 
 typedef struct {
@@ -59,6 +66,14 @@ typedef struct {
   uint16_t touch_buttons;  /* from the web page's on-screen pad */
   int wide;                /* WIDE_OFF, WIDE_FIT or pixels per side */
   int wide_applied;        /* margin currently asked of the core */
+  /* zoom */
+  float zoom, zoom_target; /* 1 = normal; eased towards the target */
+  double cam_x, cam_y;     /* smoothed view centre, map pixels */
+  bool cam_valid;
+  SDL_Texture *world, *world_big, *hud;
+  int world_big_w, world_big_h;
+  uint32_t *view;          /* VIEW_W x VIEW_H */
+  uint32_t hud_px[SNES_WIDTH * HUD_H];
 } App;
 
 static App app;
@@ -118,6 +133,11 @@ EMSCRIPTEN_KEEPALIVE void kaw_web_set_fast_forward(int on) { app.fast_forward = 
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_music_normal(int on) { app.music_normal = on != 0; }
 EMSCRIPTEN_KEEPALIVE double kaw_web_frame_count(void) { return (double)app.frames_run; }   /* tests */
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_wide(int on) { app.wide = on ? WIDE_FIT : WIDE_OFF; }
+static void zoom_by(float f);
+/* zoom: dir -1 out, +1 in, 0 back to normal; or a pinch ratio in thousandths */
+EMSCRIPTEN_KEEPALIVE void kaw_web_zoom(int dir) { if (dir) zoom_by(dir > 0 ? 1.25f : 0.8f); else app.zoom_target = 1.0f; }
+EMSCRIPTEN_KEEPALIVE void kaw_web_zoom_scale(int milli) { zoom_by(milli / 1000.0f); }
+EMSCRIPTEN_KEEPALIVE double kaw_web_zoom_level(void) { return app.zoom; }
 #else
 static void SDLCALL on_file_chosen(void *user, const char *const *files, int filter) {
   (void)user; (void)filter;
@@ -212,6 +232,14 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   app.speed = 1.0;
   app.music_normal = true;
   app.wide = WIDE_FIT;
+  app.zoom = app.zoom_target = 1.0f;
+  if (SDL_getenv("KAW_ZOOM")) app.zoom = app.zoom_target = SDL_atof(SDL_getenv("KAW_ZOOM"));   /* testing aid */
+  app.view = SDL_malloc((size_t)VIEW_W * VIEW_H * 4);
+  app.world = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, VIEW_W, VIEW_H);
+  app.hud = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, SNES_WIDTH, HUD_H);
+  SDL_SetTextureScaleMode(app.world, SDL_SCALEMODE_NEAREST);
+  SDL_SetTextureScaleMode(app.hud, SDL_SCALEMODE_NEAREST);
+  SDL_SetTextureBlendMode(app.hud, SDL_BLENDMODE_BLEND);
   {
     const char *wv = SDL_getenv("KAW_WIDE");
     if (wv) app.wide = !SDL_strcmp(wv, "off") ? WIDE_OFF : !SDL_strcmp(wv, "fit") ? WIDE_FIT : SDL_atoi(wv);
@@ -230,6 +258,89 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   EM_ASM({ if (Module.kawReady) Module.kawReady(); });
 #endif
   return SDL_APP_CONTINUE;
+}
+
+static void zoom_by(float f) {
+  float z = app.zoom_target * f;
+  app.zoom_target = z < ZOOM_MIN ? ZOOM_MIN : z > ZOOM_MAX ? ZOOM_MAX : z;
+  if (SDL_fabsf(app.zoom_target - 1.0f) < 0.03f) app.zoom_target = 1.0f;   /* snap to normal */
+}
+
+/* Eases the zoom and the camera; true when the zoomed view is to be drawn. */
+static bool zoom_step(double dt) {
+  float lz = SDL_logf(app.zoom), lt = SDL_logf(app.zoom_target);
+  lz += (lt - lz) * (float)(1.0 - SDL_exp(-dt * 12.0));
+  app.zoom = SDL_fabsf(lz - lt) < 0.002f ? app.zoom_target : SDL_expf(lz);
+  if (!kaw_zoom_ready(app.snes)) { app.cam_valid = false; return false; }
+  int cx, cy;
+  kaw_zoom_camera(app.snes, &cx, &cy);
+  /* the game's camera moves in steps at 30 frames a second: follow it smoothly */
+  double tx = cx, ty = cy;
+  if (!app.cam_valid || SDL_fabs(tx - app.cam_x) > 96 || SDL_fabs(ty - app.cam_y) > 96) {
+    app.cam_x = tx; app.cam_y = ty; app.cam_valid = true;
+  } else {
+    double a = 1.0 - SDL_exp(-dt * 18.0);
+    app.cam_x += (tx - app.cam_x) * a;
+    app.cam_y += (ty - app.cam_y) * a;
+  }
+  return true;           /* in gameplay the view is drawn this way at every zoom */
+}
+
+/* The zoomed view inside the frame rectangle `fr` (where the normal picture
+ * would be): the world from kaw_zoom_render_world, scaled sharp (nearest to
+ * a whole multiple, then linear), and the status bar on top at normal size. */
+static void draw_zoomed(SDL_FRect fr, float par) {
+  float s1 = fr.h / SNES_HEIGHT;                 /* screen pixels per game pixel at zoom 1 */
+  float sv = s1 * app.zoom, sh = sv * par;
+  /* where the view goes (the followed point stays put, kept inside the level) */
+  double fw = fr.w / (s1 * par), gx0, gy0;
+  kaw_zoom_view(app.snes, app.zoom, app.cam_x, app.cam_y, fw, &gx0, &gy0);
+  double gx1 = gx0 + fr.w / sh, gy1 = gy0 + fr.h / sv;
+  int ix0 = (int)SDL_floor(gx0), iy0 = (int)SDL_floor(gy0);
+  int iw = (int)SDL_ceil(gx1) - ix0, ih = (int)SDL_ceil(gy1) - iy0;
+  if (iw > VIEW_W) iw = VIEW_W;
+  if (ih > VIEW_H) ih = VIEW_H;
+  kaw_zoom_render_world(app.snes, ix0, iy0 + 1, iw, ih, app.view, VIEW_W);
+  SDL_Rect area = { 0, 0, iw, ih };
+  SDL_UpdateTexture(app.world, &area, app.view, VIEW_W * 4);
+  SDL_FRect src = { (float)(gx0 - ix0), (float)(gy0 - iy0), (float)(gx1 - gx0), (float)(gy1 - gy0) };
+
+  /* sharp scaling: nearest up to k times, then linear for the rest */
+  int k = (int)SDL_floorf(sv < sh ? sv : sh);
+  if (k > 4) k = 4;
+  if (k >= 2 && iw * k <= 4096 && ih * k <= 4096) {
+    if (!app.world_big || app.world_big_w < iw * k || app.world_big_h < ih * k) {
+      if (app.world_big) SDL_DestroyTexture(app.world_big);
+      app.world_big_w = iw * k > 1024 ? iw * k : 1024;
+      app.world_big_h = ih * k > 512 ? ih * k : 512;
+      app.world_big = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_TARGET,
+                                        app.world_big_w, app.world_big_h);
+      SDL_SetTextureScaleMode(app.world_big, SDL_SCALEMODE_LINEAR);
+    }
+    SDL_SetRenderTarget(app.renderer, app.world_big);
+    SDL_FRect up_src = { 0, 0, (float)iw, (float)ih }, up_dst = { 0, 0, (float)(iw * k), (float)(ih * k) };
+    SDL_RenderTexture(app.renderer, app.world, &up_src, &up_dst);
+    SDL_SetRenderTarget(app.renderer, NULL);
+    SDL_FRect big = { src.x * k, src.y * k, src.w * k, src.h * k };
+    SDL_RenderTexture(app.renderer, app.world_big, &big, &fr);
+  } else {
+    SDL_SetTextureScaleMode(app.world, SDL_SCALEMODE_LINEAR);
+    SDL_RenderTexture(app.renderer, app.world, &src, &fr);
+    SDL_SetTextureScaleMode(app.world, SDL_SCALEMODE_NEAREST);
+  }
+
+  /* status bar: its top edge (with the play area showing through) and the rest
+   * of it from the normal frame, at the size it has at zoom 1 */
+  memset(app.hud_px, 0, sizeof app.hud_px);
+  kaw_zoom_render_hud_top(app.snes, app.hud_px, SNES_WIDTH);
+  const uint32_t *fb = snes_framebuffer(app.snes);
+  for (int y = KAW_HUD_SPLIT; y <= SNES_HEIGHT; y++)
+    for (int x = 0; x < SNES_WIDTH; x++)
+      app.hud_px[(y - KAW_HUD_TOP) * SNES_WIDTH + x] = fb[(y - 1) * SNES_WIDTH + x] | 0xFF000000u;
+  SDL_UpdateTexture(app.hud, NULL, app.hud_px, SNES_WIDTH * 4);
+  float hw = SNES_WIDTH * s1 * par;
+  SDL_FRect hd = { fr.x + (fr.w - hw) / 2, fr.y + (KAW_HUD_TOP - 1) * s1, hw, HUD_H * s1 };
+  SDL_RenderTexture(app.renderer, app.hud, NULL, &hd);
 }
 
 static void draw_frame(void) {
@@ -255,7 +366,15 @@ static void draw_frame(void) {
     if (dh > h) { dh = (float)h; dw = dh * aspect; }
     SDL_FRect dst = { (w - dw) / 2, (h - dh) / 2, dw, dh };
     SDL_FRect src = { 0, 0, (float)fw, SNES_HEIGHT };
-    SDL_RenderTexture(app.renderer, app.texture, &src, &dst);
+    uint64_t now = SDL_GetTicksNS();
+    static uint64_t last_draw;
+    double ddt = last_draw ? (now - last_draw) / 1e9 : 0;
+    last_draw = now;
+    if (ddt > 0.1) ddt = 0.1;
+    /* gameplay is drawn zoomable unless both widescreen and zoom are off
+     * (then the original picture is shown as it is) */
+    if (zoom_step(ddt) && (app.wide != WIDE_OFF || app.zoom != 1.0f || app.zoom_target != 1.0f)) draw_zoomed(dst, par);
+    else SDL_RenderTexture(app.renderer, app.texture, &src, &dst);
     double sp = current_speed();
     if (sp != 1.0 || SDL_GetTicksNS() < app.notice_until) {
       char t[48];
@@ -381,8 +500,14 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
       app.notice_until = SDL_GetTicksNS() + 2000000000ull;
     }
     if (e->key.scancode == SDL_SCANCODE_F6) app.wide = app.wide ? WIDE_OFF : WIDE_FIT;
+    if (e->key.scancode == SDL_SCANCODE_EQUALS || e->key.scancode == SDL_SCANCODE_KP_PLUS) zoom_by(1.25f);
+    if (e->key.scancode == SDL_SCANCODE_MINUS || e->key.scancode == SDL_SCANCODE_KP_MINUS) zoom_by(0.8f);
+    if (e->key.scancode == SDL_SCANCODE_0 || e->key.scancode == SDL_SCANCODE_KP_0) app.zoom_target = 1.0f;
     if (e->key.scancode == SDL_SCANCODE_F5) { app.music_normal = !app.music_normal; app.notice_until = SDL_GetTicksNS() + 2000000000ull; }
     if (e->key.scancode == SDL_SCANCODE_TAB) app.fast_forward = true;
+    break;
+  case SDL_EVENT_MOUSE_WHEEL:
+    if (e->wheel.y != 0) zoom_by(SDL_powf(1.15f, e->wheel.y));
     break;
   case SDL_EVENT_KEY_UP:
     if (e->key.scancode == SDL_SCANCODE_TAB) { app.fast_forward = false; app.notice_until = SDL_GetTicksNS() + 1000000000ull; }

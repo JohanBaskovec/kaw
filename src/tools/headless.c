@@ -23,10 +23,13 @@
  *     -W PIXELS          widescreen: this many extra pixels each side (screenshots
  *                        are then that much wider)
  *     -S                 print a hash of WRAM after the last frame (compare runs)
+ *     -Z ZOOM:FRAME:PATH.png  save the zoomed view (as the front ends compose it,
+ *                        2x, nearest) after FRAME, e.g. -Z 0.5:3000:out.png
  *     -x SPEED           simulate playing at SPEED (e.g. 2) with "music at
  *                        normal speed": per 1/60 s of simulated real time, run
  *                        SPEED frames and 533 audio samples
  */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -89,6 +92,8 @@ int main(int argc, char **argv) {
   int mouse = 0;
   unsigned long hook_addr = 0;
   int wide = 0, state_hash = 0;
+  struct { float z; int frame; char path[256]; } zooms[16];
+  int nzooms = 0;
   double speed = 1.0;
   unsigned random_seed = 0;
   const char *profile_path = NULL;
@@ -107,6 +112,14 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "-T") && i + 1 < argc) trace_left = atol(argv[++i]);
     else if (!strcmp(argv[i], "-W") && i + 1 < argc) wide = atoi(argv[++i]);
     else if (!strcmp(argv[i], "-S")) state_hash = 1;
+    else if (!strcmp(argv[i], "-Z") && i + 1 < argc && nzooms < 16) {
+      char *a = argv[++i], *b = strchr(a, ':'), *c = b ? strchr(b + 1, ':') : NULL;
+      if (!c) continue;
+      zooms[nzooms].z = (float)atof(a);
+      zooms[nzooms].frame = atoi(b + 1);
+      snprintf(zooms[nzooms].path, sizeof zooms[nzooms].path, "%s", c + 1);
+      nzooms++;
+    }
     else if (!strcmp(argv[i], "-H") && i + 1 < argc) hook_addr = strtoul(argv[++i], NULL, 16);
     else if (!strcmp(argv[i], "-i") && i + 1 < argc && ninputs < 256) {
       char *c = strchr(argv[++i], ':');
@@ -146,6 +159,7 @@ int main(int argc, char **argv) {
   if (mouse) snes_set_device(s, 0, SNES_DEVICE_MOUSE);
   kaw_install_natives(s);
   if (wide) kaw_wide_set(s, wide);
+  else if (nzooms) kaw_wide_install(s);  /* zoom renders need the game layer */
   if (warp_level) snes_set_exec_hook(s, 0x0DF63C, warp_hook, NULL);
   if (profile_path) profile = calloc(size, sizeof *profile);
   snes_set_native_mode(s, native);
@@ -200,6 +214,41 @@ int main(int argc, char **argv) {
     int16_t buf[4096];
     int n;
     while ((n = snes_audio_read(s, buf, 2048)) > 0) if (audio) fwrite(buf, 4, n, audio);
+    for (int k = 0; k < nzooms; k++) {
+      if (zooms[k].frame != fr) continue;
+      if (!kaw_zoom_ready(s)) { fprintf(stderr, "-Z: not in gameplay at frame %d\n", fr); continue; }
+      /* as the front ends: the frame (256 + 2 * wide) x 224 at 2x, the point
+       * (128, line 90) fixed, the status bar on top at normal size */
+      int fw = SNES_WIDTH + 2 * wide, ow = fw * 2, oh = SNES_HEIGHT * 2;
+      float z = zooms[k].z > 0.05f ? zooms[k].z : 1.0f;
+      int camx, camy;
+      kaw_zoom_camera(s, &camx, &camy);
+      double gx0, gy0;
+      kaw_zoom_view(s, z, camx, camy, fw, &gx0, &gy0);
+      int ix0 = (int)floor(gx0), iy0 = (int)floor(gy0);
+      int iw = (int)ceil(fw / z) + 2, ih = (int)ceil(SNES_HEIGHT / z) + 2;
+      if (iw > SNES_VIEW_MAX_W) iw = SNES_VIEW_MAX_W;
+      uint32_t *view = calloc((size_t)iw * ih, 4), *out = calloc((size_t)ow * oh, 4);
+      kaw_zoom_render_world(s, ix0, iy0 + 1, iw, ih, view, iw);
+      for (int y = 0; y < oh; y++)
+        for (int x = 0; x < ow; x++) {
+          int vx = (int)floor(gx0 + (x + 0.5) / 2.0 / z) - ix0, vy = (int)floor(gy0 + (y + 0.5) / 2.0 / z) - iy0;
+          if (vx >= 0 && vy >= 0 && vx < iw && vy < ih) out[y * ow + x] = view[vy * iw + vx];
+        }
+      uint32_t hud[SNES_WIDTH * (SNES_HEIGHT - KAW_HUD_TOP + 1)];
+      memset(hud, 0, sizeof hud);
+      kaw_zoom_render_hud_top(s, hud, SNES_WIDTH);
+      const uint32_t *fb = snes_framebuffer(s);
+      for (int y = KAW_HUD_TOP; y <= SNES_HEIGHT; y++)
+        for (int x = 0; x < SNES_WIDTH; x++) {
+          uint32_t c = y >= KAW_HUD_SPLIT ? fb[(y - 1) * SNES_WIDTH + x] | 0xFF000000u : hud[(y - KAW_HUD_TOP) * SNES_WIDTH + x];
+          if (!(c >> 24)) continue;
+          for (int dy = 0; dy < 2; dy++)
+            for (int dx = 0; dx < 2; dx++) out[((y - 1) * 2 + dy) * ow + (wide + x) * 2 + dx] = c;
+        }
+      png_write_xrgb(zooms[k].path, out, ow, oh);
+      free(view); free(out);
+    }
     for (int k = 0; k < nshots; k++) {
       if (shots[k].frame == fr) {
         { int ww; const uint32_t *fb = snes_wide_framebuffer(s, &ww);

@@ -92,6 +92,11 @@ typedef struct PpuWide {
   SnesWideHooks hooks;
   SnesSprite spr[SNES_WIDE_SPRITES_MAX];
   int nspr;
+  /* view renders */
+  int cap_line;                      /* capture the PPU as this line is drawn (0 = off) */
+  bool cap_valid;
+  struct Ppu *cap;                   /* the captured state (up to `framebuffer`) */
+  uint16_t backdrop[SNES_HEIGHT + 1];   /* CGRAM 0 as each line was drawn */
 } PpuWide;
 
 /* ---- APU (SPC700 + DSP) ---- */
@@ -217,6 +222,8 @@ uint8_t ppu_read(Snes *s, uint16_t addr);
 void ppu_write(Snes *s, uint16_t addr, uint8_t v);
 void ppu_render_line(Snes *s, int line);
 void ppu_end_frame(Snes *s);
+void ppu_render_view(Snes *s, int x0, int y0, int w, int h, unsigned layers,
+                     const SnesViewSprite *spr, int nspr, int back_last, uint32_t *out, int stride);
 void ppu_latch_hv(Snes *s);
 
 /* apu.c */

@@ -151,6 +151,12 @@
     </span>
     <label><input type="checkbox" id="music" checked> Music at normal speed</label>
     <label><input type="checkbox" id="wide" checked> Widescreen</label>
+    <span>Zoom</span>
+    <span class="seg" id="zoom" role="group" aria-label="Zoom">
+      <button data-zoom="-1" aria-label="Zoom out" aria-pressed="false">−</button>
+      <button data-zoom="0" aria-label="Normal size" aria-pressed="false">1×</button>
+      <button data-zoom="1" aria-label="Zoom in" aria-pressed="false">+</button>
+    </span>
     <button class="fs" id="fullscreen">Full screen</button>
   </div>
 
@@ -189,6 +195,7 @@
         <li><kbd>Arrows</kbd> move · <kbd>Enter</kbd> Start · <kbd>Backspace</kbd> Select</li>
         <li><kbd>Z</kbd> B · <kbd>X</kbd> A · <kbd>A</kbd> Y · <kbd>S</kbd> X · <kbd>Q</kbd>/<kbd>W</kbd> L/R</li>
         <li>Hold <kbd>Tab</kbd> to fast-forward · <kbd>F4</kbd> speed · <kbd>F6</kbd> widescreen · <kbd>F11</kbd> full screen</li>
+        <li>Mouse wheel, <kbd>+</kbd>/<kbd>−</kbd> or pinch to zoom · <kbd>0</kbd> normal size</li>
         <li>Gamepads work too. On touchscreens, on-screen buttons appear.</li>
       </ul>
     </div>
@@ -316,6 +323,24 @@
   }));
   music.addEventListener("change", () => { store.set("music", music.checked ? "1" : "0"); applySettings(); canvas.focus(); });
   wide.addEventListener("change", () => { store.set("wide", wide.checked ? "1" : "0"); applySettings(); canvas.focus(); });
+
+  // ---- zoom: buttons, mouse wheel (handled by the game), pinch on the picture ----
+  document.querySelectorAll("#zoom button").forEach((b) => b.addEventListener("click", () => {
+    if (gameReady) Module._kaw_web_zoom(parseInt(b.dataset.zoom, 10));
+    canvas.focus();
+  }));
+  let pinch = 0;
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  canvas.addEventListener("touchstart", (e) => { if (e.touches.length === 2) pinch = dist(e.touches); }, { passive: true });
+  canvas.addEventListener("touchmove", (e) => {
+    if (e.touches.length !== 2 || !pinch || !gameReady) return;
+    const d = dist(e.touches);
+    Module._kaw_web_zoom_scale(Math.round(1000 * d / pinch));
+    pinch = d;
+    e.preventDefault();
+  }, { passive: false });
+  canvas.addEventListener("touchend", () => { pinch = 0; });
+  canvas.addEventListener("wheel", (e) => e.preventDefault(), { passive: false });   /* zoom, not page scroll */
   $("fullscreen").addEventListener("click", async () => {
     const el = document.body.classList.contains("touch") ? document.documentElement : $("stage");
     try {

@@ -32,15 +32,33 @@
 #define BG1_HUD_LINE   168      /* BG1 status bar frame from this line on (rows 20+ with its scroll) */
 #define BG2_MAP        0x7C00   /* BG2 tilemap in VRAM */
 
+#define CAPTURE_LINE   100      /* a play line: the PPU state zoom renders use */
+#define HUD_SPRITE_Y   160      /* screen-fixed sprites from here down belong to the status bar */
+#define MAX_SPRITES    512
+
+/* one sprite of the frame, as 0F:F400 would make it (16-bit screen position) */
+typedef struct {
+  int16_t x, y;
+  uint16_t attr;
+  uint8_t large;
+  uint8_t fixed;                /* screen-fixed (status bar, cursor), not part of the world */
+  uint8_t drawn;                /* the game drew it (inside its -18..253 x 0..169 window) */
+} Spr;
+
 typedef struct {
   Snes *s;
   int extra;                    /* requested margin, pixels per side */
   bool valid;                   /* in gameplay, with a snapshot of this session */
   bool checked;                 /* VRAM's BG2 window matched the snapshot */
+  bool hud_render;              /* drawing the status bar top for zoom */
   int a0, a4;                   /* dp $A0/$A4 at that upload */
+  int left, right;              /* the level's horizontal extent (camera limits $55, $57 + 256) */
   uint8_t map[MAP_W * MAP_H * 2];
-  SnesSprite pending[SNES_WIDE_SPRITES_MAX];  /* collected after the sprite pass */
+  Spr pending[MAX_SPRITES];     /* collected after the sprite pass */
   int npending;
+  /* lists in use since the last OAM upload */
+  SnesViewSprite world[MAX_SPRITES], hud[64];
+  int nworld, nhud;
 } Wide;
 
 static Wide *g_wide;            /* one machine per process (the front ends run one) */
@@ -59,25 +77,29 @@ static void on_bg_upload(Snes *s, void *user) {
   Wide *k = user;
   k->a0 = (int16_t)wr16(s, 0xA0);
   k->a4 = (int16_t)wr16(s, 0xA4);
+  k->left = (int16_t)wr16(s, 0x55);
+  k->right = (int16_t)wr16(s, 0x57) + SNES_WIDTH;
   memcpy(k->map, snes_wram(s) + 0x2000, sizeof k->map);
   k->valid = in_gameplay(s);
 }
 
 /* one sprite into the pending list */
-static void add(Wide *k, int x, int y, uint16_t tile, int large) {
-  if (k->npending >= SNES_WIDE_SPRITES_MAX) return;
-  SnesSprite *e = &k->pending[k->npending++];
+static void add(Wide *k, int x, int y, uint16_t tile, int large, bool fixed, bool drawn) {
+  if (k->npending >= MAX_SPRITES) return;
+  Spr *e = &k->pending[k->npending++];
   e->x = (int16_t)x;
-  e->y = (uint8_t)y;
+  e->y = (int16_t)y;
   e->attr = tile;
   e->large = (uint8_t)(large & 1);
+  e->fixed = fixed;
+  e->drawn = drawn;
 }
 
-/* the game draws x in -18..253 (0F:F40F / F4DF); the margins get the rest */
-static bool in_margin(Wide *k, int x) {
-  return (x < -18 && x >= -k->extra - 64) || (x > 253 && x < SNES_WIDTH + k->extra);
-}
+/* the window 0F:F400 draws (relative to the camera) */
+static bool game_draws(int x, int y) { return x >= -18 && x <= 253 && y >= 0 && y < 0xAA; }
 
+/* every sprite of an object, as 0F:F400 builds them (without its culling or
+ * its side effects on the animation) */
 static void collect_object(Wide *k, uint16_t obj) {
   Snes *s = k->s;
   int camx = (int16_t)wr16(s, 0x9E), camy = (int16_t)wr16(s, 0xA2);
@@ -86,47 +108,61 @@ static void collect_object(Wide *k, uint16_t obj) {
   bool own = !list;
   if (list) {
     uint32_t base = (wr16(s, obj + 0x22) & 0x4000) ? 0x0093B3 : 0x00BE66;
-    bool fixed = wr16(s, obj + 0x32) & 0x0040;   /* screen-fixed parts: the game draws them */
+    bool fixed = wr16(s, obj + 0x32) & 0x0040;
     for (uint16_t x = list;; x = (uint16_t)(x + 9)) {
       uint16_t flags = rom16(s, base + x) & 0x1F;
       if (!flags) { own = rom16(s, 0x0093B3 + x) & 0x0040; break; }
-      if (fixed) continue;
+      int large = rom16(s, base + 7 + x);
+      if (fixed) {
+        /* F55F: screen position, 8 bits, offsets always from $BE66 */
+        int sx = (uint8_t)(rom16(s, 0x00BE67 + x) + ox), sy = (uint8_t)(rom16(s, 0x00BE69 + x) + oy);
+        add(k, sx, sy, rom16(s, 0x00BE6B + x), large, true, true);
+        continue;
+      }
       int sx = (int16_t)(uint16_t)(rom16(s, base + 1 + x) + ox - camx);
-      if (!in_margin(k, sx)) continue;
-      uint16_t sy = (uint16_t)(rom16(s, base + 3 + x) + oy - camy - 1);
-      if (sy >= 0x00AA) continue;
+      int sy = (int16_t)(uint16_t)(rom16(s, base + 3 + x) + oy - camy - 1);
       uint16_t tile = rom16(s, base + 5 + x);
       if (flags & 0x0002) tile = (tile & 0xF1FF) | wr16(s, obj + 0x22);
-      add(k, sx, sy, tile, rom16(s, base + 7 + x));
+      add(k, sx, sy, tile, large, false, game_draws(sx, (uint16_t)sy));
     }
   }
   if (own) {
     int sx = (int16_t)(uint16_t)(ox - camx);
-    uint16_t sy = (uint16_t)(oy - camy - 1);
-    if (in_margin(k, sx) && sy < 0x00AA)
-      add(k, sx, sy, wr16(s, obj + 0x10) | wr16(s, obj + 0x22), wr16(s, obj + 0x3C));
+    int sy = (int16_t)(uint16_t)(oy - camy - 1);
+    add(k, sx, sy, wr16(s, obj + 0x10) | wr16(s, obj + 0x22), wr16(s, obj + 0x3C), false, game_draws(sx, (uint16_t)sy));
   }
 }
 
-/* right after the sprite pass (0F:ECAD returns): sprites for the objects it
- * culled, in the same order */
+/* as the sprite pass starts (0F:ECAD, or its second entry 0F:ECA7): every
+ * object's sprites, in the order it draws them (it alternates between two
+ * orders). Before it, not after: drawing advances the animation ($2E). */
 static void on_sprites_built(Snes *s, void *user) {
   Wide *k = user;
   k->npending = 0;
-  if (!k->extra) return;
   uint16_t end = wr16(s, 0x5F);
-  for (uint16_t i = 2; i < end && i < 0x100; i += 2) {
-    uint16_t obj = wr16(s, 0x0665 + i);
-    if (obj) collect_object(k, obj);
+  if (end > 0x100) return;
+  const uint8_t *w = snes_wram(s);
+  bool alt = w[0x165F9] | w[0x165FA];                        /* 7F:65F9 */
+  if (alt) {
+    for (uint16_t i = 0x0C; i < end; i += 2) collect_object(k, wr16(s, 0x0665 + i));
+    for (uint16_t i = 0x0A; i >= 2; i -= 2) collect_object(k, wr16(s, 0x0665 + i));
+  } else {
+    for (uint16_t i = 0x0A; i >= 2; i -= 2) collect_object(k, wr16(s, 0x0665 + i));
+    for (uint16_t i = (uint16_t)(end - 2); i >= 0x0C && i < end; i -= 2) collect_object(k, wr16(s, 0x0665 + i));
   }
 }
 
-/* 00:827D: the VBlank handler uploads the sprite buffer to OAM; the margin
- * sprites change with it */
+/* the game draws x in -18..253 (0F:F40F / F4DF); the margins get the rest */
+static bool in_margin(Wide *k, int x) {
+  return (x < -18 && x >= -k->extra - 64) || (x > 253 && x < SNES_WIDTH + k->extra);
+}
+
+/* 00:827D: the VBlank handler uploads the sprite buffer to OAM; the sprite
+ * lists change with it */
 static void on_oam_upload(Snes *s, void *user) {
   Wide *k = user;
   if (!in_gameplay(s)) k->valid = false;
-  if (k->valid && k->extra) {
+  if (k->valid) {
     /* the BG2 rows were just uploaded: check that they are the map window we
      * expect (rows 0-21; row 22 can already be cut by the status bar) */
     const uint16_t *v = snes_vram(s);
@@ -141,7 +177,20 @@ static void on_oam_upload(Snes *s, void *user) {
       }
     k->checked = total && same * 100 >= total * 98;
   }
-  snes_set_wide_sprites(s, k->pending, k->extra ? k->npending : 0);
+  /* widescreen: the world sprites the game culled that fall in the margins
+   * (8-bit y, as OAM) */
+  static SnesSprite margin[SNES_WIDE_SPRITES_MAX];
+  int nm = 0;
+  k->nworld = k->nhud = 0;
+  for (int i = 0; i < k->npending; i++) {
+    const Spr *e = &k->pending[i];
+    SnesViewSprite v = { e->x, e->y, e->attr, e->large };
+    if (e->fixed && e->y >= HUD_SPRITE_Y) { if (k->nhud < 64) k->hud[k->nhud++] = v; continue; }
+    k->world[k->nworld++] = v;
+    if (!e->fixed && !e->drawn && in_margin(k, e->x) && (uint16_t)e->y < 0xAA && nm < SNES_WIDE_SPRITES_MAX)
+      margin[nm++] = (SnesSprite){ e->x, (uint8_t)e->y, e->attr, e->large };
+  }
+  snes_set_wide_sprites(s, margin, k->extra ? nm : 0);
 }
 
 /* ---- the core's widescreen hooks ---- */
@@ -153,7 +202,21 @@ static bool line_wide(void *user, int line) {
 
 static bool bg_source(void *user, int layer, int line, SnesBgSource *src) {
   Wide *k = user;
+  bool view = src->view;
   memset(src, 0, sizeof *src);
+  if (view) {
+    /* zoom: BG1 is the status bar (drawn on its own); BG2 the map anywhere */
+    if (layer == 0) return !k->hud_render;
+    if (layer != 1) return false;
+    src->map = k->map;
+    src->stride = MAP_W; src->w = MAP_W; src->h = MAP_H;
+    src->x = k->a0 - 4;
+    src->y = k->a4 + line;
+    /* below the map (beside the status bar when zoomed): its last four tile
+     * rows again and again, so the ground goes on */
+    if (src->y >= MAP_H * 8) src->y = (MAP_H - 4) * 8 + ((src->y - MAP_H * 8) & 31);
+    return true;
+  }
   if (layer == 0) {
     /* BG1: nothing in the margins; above the status bar, the black frame that
      * hides the scroll edges on the SNES is left out */
@@ -184,11 +247,46 @@ void kaw_wide_install(Snes *s) {
   g_wide = k;
   snes_set_exec_hook(s, 0x0080E2, on_bg_upload, k);
   snes_set_exec_hook(s, 0x00827D, on_oam_upload, k);
-  snes_set_exec_hook(s, 0x0E8269, on_sprites_built, k);
-  snes_set_exec_hook(s, 0x0EE526, on_sprites_built, k);
-  snes_set_exec_hook(s, 0x0EE95B, on_sprites_built, k);
+  snes_set_exec_hook(s, 0x0FECAD, on_sprites_built, k);
+  snes_set_exec_hook(s, 0x0FECA7, on_sprites_built, k);
   SnesWideHooks h = { k, line_wide, bg_source };
   snes_set_wide_hooks(s, &h);
+  snes_set_view_capture_line(s, CAPTURE_LINE);
+}
+
+/* ---- zoom ---- */
+
+bool kaw_zoom_ready(Snes *s) {
+  (void)s;
+  return g_wide && g_wide->valid && g_wide->checked && snes_view_ready(g_wide->s);
+}
+
+void kaw_zoom_render_world(Snes *s, int x0, int y0, int w, int h, uint32_t *out, int stride) {
+  if (!kaw_zoom_ready(s)) return;
+  g_wide->hud_render = false;
+  snes_render_view(s, x0, y0, w, h, 0x3F, g_wide->world, g_wide->nworld, PLAY_LINES, out, stride);
+}
+
+void kaw_zoom_render_hud_top(Snes *s, uint32_t *out, int stride) {
+  if (!kaw_zoom_ready(s)) return;
+  g_wide->hud_render = true;
+  snes_render_view(s, 0, KAW_HUD_TOP, SNES_WIDTH, KAW_HUD_SPLIT - KAW_HUD_TOP, 0x11,
+                   g_wide->hud, g_wide->nhud, PLAY_LINES, out, stride);
+  g_wide->hud_render = false;
+}
+
+void kaw_zoom_bounds(Snes *s, int *x0, int *x1, int *y0, int *y1) {
+  (void)s;
+  *x0 = g_wide ? g_wide->left : 0;
+  *x1 = g_wide ? g_wide->right : MAP_W * 8;
+  *y0 = -16;                                 /* the camera's top limit (0F:EC7A) */
+  *y1 = MAP_H * 8;
+}
+
+void kaw_zoom_camera(Snes *s, int *x, int *y) {
+  (void)s;
+  if (x) *x = g_wide ? g_wide->a0 - 4 : 0;
+  if (y) *y = g_wide ? g_wide->a4 : 0;
 }
 
 void kaw_wide_set(Snes *s, int extra) {
@@ -198,4 +296,32 @@ void kaw_wide_set(Snes *s, int extra) {
   if (extra > SNES_WIDE_MAX) extra = SNES_WIDE_MAX;
   g_wide->extra = extra;
   snes_set_wide(s, extra);
+}
+
+void kaw_zoom_view(Snes *s, double zoom, double camx, double camy, double fw, double *gx0, double *gy0) {
+  int cx, cy, bx0, bx1, by0, by1;
+  kaw_zoom_camera(s, &cx, &cy);
+  kaw_zoom_bounds(s, &bx0, &bx1, &by0, &by1);
+  /* zoom about the leader (dp $FC): the point under it stays where it is at
+   * zoom 1; without one on screen, about the middle of the play area */
+  double ax = camx + SNES_WIDTH / 2.0, ay = camy + 89;
+  uint16_t leader = wr16(s, 0xFC);
+  if (leader != 0xFFFF && leader >= 0x07E7 && leader < 0x2000) {
+    double lx = (int16_t)wr16(s, leader), ly = (int16_t)wr16(s, leader + 4) - 8;
+    if (lx >= camx - (fw - SNES_WIDTH) / 2 && lx < camx + SNES_WIDTH + (fw - SNES_WIDTH) / 2 &&
+        ly >= camy && ly < camy + KAW_HUD_TOP - 1) { ax = lx; ay = ly; }
+  }
+  double w = fw / zoom;                                   /* view size in game pixels */
+  double hud = (KAW_HUD_TOP - 1) / zoom;                  /* rows above the status bar */
+  /* at zoom 1 the frame's left edge is (fw - 256) / 2 left of the game's column 0 */
+  double left1 = camx - (fw - SNES_WIDTH) / 2;
+  double mx0 = ax - (ax - left1) / zoom, my0 = ay - (ay - camy) / zoom;
+  if (w >= bx1 - bx0) mx0 = (bx0 + bx1) / 2.0 - w / 2;
+  else if (mx0 < bx0) mx0 = bx0;
+  else if (mx0 + w > bx1) mx0 = bx1 - w;
+  if (hud >= by1 - by0) my0 = (by0 + by1) / 2.0 - hud / 2;
+  else if (my0 < by0) my0 = by0;
+  else if (my0 + hud > by1) my0 = by1 - hud;
+  *gx0 = mx0 - cx;
+  *gy0 = my0 - cy;
 }
