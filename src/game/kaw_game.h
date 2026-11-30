@@ -20,5 +20,9 @@ void kaw_tile_addr_below(Snes *s);     /* 0E:AF92 */
 void kaw_tile_addr(Snes *s);           /* 0E:AFB0 */
 void kaw_read_tiles(Snes *s);          /* 0E:AC49 */
 void kaw_terrain(Snes *s);             /* 0E:AC73 */
+void kaw_edge_check(Snes *s);          /* 0E:AE6D */
+void kaw_animate_tiles(Snes *s);       /* 04:CFBD */
+void kaw_scroll_accumulators(Snes *s); /* 0D:F009 */
+void kaw_follow_waypoint(Snes *s);     /* 0E:A257 */
 
 #endif

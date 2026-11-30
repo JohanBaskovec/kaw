@@ -86,8 +86,9 @@ with MAME and the frame-hash test use `off` mode.
 ## Status
 
 Gameplay profile (5 levels, frames 2000-6000): interpreted working CPU time
-went from 178 s (`-N off`) to 55 s (`-N on`), i.e. **about 69% of the gameplay
-work now runs as native C**.
+went from 178 s (`-N off`) to 42 s (`-N on`), i.e. **about 76% of the gameplay
+work now runs as native C**. Of the rest, ~16% is the VBlank DMA handler
+(`00:80DB`), whose time is the DMA itself and can't be reduced.
 
 | Address | Function | Calls checked (all 26 levels) | Notes |
 |---|---|---|---|
@@ -101,6 +102,10 @@ work now runs as native C**.
 | `0E:AC25` | `kaw_apply_velocity` | 30,298 | position += velocity (16.16 fixed point) |
 | `0E:AC73` | `kaw_terrain` | 30,298 | terrain response: ground, slopes, falling, landing; uses the tile attribute table `7E:E100`; 93% of its instructions exercised by `-R` random-input runs |
 | `0E:AC49`, `0E:AF92`, `0E:AFB0` | `kaw_read_tiles`, `kaw_tile_addr_below`, `kaw_tile_addr` | (inside `kaw_terrain`) | map address / tiles around an object |
+| `0E:AE6D` | `kaw_edge_check` | ~85,000 (3 busy levels) | stop at gap edges, turn at walls |
+| `04:CFBD` | `kaw_animate_tiles` | ~2,600 | animated map tiles (records from the level-start scan `0D:E5E7`) |
+| `0D:F009` | `kaw_scroll_accumulators` | ~680 | 128 scroll accumulators at `7F:F70B` (Cloud World) |
+| `0E:A257` | `kaw_follow_waypoint` | ~110,000 (4 busy levels) | unit pathfinding over the waypoint graph at `0B:E39A` |
 
 Long busy runs: `kaw-headless -N verify -R SEED -l LEVEL -n 7000` adds random
 input (like the MAME monkey script); ten such levels checked ~750,000 calls with
@@ -118,9 +123,14 @@ Lessons so far:
   (`04:B915`'s `adc $23` without `clc`); track them.
 
 Next candidates (share of the remaining interpreted gameplay work):
-`0E:875F` object dispatcher (7%), `0E:AE6D` (7%, ladder/edge checks after
-terrain), `0E:C107` + type-pair handlers (~6%, collisions), `0E:A1F0` unit
-handler driver (6%), `04:CFBD` (6%), `0D:F009` (4.5%), `0E:A257` (4%).
+`0E:875F` object dispatcher (9%), `0E:C107` + type-pair handlers (~8%,
+collisions), `0E:A1F0` unit handler driver (8%), `0D:E5E7` level-start map scan
+(5.5% in runs that restart levels), `0E:AAF6`, `04:CD69`, `0E:9379` (random),
+`0E:B2F0` (2-3% each).
+
+New translated code can use the helpers in `src/game/kaw_util.h` (register
+mirror, object fields, DB-relative memory, `call_near` that hands registers to
+original code and takes them back).
 Not worth translating: the VBlank handlers in bank `00` (~14% by attribution):
 their time is almost all DMA, charged to the `sta $420b` that starts it.
 

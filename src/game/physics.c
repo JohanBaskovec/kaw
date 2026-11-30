@@ -308,3 +308,48 @@ void kaw_terrain(Snes *s) {
   s->cpu.a = p->a; s->cpu.x = p->x; s->cpu.y = p->y;
   nat_rts(s);
 }
+
+/* ---- 0E:AE6D  Edge and wall checks for object $59 (after kaw_terrain) ----
+ * AECB: if the tiles on both sides below the object have attribute bit 1 (a
+ * gap), the object is stopped at the edge: $0E |= 2, $10 |= $20, x snapped
+ * to (x & ~7) | 5. Otherwise, a blocking tile ahead (bit $0100, or bit 1
+ * when the object's $12 bit 0 is set) makes it turn around (B38E).
+ * Always ends with $45 = attributes of the tile under the feet | the tile two
+ * rows below. Callers don't read the flags afterwards. */
+
+/* AECB: returns 1 (and stops the object) at a gap edge, else 0 */
+static uint16_t edge_stop(Phys *p) {
+  Ctx *k = &p->k;
+  if (!(attr(p, dp16(k, 0xBE)) & 0x0002)) return 0;
+  if (!(attr(p, dp16(k, 0xC2)) & 0x0002) && !(attr(p, abs16(k, 0x07A9, 0)) & 0x0002)) return 0;
+  uint16_t x = p->x;
+  set_field(k, x, 0x0E, field(k, x, 0x0E) | 0x0002);
+  set_field(k, x, 0x10, field(k, x, 0x10) | 0x0020);
+  set_field(k, x, 0x00, (uint16_t)((field(k, x, 0x00) & 0xFFF8) | 0x0005));
+  set_dp16(k, 0x45, 0);
+  set_dp16(k, 0x47, 0);
+  return 1;
+}
+
+void kaw_edge_check(Snes *s) {
+  Phys pp = { { s, s->cpu.d }, s->cpu.a, s->cpu.x, s->cpu.y }, *p = &pp;
+  Ctx *k = &p->k;
+  p->x = dp16(k, 0x59);
+  p->a = edge_stop(p);
+  if (!p->a) {
+    p->a = attr(p, dp16(k, 0xC0));
+    set_dp16(k, 0x47, p->a);
+    uint16_t ahead = (field(k, p->x, 0x22) & 0x4000) ? dp16(k, 0xC2) : dp16(k, 0xBE);
+    p->a = attr(p, ahead) & 0x0102;
+    set_dp16(k, 0x08, p->a);
+    if (!(field(k, p->x, 0x12) & 0x0001)) p->a &= 0x0002;
+    if (p->a) call(p, 0xB38E);
+  }
+  /* AEAF */
+  p->a = attr(p, dp16(k, 0xBC));
+  set_dp16(k, 0x45, p->a);
+  p->a = (uint16_t)(attr(p, abs16(k, 0x07A5, 0)) | dp16(k, 0x45));
+  set_dp16(k, 0x45, p->a);
+  s->cpu.a = p->a; s->cpu.x = p->x; s->cpu.y = p->y;
+  nat_rts(s);
+}
