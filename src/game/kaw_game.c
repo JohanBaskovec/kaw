@@ -52,6 +52,7 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0DE1C9, kaw_init_fb68, "init_fb68", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DE1E3, kaw_init_objects, "init_objects", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DE752, kaw_level_spawn_points, "level_spawn_points", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x04D2C5, kaw_hdma_setup, "hdma_setup", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04D3C6, kaw_level_units, "level_units", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DEECA, kaw_panel_rebuild, "panel_rebuild", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DEC3C, kaw_text_upload, "text_upload", SNES_NATIVE_RTL);
@@ -84,6 +85,8 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0E9014, kaw_spawn_units, "spawn_units", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EBCB2, kaw_level_map_copy, "level_map_copy", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0EDBD8, kaw_map_put, "map_put", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0DF66E, kaw_tiles_ahead, "tiles_ahead", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0DE68B, kaw_find_doors, "find_doors", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DF5C4, kaw_map_offset, "map_offset", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DF547, kaw_blink_tiles, "blink_tiles", SNES_NATIVE_RTL);
   static const uint32_t to_turn_at_edge[] = { 0x0EB309 };

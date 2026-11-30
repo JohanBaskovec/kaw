@@ -545,3 +545,52 @@ void kaw_init_objects(Snes *s) {
   nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);
   nat_rtl(s);
 }
+
+/* 04:D2C5 (jsl, level start): the HDMA channels 1-6 (registers $43x0-$43x7:
+ * mode, B-bus register, table address, bank, indirect bank) and the window
+ * registers off; dp $67-$73 (the HDMA tables' first entries). On levels $15
+ * and $0B in a level (W_LEVEL_FLAG) channel 7 and a window are set up too
+ * (00:84B3; not reached in testing: original). Stores go through DB, as the
+ * original's absolute addressing. php / plp. */
+void kaw_hdma_setup(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint32_t db = (uint32_t)c->db << 16;
+  uint8_t p0 = c->p;
+  c->p = (uint8_t)((c->p | FLAG_M) & ~FLAG_X);             /* sep #$20 ; rep #$10 */
+  #define W8(a, v) nat_w8(s, db | (a), (v))
+  #define W16(a, v) nat_w16(s, db | (a), (v))
+  W8(0x2123, 0); W8(0x2124, 0); W8(0x2125, 0); W8(0x212E, 0);
+  if (nat_r8(s, 0x000799)) {
+    uint8_t level = nat_r8(s, (uint16_t)(c->d + DP_LEVEL));
+    if (level == 0x15 || level == 0x0B) {
+      nat_push8(s, p0);
+      c->a = (uint16_t)((c->a & 0xFF00) | level);
+      nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_N, false);
+      c->pc = 0xD2E6;                                      /* (not reached in testing: original) */
+      return;
+    }
+  }
+  static const struct { uint8_t mode, bbad; uint16_t table; uint8_t bank; int8_t indirect; } ch[6] = {
+    { 0x00, 0x21, 0x87D8, 0x00, -1 }, { 0x42, 0x22, 0x8CCB, 0x00, 0x7F }, { 0x00, 0x0B, 0x8D5E, 0x00, 0x00 },
+    { 0x42, 0x0F, 0x8D68, 0x00, 0x00 }, { 0x42, 0x10, 0x0067, 0x00, 0x02 }, { 0x00, 0x31, 0x8776, 0x00, -1 } };
+  for (int i = 0; i < 6; i++) {
+    uint16_t r = (uint16_t)(0x4310 + 0x10 * i);
+    W8(r, ch[i].mode); W8(r + 1, ch[i].bbad); W16(r + 2, ch[i].table); W8(r + 4, ch[i].bank);
+    if (ch[i].indirect >= 0) W8(r + 7, (uint8_t)ch[i].indirect);
+    if (i == 1) W8(0x2121, 0);                             /* (CGADD, between channels 2 and 3) */
+  }
+  #undef W8
+  #undef W16
+  static const struct { uint8_t at, count; uint16_t addr; } t[4] = {
+    { 0x67, 0x64, 0x0065 }, { 0x6A, 0x63, 0x0065 }, { 0x6D, 0x98, 0xDEB8 }, { 0x70, 0x0C, 0x0065 } };
+  for (int i = 0; i < 4; i++) {
+    nat_w8(s, (uint16_t)(c->d + t[i].at), t[i].count);
+    nat_w16(s, (uint16_t)(c->d + t[i].at + 1), t[i].addr);
+  }
+  nat_w8(s, (uint16_t)(c->d + 0x73), 0);
+  c->a = (uint16_t)((c->a & 0xFF00) | 0x0C);
+  c->x = 0x0065;
+  c->p = p0;                                               /* plp */
+  if (c->p & FLAG_X) c->x &= 0x00FF;
+  nat_rtl(s);
+}

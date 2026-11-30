@@ -340,3 +340,78 @@ void kaw_block_draw(Snes *s) {
   c->p = p0;
   jump_to(s, 0x0E877D);
 }
+
+/* the map offset of (x, y) as the original builds it in DB $1C7D-$1C7F:
+ * $1C7E = y / 4 & $FE (a word store), then x / 4 & $1FE ora the word at
+ * $1C7D (whose low byte is left as it was) */
+static uint16_t map_offset_at(Snes *s, uint16_t x, uint16_t y, bool clear) {
+  uint32_t db = (uint32_t)s->cpu.db << 16;
+  if (clear) nat_w16(s, db | 0x1C7D, 0);
+  nat_w16(s, db | 0x1C7E, (uint16_t)((y >> 2) & 0x00FE));
+  return (uint16_t)(((x >> 2) & 0x01FE) | nat_r16(s, db | 0x1C7D));
+}
+
+/* 0D:F66E (jsl, X = a unit): whether the three map tiles ahead of it, at its
+ * feet (y + 8), block (tile attribute bits 0-2 or 13): A = $FFFF, else 0.
+ * Ahead is right (x + 8 .. x + 16) or, facing left (OBJ_ATTR bit 14), left
+ * (x .. x - 8). dp $08 / $0A = x / y + 8, $0C the last tile looked at. */
+void kaw_tiles_ahead(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint32_t db = (uint32_t)c->db << 16;
+  uint16_t o = c->x;
+  dp_set(s, 0x08, obj_get(s, o, OBJ_X));
+  dp_set(s, 0x0A, nat_adc16(s, obj_get(s, o, OBJ_Y), 8, false));
+  uint16_t at = map_offset_at(s, dp_get(s, 0x08), dp_get(s, 0x0A), false);
+  at = nat_adc16(s, at, 0x2000, false);
+  dp_set(s, 0x0E, 3);
+  bool left = obj_get(s, o, OBJ_ATTR) & 0x4000;
+  if (!left) at = nat_adc16(s, at, 4, false);
+  dp_set(s, 0x0C, at);
+  for (int i = 0; i < 3; i++) {
+    uint16_t a = dp_get(s, 0x0C);
+    c->y = (uint16_t)((nat_r16(s, db | a) & 0x03FF) << 1);
+    nat_setp(s, FLAG_C, false);                            /* (asl) */
+    if (nat_r16(s, db | (uint16_t)(W_TILE_ATTR + c->y)) & 0x2007) {
+      c->a = 0xFFFF; nat_nz16(s, c->a); nat_rtl(s); return;
+    }
+    c->y = (uint16_t)(a + (left ? -2 : 2));
+    dp_set(s, 0x0C, c->y);
+    dp_set(s, 0x0E, (uint16_t)(2 - i));
+  }
+  c->a = 0;
+  nat_nz16(s, 0);
+  nat_rtl(s);
+}
+
+/* 0D:E68B (jsl, level start): the map's door tiles: every 8 x 8 cell (x
+ * outer, y inner) holding the tile pair $1C8 / $1C9 (type 1, x + 4) or $1CA /
+ * $1CB (type 2, x - 4) adds an entry to 7F:64C3 (x) / 64F3 (y) / 6523
+ * (type); 7F:6555 = 2 x entries. */
+void kaw_find_doors(Snes *s) {
+  Cpu *c = &s->cpu;
+  for (uint16_t x = 0; x != 0x10; x += 2) wram_set(s, W7F(0x6523) + x, 0);
+  dp_set(s, 0x0C, 0);
+  for (uint16_t x = 0; x != 0x0800; x = (uint16_t)(x + 8)) {
+    dp_set(s, 0x08, x);
+    for (uint16_t y = 0; y != 0x0200; y = (uint16_t)(y + 8)) {
+      dp_set(s, 0x0A, y);
+      uint16_t at = map_offset_at(s, x, y, true);
+      uint16_t t1 = wram_get(s, (uint32_t)(W_LEVEL_MAP + at) & 0x1FFFF) & 0x03FF;
+      uint16_t t2 = wram_get(s, (uint32_t)(W_LEVEL_MAP + at + 2) & 0x1FFFF) & 0x03FF;
+      int type = t1 == 0x01C8 && t2 == 0x01C9 ? 1 : t1 == 0x01CA && t2 == 0x01CB ? 2 : 0;
+      if (!type) continue;
+      uint16_t n = dp_get(s, 0x0C);
+      wram_set(s, W7F(0x64C3) + n, (uint16_t)(type == 1 ? x + 4 : x - 4));
+      wram_set(s, W7F(0x64F3) + n, y);
+      wram_set(s, W7F(0x6523) + n, (uint16_t)type);
+      dp_set(s, 0x0C, (uint16_t)(n + 2));
+    }
+  }
+  c->a = dp_get(s, 0x0C);
+  wram_set(s, W7F(0x6555), c->a);
+  c->x = 0x0800;
+  nat_nz16(s, c->a);
+  nat_setp(s, FLAG_C, true);                               /* (cpx #$0800, equal) */
+  nat_setp(s, FLAG_V, false);
+  nat_rtl(s);
+}

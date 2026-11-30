@@ -150,6 +150,7 @@ void kaw_init_65cf(Snes *s);          /* 0D:E198 */
 void kaw_init_6559(Snes *s);          /* 0D:E1B9 */
 void kaw_init_fb68(Snes *s);          /* 0D:E1C9 */
 void kaw_init_objects(Snes *s);       /* 0D:E1E3 */
+void kaw_hdma_setup(Snes *s);         /* 04:D2C5 */
 void kaw_level_units(Snes *s);        /* 04:D3C6 */
 void kaw_panel_rebuild(Snes *s);      /* 0D:EECA */
 void kaw_text_upload(Snes *s);        /* 0D:EC3C */
@@ -178,6 +179,8 @@ void kaw_spawn_units(Snes *s);        /* 0E:9014 */
 void kaw_level_map_copy(Snes *s);     /* 0E:BCB2 */
 void kaw_map_put(Snes *s);            /* 0E:DBD8 */
 void kaw_block_draw(Snes *s);         /* 0E:DA38, object state handler */
+void kaw_tiles_ahead(Snes *s);        /* 0D:F66E */
+void kaw_find_doors(Snes *s);         /* 0D:E68B */
 void kaw_map_offset(Snes *s);         /* 0D:F5C4 */
 void kaw_blink_tiles(Snes *s);        /* 0D:F547 */
 void kaw_random_long(Snes *s);        /* 0E:9375 */
