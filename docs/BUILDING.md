@@ -122,6 +122,7 @@ npx wrangler deploy                # Workers (uses wrangler.jsonc)
 ./build/kaw-headless rom/kaw.sfc -i 700:S -i 703:- ...      # hold Start from 700, release at 703
 ./build/kaw-headless rom/kaw.sfc -x 2 -a audio.raw ...      # simulate x2 with music at normal speed
 ./build/kaw-headless rom/kaw.sfc -O ...                     # with the in-game menus (Options, pause)
+./build/kaw-headless rom/kaw.sfc -O -G -i 2000:S ...        # press Start until a level runs, then pause
 ./build/kaw-headless rom/kaw.sfc -D 1350:mem.bin ...        # dump WRAM, VRAM, CGRAM, OAM after a frame
 ```
 

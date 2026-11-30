@@ -18,6 +18,12 @@ pointer, background and fades):
   click resumes at once. Resume was added to the two buttons asked for: with
   the SNES Mouse plugged in there's no Start button to leave the pause with.
 
+Menus are also quicker than the original's (not in faithful mode): the
+pointer glides between buttons 3 times as fast with the joypad (with the
+mouse it follows the mouse as before), and the fade between screens changes
+the brightness 3 steps a frame instead of 1, so a screen change takes about
+17 frames instead of 37 (the pause's fade out and back in too).
+
 Settings are saved: on desktop in `settings.txt` in the user's preferences
 folder (SDL's pref path, `kaw/King Arthur's World`), on the web in the
 browser's storage (the page's toolbar shows the same settings and stays in
@@ -78,6 +84,11 @@ mode):
 - Greyed items: text in BG palette 3 and buttons in OBJ palette 7, greyed
   copies of the text and button palettes (the menu scene doesn't use those
   palettes); greyed buttons get type `$20`, which the pointer ignores.
+- Speed: `0E:EA16` (`jsl $0DECE0`, the pointer's move, called only from the
+  menu pointer's handler) runs the move 3 times when the pointer glides
+  (`$07AB` = 0: joypad); the fade steps `04:B339` (`dec $96`, fading out,
+  `04:B331`), `0E:E96F` (`inc $96`, the menu loop fading in) and `0E:93EF`
+  (the pause's fade back in) move by 3, kept within 0-15.
 - Values (On / Off, zoom, key names) are redrawn when they change, checked
   each frame of the menu loop (exec hook at `E92B`).
 - `93A6` (pause): if the screen is fully bright, saves the whole machine
@@ -93,7 +104,8 @@ get / set an option, key names, start a key capture, reset the keys.
 
 ## Testing
 
-- `tests/regress.sh` (headless, `kaw-headless -O`): Options > Widescreen
+- `tests/regress.sh` (headless, `kaw-headless -O`; `-G` presses Start until
+  a level runs, whatever the timing): Options > Widescreen
   changes the setting; Start in a level opens the pause menu; Resume goes
   back to the level; Main menu goes back to the main menu and a new game
   starts; random play with the menus on two levels (no hangs). The faithful

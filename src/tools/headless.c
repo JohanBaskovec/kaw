@@ -29,6 +29,10 @@
  *     -O                 in-game menus (Options, pause menu) as in the front
  *                        ends, with settings kept in memory (prints changes,
  *                        and at the end the menu screen and whether a level runs)
+ *     -G                 get into a level: from frame 700, press Start every 40
+ *                        frames until a level runs with the screen fully
+ *                        bright (A instead while the pause menu is up); -i
+ *                        inputs take over after that
  *     -D FRAME:PATH      dump memory after FRAME: WRAM (128 KB), VRAM (64 KB),
  *                        CGRAM (512 bytes), OAM (544 bytes), in that order
  *     -Z ZOOM:FRAME:PATH.png  save the zoomed view (as the front ends compose it,
@@ -115,7 +119,7 @@ int main(int argc, char **argv) {
   unsigned long hook_addr = 0;
   int wide = 0, state_hash = 0;
   int dump_frame = 0; const char *dump_path = NULL;
-  int menus = 0;
+  int menus = 0, getin = 0;
   struct { float z; int frame; char path[256]; } zooms[16];
   int nzooms = 0;
   double speed = 1.0;
@@ -137,6 +141,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "-W") && i + 1 < argc) wide = atoi(argv[++i]);
     else if (!strcmp(argv[i], "-S")) state_hash = 1;
     else if (!strcmp(argv[i], "-O")) menus = 1;
+    else if (!strcmp(argv[i], "-G")) getin = 1;
     else if (!strcmp(argv[i], "-D") && i + 1 < argc) {
       char *c = strchr(argv[++i], ':');
       if (c) { dump_frame = atoi(argv[i]); dump_path = c + 1; }
@@ -241,6 +246,11 @@ int main(int argc, char **argv) {
         rng = rng * 1103515245u + 12345u;
         hold = 1 + (rng >> 16) % 30;
       }
+    }
+    if (getin && fr >= 700) {
+      bool paused = kaw_menu_screen(s) == KAW_SCREEN_PAUSE;
+      if (kaw_in_level(s) && !paused && snes_wram(s)[0x96] == 15) { getin = 0; buttons = 0; }
+      else buttons = (fr - 700) % 40 < 3 ? (paused ? SNES_PAD_A : SNES_PAD_START) : 0;
     }
     if (mouse_from && fr == mouse_from) { mouse = 1; snes_set_device(s, 0, SNES_DEVICE_MOUSE); }
     if (mouse) {

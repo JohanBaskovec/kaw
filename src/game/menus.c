@@ -441,6 +441,42 @@ static void boot_context(Snes *s, void *user) {
   M.have_boot = true;
 }
 
+/* ---- faster pointer and fades (enhanced mode) ---- */
+
+#define POINTER_STEPS 3          /* pointer speed (joypad), times the original */
+#define FADE_STEP 3              /* brightness change a frame (the original: 1) */
+
+/* 0E:EA16 jsl $0dece0: the menu pointer's move. With the joypad it glides one
+ * pixel a frame towards the next button; run it POINTER_STEPS times. With the
+ * mouse ($07AB set) it follows the mouse: once. */
+static void pointer_move(Snes *s) {
+  Cpu *c = &s->cpu;
+  int n = nat_r16(s, 0x07AB) ? 1 : POINTER_STEPS;
+  uint16_t x = c->x;
+  c->pc = 0xEA1A;                                /* return here (plx) */
+  for (int i = 0; i < n; i++) { c->x = x; nat_call_long(s, 0x0DECE0); }
+  c->pc = 0xEA1A;
+}
+
+/* 04:B339 dec $96 (8-bit): fading out before a menu screen changes */
+static void fade_out_step(Snes *s) {
+  uint8_t v = nat_r8(s, (uint16_t)(s->cpu.d + 0x96));
+  v = v > FADE_STEP ? (uint8_t)(v - FADE_STEP) : 0;
+  nat_w8(s, (uint16_t)(s->cpu.d + 0x96), v);
+  nat_nz8(s, v);
+  s->cpu.pc = 0xB33B;
+}
+
+/* inc $96 (16-bit) in the menu loop (0E:E96F) and at the end of the pause
+ * (0E:93EF): fading in, up to 15 (the code checks for 15 before) */
+static void fade_in_step(Snes *s) {
+  uint16_t v = (uint16_t)(nat_dp16(s, 0x96) + FADE_STEP);
+  if (v > 15) v = 15;
+  nat_set_dp16(s, 0x96, v);
+  nat_nz16(s, v);
+  s->cpu.pc = (uint16_t)(s->cpu.pc + 2);
+}
+
 int kaw_menu_screen(Snes *s) {
   if (!M.installed || snes_frame_count(s) > M.menu_frame + 2) return -1;
   return nat_wram16(s, SCREEN);
@@ -467,6 +503,10 @@ void kaw_menus_install(Snes *s, const KawFrontend *fe) {
   snes_set_native(s, 0x0E93A6, pause_begin, "pause", SNES_NATIVE_RTL | SNES_NATIVE_ALWAYS);
   snes_set_native(s, PAUSE_FADED, pause_faded, "pause_faded", SNES_NATIVE_RTL | SNES_NATIVE_ALWAYS);
   snes_set_native(s, PAUSE_DONE, pause_done, "pause_done", SNES_NATIVE_RTL | SNES_NATIVE_ALWAYS);
+  snes_set_native(s, 0x0EEA16, pointer_move, "menu_pointer_move", SNES_NATIVE_ALWAYS);
+  snes_set_native(s, 0x04B339, fade_out_step, "menu_fade_out", SNES_NATIVE_ALWAYS);
+  snes_set_native(s, 0x0EE96F, fade_in_step, "menu_fade_in", SNES_NATIVE_ALWAYS);
+  snes_set_native(s, 0x0E93EF, fade_in_step, "pause_fade_in", SNES_NATIVE_ALWAYS);
   snes_set_exec_hook(s, 0x0EE92B, menu_frame, NULL);
   snes_set_exec_hook(s, 0x0E806A, boot_context, NULL);
 }

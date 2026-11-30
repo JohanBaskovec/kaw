@@ -56,19 +56,24 @@ async function waitFor(page, test, frames) {
   return true;
 }
 
-// hold Down until the menu pointer is beside a button at y = by
+// move the menu pointer, one button at a time, until it's beside a button at
+// y = by: hold Down (or Up) until it starts gliding, release, let it arrive
 async function pointTo(page, by) {
-  const end = (await frame(page)) + 600;
-  for (;;) {
-    const y = await page.evaluate(() => Module._kaw_web_menu_pointer_y());
-    if (y + 2 - by >= 2 && y + 2 - by <= 13) break;
-    if (await frame(page) > end) { fail('pointer did not reach y ' + by + ' (at ' + y + ')'); break; }
-    await page.evaluate((m) => Module._kaw_web_set_buttons(m), y + 2 - by < 2 ? DOWN : 1 << 11);
-    await page.waitForTimeout(4);
+  const py = () => page.evaluate(() => Module._kaw_web_menu_pointer_y());
+  for (let i = 0; i < 12; i++) {
+    const y0 = await py();
+    if (y0 + 2 - by >= 2 && y0 + 2 - by <= 13) return;
+    const dir = y0 + 2 - by < 2 ? DOWN : 1 << 11;
+    const end = (await frame(page)) + 30;
+    while (await py() === y0 && await frame(page) < end) {
+      await page.evaluate((m) => Module._kaw_web_set_buttons(m), dir);
+      await page.waitForTimeout(2);
+    }
+    await page.evaluate(() => Module._kaw_web_set_buttons(0));
+    const f = await frame(page);
+    await until(page, f + 30, 0);
   }
-  await page.evaluate(() => Module._kaw_web_set_buttons(0));
-  const f = await frame(page);
-  await until(page, f + 20, 0);
+  fail('pointer did not reach y ' + by + ' (at ' + await py() + ')');
 }
 
 async function open(browser, url, faithful) {
