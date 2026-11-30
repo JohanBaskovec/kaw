@@ -20,6 +20,9 @@
  *     -R SEED            random buttons from frame 1300 on (like the MAME monkey
  *                        script), for exercising code in verify mode
  *     -N MODE            native (translated) code: off, on, verify (default on)
+ *     -W PIXELS          widescreen: this many extra pixels each side (screenshots
+ *                        are then that much wider)
+ *     -S                 print a hash of WRAM after the last frame (compare runs)
  *     -x SPEED           simulate playing at SPEED (e.g. 2) with "music at
  *                        normal speed": per 1/60 s of simulated real time, run
  *                        SPEED frames and 533 audio samples
@@ -85,6 +88,7 @@ int main(int argc, char **argv) {
   const char *audio_path = NULL;
   int mouse = 0;
   unsigned long hook_addr = 0;
+  int wide = 0, state_hash = 0;
   double speed = 1.0;
   unsigned random_seed = 0;
   const char *profile_path = NULL;
@@ -101,6 +105,8 @@ int main(int argc, char **argv) {
       nshots++;
     } else if (!strcmp(argv[i], "-t") && i + 1 < argc) trace_file = fopen(argv[++i], "w");
     else if (!strcmp(argv[i], "-T") && i + 1 < argc) trace_left = atol(argv[++i]);
+    else if (!strcmp(argv[i], "-W") && i + 1 < argc) wide = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "-S")) state_hash = 1;
     else if (!strcmp(argv[i], "-H") && i + 1 < argc) hook_addr = strtoul(argv[++i], NULL, 16);
     else if (!strcmp(argv[i], "-i") && i + 1 < argc && ninputs < 256) {
       char *c = strchr(argv[++i], ':');
@@ -139,6 +145,7 @@ int main(int argc, char **argv) {
   if (snes_load_rom(s, rom, size) != SNES_ROM_OK) { fprintf(stderr, "unsupported ROM\n"); return 1; }
   if (mouse) snes_set_device(s, 0, SNES_DEVICE_MOUSE);
   kaw_install_natives(s);
+  if (wide) kaw_wide_set(s, wide);
   if (warp_level) snes_set_exec_hook(s, 0x0DF63C, warp_hook, NULL);
   if (profile_path) profile = calloc(size, sizeof *profile);
   snes_set_native_mode(s, native);
@@ -195,7 +202,8 @@ int main(int argc, char **argv) {
     while ((n = snes_audio_read(s, buf, 2048)) > 0) if (audio) fwrite(buf, 4, n, audio);
     for (int k = 0; k < nshots; k++) {
       if (shots[k].frame == fr) {
-        png_write_xrgb(shots[k].path, snes_framebuffer(s), SNES_WIDTH, SNES_HEIGHT);
+        { int ww; const uint32_t *fb = snes_wide_framebuffer(s, &ww);
+          png_write_xrgb(shots[k].path, fb, ww, SNES_HEIGHT); }
       }
     }
   }
@@ -218,6 +226,11 @@ int main(int argc, char **argv) {
     free(profile);
   }
   if (trace_file) fclose(trace_file);
+  if (state_hash) {                     /* FNV-1a over WRAM */
+    uint64_t h = 1469598103934665603ull;
+    for (int i = 0; i < 0x20000; i++) h = (h ^ snes_wram(s)[i]) * 1099511628211ull;
+    printf("wram %016llx\n", (unsigned long long)h);
+  }
   if (audio) fclose(audio);
   snes_destroy(s);
   free(rom);

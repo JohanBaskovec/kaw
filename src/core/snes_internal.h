@@ -79,7 +79,20 @@ typedef struct Ppu {
 
   uint32_t framebuffer[SNES_WIDTH * SNES_HEIGHT];
   uint32_t front[SNES_WIDTH * SNES_HEIGHT];
+
+  /* widescreen (snes.h); buffers on the heap so machine snapshots stay small */
+  int wide, wide_next;               /* extra pixels per side: this frame / requested */
+  struct PpuWide *w;
 } Ppu;
+
+typedef struct PpuWide {
+  uint32_t fb[(SNES_WIDTH + 2 * SNES_WIDE_MAX) * SNES_HEIGHT];
+  uint32_t front[(SNES_WIDTH + 2 * SNES_WIDE_MAX) * SNES_HEIGHT];
+  int front_extra;                   /* `wide` of the frame in front */
+  SnesWideHooks hooks;
+  SnesSprite spr[SNES_WIDE_SPRITES_MAX];
+  int nspr;
+} PpuWide;
 
 /* ---- APU (SPC700 + DSP) ---- */
 typedef struct Dsp Dsp;

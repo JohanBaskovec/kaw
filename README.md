@@ -3,9 +3,11 @@
 A fan-made native port of the 1993 SNES game **King Arthur's World**, so it runs
 directly on modern hardware instead of through an emulator.
 
-> **Status: milestone 2 done.** The game runs natively on desktop and in the browser,
-> with sound, on this project's own SNES core. The new features (mouse, widescreen,
-> zoom, editor) come in later milestones. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: milestone 3 (translation) in progress; widescreen done.** The game runs
+> natively on desktop and in the browser, with sound, on this project's own SNES core,
+> and most of its logic is translated to C. Widescreen works at any window shape
+> ([docs/WIDESCREEN.md](docs/WIDESCREEN.md)). Zoom, the editor and Android come later.
+> See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Build and play
 

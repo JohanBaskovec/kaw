@@ -53,6 +53,50 @@ void snes_run_frame(Snes *s);
 /* 256x224 XRGB8888 pixels of the last completed frame. */
 const uint32_t *snes_framebuffer(const Snes *s);
 
+/* ---- Widescreen: an opt-in layer over the faithful renderer ----
+ * With extra = 0 (the default) nothing changes. With extra > 0 each line is
+ * rendered `extra` pixels wider on both sides into a separate framebuffer;
+ * snes_framebuffer() then holds its middle 256 columns. The game layer says
+ * which lines may be wide, where background layers get the content that VRAM
+ * doesn't hold (the SNES only keeps the visible window there), and which
+ * extra sprites to draw (the game culls objects outside 256 pixels). */
+enum { SNES_WIDE_MAX = 128 };
+void snes_set_wide(Snes *s, int extra);      /* 0..SNES_WIDE_MAX, from the next frame */
+int snes_wide(const Snes *s);
+/* (256 + 2 * extra) x 224 pixels of the last completed frame; *width gets
+ * the row length. Lines that weren't wide have black margins. */
+const uint32_t *snes_wide_framebuffer(const Snes *s, int *width);
+
+/* A background layer's tiles for one line. In the margins they come from a
+ * tilemap in memory (SNES tilemap entries, little-endian words); tiles
+ * outside it, or all of them with a NULL map, are transparent. Graphics,
+ * palettes and bit depth stay the layer's. */
+typedef struct {
+  const uint8_t *map;
+  int stride;                 /* entries per map row */
+  int w, h;                   /* map size in 8x8 tiles */
+  int x;                      /* map pixel x shown at screen x = 0 */
+  int y;                      /* map pixel y shown on this line */
+  bool middle;                /* also draw the middle 256 columns from the map */
+  uint16_t hide[4];           /* middle columns from VRAM: these tilemap entries are transparent */
+  int nhide;
+} SnesBgSource;
+typedef struct {
+  void *user;
+  /* true: this line (1-224) is drawn wide; false: only the middle 256 columns */
+  bool (*line_wide)(void *user, int line);
+  /* true: draw `layer` (0-3) in the margins of this line from *src instead of
+   * VRAM (see SnesBgSource) */
+  bool (*bg_source)(void *user, int layer, int line, SnesBgSource *src);
+} SnesWideHooks;
+void snes_set_wide_hooks(Snes *s, const SnesWideHooks *hooks);
+
+/* Extra sprites for wide lines, with a full-range x; drawn below the OAM
+ * sprites, without the per-line limits. Copied; replaces the previous list. */
+typedef struct { int16_t x; uint8_t y; uint16_t attr; uint8_t large; } SnesSprite;  /* attr: tile | attributes << 8, as OAM bytes 2-3 */
+enum { SNES_WIDE_SPRITES_MAX = 256 };
+void snes_set_wide_sprites(Snes *s, const SnesSprite *spr, int n);
+
 /* Moves up to max_frames stereo frames of generated audio into out
  * (interleaved L,R). Returns the number of frames written. */
 int snes_audio_read(Snes *s, int16_t *out, int max_frames);
@@ -117,6 +161,7 @@ void snes_set_exec_hook(Snes *s, uint32_t addr, SnesExecHook fn, void *user);
 /* Debug access. */
 uint8_t snes_peek(Snes *s, uint32_t addr);          /* no side effects for RAM/ROM */
 uint8_t *snes_wram(Snes *s);                        /* 128 KB */
+const uint16_t *snes_vram(const Snes *s);           /* 32K words, read only */
 uint64_t snes_frame_count(const Snes *s);
 
 /* Optional profile: master cycles spent per instruction, accumulated into

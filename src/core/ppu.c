@@ -194,13 +194,17 @@ void ppu_write(Snes *s, uint16_t addr, uint8_t v) {
 
 /* ================= rendering ================= */
 
+/* Line buffers cover x = -SNES_WIDE_MAX .. 256 + SNES_WIDE_MAX - 1 (index
+ * x + OFS) so the same code draws faithful lines (x 0..255) and widescreen
+ * lines (x -wide..255+wide; see snes.h). */
+enum { OFS = SNES_WIDE_MAX, LW = SNES_WIDTH + 2 * SNES_WIDE_MAX };
 enum { L_BG1, L_BG2, L_BG3, L_BG4, L_OBJ, L_BACK, NLAYERS = 5 };
 
 typedef struct {
-  uint16_t color[256];
-  uint8_t prio[256];     /* 0/1 for BGs, 0-3 for OBJ */
-  uint8_t opaque[256];
-  uint8_t objpal[256];   /* OBJ palette 0-7 (color math only for 4-7) */
+  uint16_t color[LW];
+  uint8_t prio[LW];      /* 0/1 for BGs, 0-3 for OBJ */
+  uint8_t opaque[LW];
+  uint8_t objpal[LW];    /* OBJ palette 0-7 (color math only for 4-7) */
 } LayerLine;
 
 static const uint8_t bg_bpp[8][4] = {
@@ -208,10 +212,23 @@ static const uint8_t bg_bpp[8][4] = {
   {8, 2, 0, 0}, {4, 2, 0, 0}, {4, 0, 0, 0}, {8, 0, 0, 0},
 };
 
-static void render_bg(Ppu *p, int layer, int line, LayerLine *out) {
+/* one pixel of a tile: colour index within the tile (0 = transparent) */
+static inline int tile_pixel(Ppu *p, uint16_t chr_base, int tile, int words_per_tile, int bpp, int fx, int fy) {
+  uint16_t base = (chr_base + tile * words_per_tile) & 0x7FFF;
+  int shift = 7 - fx, c = 0;
+  for (int plane = 0; plane < bpp; plane += 2) {
+    uint16_t w = p->vram[(base + plane * 4 + fy) & 0x7FFF];
+    c |= ((w >> shift) & 1) << plane;
+    c |= ((w >> (8 + shift)) & 1) << (plane + 1);
+  }
+  return c;
+}
+
+/* x0..x1: screen columns to draw; src: the margins' tiles (NULL: VRAM) */
+static void render_bg(Ppu *p, int layer, int line, LayerLine *out, int x0, int x1, const SnesBgSource *src) {
   int mode = p->bgmode & 7;
   int bpp = bg_bpp[mode][layer];
-  memset(out->opaque, 0, 256);
+  memset(out->opaque, 0, LW);
   if (!bpp) return;
   int big = (p->bgmode >> (4 + layer)) & 1;
   int ts = big ? 16 : 8;
@@ -227,38 +244,52 @@ static void render_bg(Ppu *p, int layer, int line, LayerLine *out) {
   int words_per_tile = bpp * 4;
   int pal_base = (mode == 0) ? layer * 32 : 0;
 
-  for (int x = 0; x < 256; x++) {
-    int mx = (mos > 1) ? (x - x % mos) : x;
-    int px = (mx + hofs) & 0x3FF;
-    int tx = px / ts, ty = y / ts;
-    uint16_t addr = map_base + ((ty & 31) << 5) + (tx & 31);
-    if ((tx & 32) && (sc_size & 1)) addr += 0x400;
-    if ((ty & 32) && (sc_size & 2)) addr += (sc_size & 1) ? 0x800 : 0x400;
-    uint16_t e = p->vram[addr & 0x7FFF];
-    int tile = e & 0x3FF;
-    int fx = px & (ts - 1), fy = y & (ts - 1);
-    if (e & 0x4000) fx = ts - 1 - fx;
-    if (e & 0x8000) fy = ts - 1 - fy;
-    if (big) { tile += (fx >> 3) + ((fy >> 3) << 4); fx &= 7; fy &= 7; }
-    uint16_t base = (chr_base + tile * words_per_tile) & 0x7FFF;
-    int shift = 7 - fx, c = 0;
-    for (int plane = 0; plane < bpp; plane += 2) {
-      uint16_t w = p->vram[(base + plane * 4 + fy) & 0x7FFF];
-      c |= ((w >> shift) & 1) << plane;
-      c |= ((w >> (8 + shift)) & 1) << (plane + 1);
+  for (int x = x0; x < x1; x++) {
+    uint16_t e;
+    int fx, fy;
+    if (src && (x < 0 || x >= SNES_WIDTH || (src->middle && src->map))) {
+      /* margin, from the game's own map */
+      if (!src->map) continue;
+      int mx = src->x + x, my = src->y;
+      if (mx < 0 || my < 0 || mx >= src->w * 8 || my >= src->h * 8) continue;
+      const uint8_t *m = src->map + 2 * ((my >> 3) * src->stride + (mx >> 3));
+      e = (uint16_t)(m[0] | (m[1] << 8));
+      fx = mx & 7; fy = my & 7;
+      if (e & 0x4000) fx = 7 - fx;
+      if (e & 0x8000) fy = 7 - fy;
+    } else {
+      int mx = (mos > 1) ? (x - (((x % mos) + mos) % mos)) : x;
+      int px = (mx + hofs) & 0x3FF;
+      int tx = px / ts, ty = y / ts;
+      uint16_t addr = map_base + ((ty & 31) << 5) + (tx & 31);
+      if ((tx & 32) && (sc_size & 1)) addr += 0x400;
+      if ((ty & 32) && (sc_size & 2)) addr += (sc_size & 1) ? 0x800 : 0x400;
+      e = p->vram[addr & 0x7FFF];
+      if (src) {
+        bool hidden = false;
+        for (int h = 0; h < src->nhide; h++) hidden |= e == src->hide[h];
+        if (hidden) continue;
+      }
+      fx = px & (ts - 1); fy = y & (ts - 1);
+      if (e & 0x4000) fx = ts - 1 - fx;
+      if (e & 0x8000) fy = ts - 1 - fy;
     }
+    int tile = e & 0x3FF;
+    if (big) { tile += (fx >> 3) + ((fy >> 3) << 4); fx &= 7; fy &= 7; }
+    int c = tile_pixel(p, chr_base, tile, words_per_tile, bpp, fx, fy);
     if (!c) continue;
     int pal = (e >> 10) & 7;
     int idx = (bpp == 8) ? c : pal_base + pal * (1 << bpp) + c;
-    out->color[x] = p->cgram[idx & 0xFF];
-    out->prio[x] = (e >> 13) & 1;
-    out->opaque[x] = 1;
+    out->color[x + OFS] = p->cgram[idx & 0xFF];
+    out->prio[x + OFS] = (e >> 13) & 1;
+    out->opaque[x + OFS] = 1;
   }
 }
 
+/* mode 7 is drawn in the middle 256 columns only */
 static void render_mode7(Ppu *p, int line, LayerLine *out, LayerLine *bg2) {
-  memset(out->opaque, 0, 256);
-  memset(bg2->opaque, 0, 256);
+  memset(out->opaque, 0, LW);
+  memset(bg2->opaque, 0, LW);
   int hofs = (int16_t)(p->m7hofs << 3) >> 3, vofs = (int16_t)(p->m7vofs << 3) >> 3;
   int cx = p->m7x, cy = p->m7y;
   int y = (p->m7sel & 2) ? 255 - line : line;
@@ -282,14 +313,14 @@ static void render_mode7(Ppu *p, int line, LayerLine *out, LayerLine *bg2) {
     }
     uint8_t c = p->vram[(tile * 64 + (py & 7) * 8 + (px & 7)) & 0x7FFF] >> 8;
     if (c) {
-      out->color[sx] = p->cgram[c];
-      out->prio[sx] = 0;
-      out->opaque[sx] = 1;
+      out->color[sx + OFS] = p->cgram[c];
+      out->prio[sx + OFS] = 0;
+      out->opaque[sx + OFS] = 1;
     }
     if (extbg && (c & 0x7F)) {
-      bg2->color[sx] = p->cgram[c & 0x7F];
-      bg2->prio[sx] = c >> 7;
-      bg2->opaque[sx] = 1;
+      bg2->color[sx + OFS] = p->cgram[c & 0x7F];
+      bg2->prio[sx + OFS] = c >> 7;
+      bg2->opaque[sx + OFS] = 1;
     }
   }
 }
@@ -299,12 +330,46 @@ static const uint8_t obj_sizes[8][2][2] = {   /* [obsel size][small/large][w,h] 
   {{16, 16}, {64, 64}}, {{32, 32}, {64, 64}}, {{16, 32}, {32, 64}}, {{16, 32}, {32, 32}},
 };
 
-static void render_obj(Ppu *p, int line, LayerLine *out) {
-  memset(out->opaque, 0, 256);
-  int row = line - 1;
-  int size_sel = p->obsel >> 5;
+/* one sprite's pixels on this line (row sy within the sprite) */
+static void draw_sprite_row(Ppu *p, LayerLine *out, int x, int w, int h, int sy, uint8_t tile, uint8_t attr, int x0, int x1) {
   uint16_t name_base = (p->obsel & 7) << 13;
   uint16_t name_sel = (((p->obsel >> 3) & 3) + 1) << 12;
+  if (attr & 0x80) sy = h - 1 - sy;
+  int pal = (attr >> 1) & 7, prio = (attr >> 4) & 3;
+  uint16_t base = name_base + ((attr & 1) ? name_sel : 0);
+  for (int sx = 0; sx < w; sx++) {
+    int px = x + sx;
+    if (px < x0 || px >= x1) continue;
+    int fx = (attr & 0x40) ? (w - 1 - sx) : sx;
+    int t = (tile & 0xF0) | ((tile + (fx >> 3)) & 0x0F);
+    t = (t + ((sy >> 3) << 4)) & 0xFF;
+    uint16_t a = (base + t * 16 + (sy & 7)) & 0x7FFF;
+    int shift = 7 - (fx & 7);
+    uint16_t w0 = p->vram[a], w1 = p->vram[(a + 8) & 0x7FFF];
+    int c = ((w0 >> shift) & 1) | (((w0 >> (8 + shift)) & 1) << 1) |
+            (((w1 >> shift) & 1) << 2) | (((w1 >> (8 + shift)) & 1) << 3);
+    if (!c) continue;
+    out->color[px + OFS] = p->cgram[128 + pal * 16 + c];
+    out->prio[px + OFS] = prio;
+    out->objpal[px + OFS] = pal;
+    out->opaque[px + OFS] = 1;
+  }
+}
+
+static void render_obj(Ppu *p, int line, LayerLine *out, int x0, int x1, bool extra) {
+  memset(out->opaque, 0, LW);
+  int row = line - 1;
+  int size_sel = p->obsel >> 5;
+  /* widescreen extra sprites first: the OAM sprites end on top of them */
+  if (extra && p->w) {
+    for (int k = p->w->nspr - 1; k >= 0; k--) {
+      const SnesSprite *e = &p->w->spr[k];
+      int w = obj_sizes[size_sel][e->large & 1][0], h = obj_sizes[size_sel][e->large & 1][1];
+      int sy = (row - e->y) & 0xFF;
+      if (sy >= h || e->x + w <= x0 || e->x >= x1) continue;
+      draw_sprite_row(p, out, e->x, w, h, sy, e->attr & 0xFF, e->attr >> 8, x0, x1);
+    }
+  }
   int first = (p->oam_latch & 0x80) ? ((p->oamadd_reload >> 2) & 0x7F) : 0;
   int count = 0;
   int list[32];
@@ -329,41 +394,19 @@ static void render_obj(Ppu *p, int line, LayerLine *out) {
     int x = p->oam[n * 4] | ((hi & 1) << 8);
     if (x >= 256) x -= 512;
     int y = p->oam[n * 4 + 1];
-    uint8_t tile = p->oam[n * 4 + 2];
-    uint8_t attr = p->oam[n * 4 + 3];
-    int sy = (row - y) & 0xFF;
-    if (attr & 0x80) sy = h - 1 - sy;
-    int pal = (attr >> 1) & 7, prio = (attr >> 4) & 3;
-    uint16_t base = name_base + ((attr & 1) ? name_sel : 0);
-    for (int sx = 0; sx < w; sx++) {
-      int px = x + sx;
-      if (px < 0 || px >= 256) continue;
-      int fx = (attr & 0x40) ? (w - 1 - sx) : sx;
-      int t = (tile & 0xF0) | ((tile + (fx >> 3)) & 0x0F);
-      t = (t + ((sy >> 3) << 4)) & 0xFF;
-      uint16_t a = (base + t * 16 + (sy & 7)) & 0x7FFF;
-      int shift = 7 - (fx & 7);
-      uint16_t w0 = p->vram[a], w1 = p->vram[(a + 8) & 0x7FFF];
-      int c = ((w0 >> shift) & 1) | (((w0 >> (8 + shift)) & 1) << 1) |
-              (((w1 >> shift) & 1) << 2) | (((w1 >> (8 + shift)) & 1) << 3);
-      if (!c) continue;
-      out->color[px] = p->cgram[128 + pal * 16 + c];
-      out->prio[px] = prio;
-      out->objpal[px] = pal;
-      out->opaque[px] = 1;
-    }
+    draw_sprite_row(p, out, x, w, h, (row - y) & 0xFF, p->oam[n * 4 + 2], p->oam[n * 4 + 3], x0, x1);
   }
 }
 
 /* window masks: 1 = inside the (combined) window for this layer */
-static void window_mask(Ppu *p, int layer, uint8_t *mask) {
+static void window_mask(Ppu *p, int layer, uint8_t *mask, int x0, int x1) {
   uint8_t sel;
   int logic;
   if (layer < 4) { sel = ((layer < 2 ? p->w12sel : p->w34sel) >> ((layer & 1) * 4)) & 0xF; logic = (p->wbglog >> (layer * 2)) & 3; }
   else if (layer == 4) { sel = p->wobjsel & 0xF; logic = p->wobjlog & 3; }
   else { sel = (p->wobjsel >> 4) & 0xF; logic = (p->wobjlog >> 2) & 3; }
   bool e1 = sel & 2, i1 = sel & 1, e2 = sel & 8, i2 = sel & 4;
-  for (int x = 0; x < 256; x++) {
+  for (int x = x0; x < x1; x++) {
     bool w1 = (x >= p->wh0 && x <= p->wh1) != i1;
     bool w2 = (x >= p->wh2 && x <= p->wh3) != i2;
     bool r;
@@ -377,7 +420,7 @@ static void window_mask(Ppu *p, int layer, uint8_t *mask) {
     } else if (e1) r = w1;
     else if (e2) r = w2;
     else r = false;
-    mask[x] = r;
+    mask[x + OFS] = r;
   }
 }
 
@@ -416,34 +459,52 @@ static inline uint32_t to_rgb(uint16_t c, int bright) {
 
 void ppu_render_line(Snes *s, int line) {
   Ppu *p = P;
+  int extra = p->wide;
   uint32_t *dst = &p->framebuffer[(line - 1) * SNES_WIDTH];
-  if (p->inidisp & 0x80) { memset(dst, 0, SNES_WIDTH * 4); return; }
+  uint32_t *wdst = NULL;                           /* widescreen row, index x + extra */
+  if (extra) {
+    int ww = SNES_WIDTH + 2 * extra;
+    wdst = &p->w->fb[(line - 1) * ww];
+  }
+  if (p->inidisp & 0x80) {
+    memset(dst, 0, SNES_WIDTH * 4);
+    if (wdst) memset(wdst, 0, (SNES_WIDTH + 2 * extra) * 4);
+    return;
+  }
   int bright = p->inidisp & 0x0F;
+
+  /* which columns this line covers */
+  const SnesWideHooks *hk = (extra && p->w) ? &p->w->hooks : NULL;
+  bool wide = extra && (!hk || !hk->line_wide || hk->line_wide(hk->user, line));
+  int x0 = wide ? -extra : 0, x1 = wide ? SNES_WIDTH + extra : SNES_WIDTH;
 
   static LayerLine L[NLAYERS];
   int mode = p->bgmode & 7;
   uint8_t used = p->tm | p->ts;
   if (mode == 7) {
     render_mode7(p, line, &L[L_BG1], &L[L_BG2]);
-    memset(L[L_BG3].opaque, 0, 256); memset(L[L_BG4].opaque, 0, 256);
+    memset(L[L_BG3].opaque, 0, LW); memset(L[L_BG4].opaque, 0, LW);
   } else {
     for (int l = 0; l < 4; l++) {
-      if (used & (1 << l)) render_bg(p, l, line, &L[l]);
-      else memset(L[l].opaque, 0, 256);
+      SnesBgSource src, *srcp = NULL;
+      if (wide && hk && hk->bg_source && hk->bg_source(hk->user, l, line, &src)) srcp = &src;
+      if (used & (1 << l)) render_bg(p, l, line, &L[l], x0, x1, srcp);
+      else memset(L[l].opaque, 0, LW);
     }
   }
-  if (used & 0x10) render_obj(p, line, &L[L_OBJ]);
-  else memset(L[L_OBJ].opaque, 0, 256);
+  if (used & 0x10) render_obj(p, line, &L[L_OBJ], x0, x1, wide);
+  else memset(L[L_OBJ].opaque, 0, LW);
 
-  static uint8_t win[6][256];
-  for (int l = 0; l < 6; l++) window_mask(p, l, win[l]);
+  static uint8_t win[6][LW];
+  for (int l = 0; l < 6; l++) window_mask(p, l, win[l], x0, x1);
 
   Slot order[16];
   int norder = priority_order(mode, p->bgmode & 8, order);
   uint16_t backdrop = p->cgram[0];
   uint16_t fixed = p->fixed_r | (p->fixed_g << 5) | (p->fixed_b << 10);
 
-  for (int x = 0; x < 256; x++) {
+  for (int x = x0; x < x1; x++) {
+    int i0 = x + OFS;
     /* main screen */
     int mlayer = L_BACK;
     uint16_t mc = backdrop;
@@ -451,9 +512,9 @@ void ppu_render_line(Snes *s, int line) {
     for (int i = 0; i < norder; i++) {
       int l = order[i].layer;
       if (!(p->tm & (1 << l))) continue;
-      if ((p->tmw & (1 << l)) && win[l][x]) continue;
-      if (!L[l].opaque[x] || L[l].prio[x] != order[i].prio) continue;
-      mlayer = l; mc = L[l].color[x]; mpal = L[l].objpal[x];
+      if ((p->tmw & (1 << l)) && win[l][i0]) continue;
+      if (!L[l].opaque[i0] || L[l].prio[i0] != order[i].prio) continue;
+      mlayer = l; mc = L[l].color[i0]; mpal = L[l].objpal[i0];
       break;
     }
     /* sub screen */
@@ -462,13 +523,13 @@ void ppu_render_line(Snes *s, int line) {
     for (int i = 0; i < norder; i++) {
       int l = order[i].layer;
       if (!(p->ts & (1 << l))) continue;
-      if ((p->tsw & (1 << l)) && win[l][x]) continue;
-      if (!L[l].opaque[x] || L[l].prio[x] != order[i].prio) continue;
-      slayer = l; sc = L[l].color[x];
+      if ((p->tsw & (1 << l)) && win[l][i0]) continue;
+      if (!L[l].opaque[i0] || L[l].prio[i0] != order[i].prio) continue;
+      slayer = l; sc = L[l].color[i0];
       break;
     }
 
-    bool cwin = win[5][x];
+    bool cwin = win[5][i0];
     int clip = (p->cgwsel >> 6) & 3, prevent = (p->cgwsel >> 4) & 3;
     bool black = clip == 3 || (clip == 1 && !cwin) || (clip == 2 && cwin);
     bool nomath = prevent == 3 || (prevent == 1 && !cwin) || (prevent == 2 && cwin);
@@ -491,11 +552,23 @@ void ppu_render_line(Snes *s, int line) {
       if (b > 31) b = 31;
       mc = r | (g << 5) | (b << 10);
     }
-    dst[x] = to_rgb(mc, bright);
+    uint32_t rgb = to_rgb(mc, bright);
+    if (x >= 0 && x < SNES_WIDTH) dst[x] = rgb;
+    if (wdst) wdst[x + extra] = rgb;
+  }
+  if (wdst && !wide) {                              /* narrow line: black margins */
+    memset(wdst, 0, extra * 4);
+    memset(wdst + extra + SNES_WIDTH, 0, extra * 4);
   }
 }
 
 void ppu_end_frame(Snes *s) {
-  memcpy(P->front, P->framebuffer, sizeof P->front);
-  if (!(P->inidisp & 0x80)) P->oamadd = P->oamadd_reload;
+  Ppu *p = P;
+  memcpy(p->front, p->framebuffer, sizeof p->front);
+  if (p->w) {
+    p->w->front_extra = p->wide;
+    if (p->wide) memcpy(p->w->front, p->w->fb, (size_t)(SNES_WIDTH + 2 * p->wide) * SNES_HEIGHT * 4);
+  }
+  p->wide = p->wide_next;                          /* a new width starts with a frame */
+  if (!(p->inidisp & 0x80)) p->oamadd = p->oamadd_reload;
 }

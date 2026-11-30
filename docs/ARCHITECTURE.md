@@ -99,13 +99,13 @@ map and unit data**, which enables:
 Pixel art at fractional zoom shimmers. The fix is to draw at a whole-number
 scale, then smoothly filter down or up to the final size.
 
-### Game logic changes needed for a wider view
+### Widescreen (done)
 
-- The game probably hides units and effects outside its 256-pixel screen; that
-  culling has to be widened.
-- Camera limits at map edges need adjusting.
-- The game may stop updating off-screen units *(to verify)*. If so, zoomed-out
-  views would show frozen units, and that logic needs changing.
+Implemented as a layer over the faithful renderer, without changing game
+logic: the core renders wider lines and asks the game layer where the extra
+columns come from (the level from the WRAM map, units the game culled from
+their object records). Off-screen units keep updating, so nothing is frozen.
+Details: [WIDESCREEN.md](WIDESCREEN.md). Zoom can build on the same pieces.
 
 ## Input
 

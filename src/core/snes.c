@@ -16,6 +16,7 @@ void snes_destroy(Snes *s) {
   if (!s) return;
   dsp_destroy(s->apu.dsp);
   native_free(s);
+  free(s->ppu.w);
   free(s->rom);
   free(s);
 }
@@ -119,6 +120,40 @@ void snes_audio_run(Snes *s, int samples) {
 }
 
 const uint32_t *snes_framebuffer(const Snes *s) { return s->ppu.front; }
+const uint16_t *snes_vram(const Snes *s) { return s->ppu.vram; }
+
+/* ---- widescreen ---- */
+static PpuWide *wide_state(Snes *s) {
+  if (!s->ppu.w) s->ppu.w = calloc(1, sizeof(PpuWide));
+  return s->ppu.w;
+}
+void snes_set_wide(Snes *s, int extra) {
+  if (extra < 0) extra = 0;
+  if (extra > SNES_WIDE_MAX) extra = SNES_WIDE_MAX;
+  if (extra && !wide_state(s)) extra = 0;
+  s->ppu.wide_next = extra;
+}
+int snes_wide(const Snes *s) { return s->ppu.wide_next; }
+const uint32_t *snes_wide_framebuffer(const Snes *s, int *width) {
+  const PpuWide *w = s->ppu.w;
+  if (!w || !w->front_extra) { if (width) *width = SNES_WIDTH; return s->ppu.front; }
+  if (width) *width = SNES_WIDTH + 2 * w->front_extra;
+  return w->front;
+}
+void snes_set_wide_hooks(Snes *s, const SnesWideHooks *hooks) {
+  PpuWide *w = wide_state(s);
+  if (!w) return;
+  if (hooks) w->hooks = *hooks;
+  else memset(&w->hooks, 0, sizeof w->hooks);
+}
+void snes_set_wide_sprites(Snes *s, const SnesSprite *spr, int n) {
+  PpuWide *w = wide_state(s);
+  if (!w) return;
+  if (n > SNES_WIDE_SPRITES_MAX) n = SNES_WIDE_SPRITES_MAX;
+  if (n < 0) n = 0;
+  memcpy(w->spr, spr, (size_t)n * sizeof *spr);
+  w->nspr = n;
+}
 
 void audio_push(Snes *s, int16_t l, int16_t r) {
   uint32_t cap = sizeof s->audio / sizeof s->audio[0] / 2;

@@ -30,6 +30,7 @@
   .sub { color: var(--muted); margin: 0 0 20px; }
   .stage { position: relative; background: #000; border-radius: 10px; overflow: hidden;
     aspect-ratio: 4 / 3; width: 100%; border: 1px solid var(--border); }
+  .stage.wide { aspect-ratio: 16 / 9; }
   canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; outline: none; touch-action: none; }
   .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 14px;
     align-items: center; justify-content: center; text-align: center; padding: 16px;
@@ -89,6 +90,7 @@
     body.touch main { max-width: none; padding: 0; }
     body.touch h1, body.touch .sub, body.touch .grid, body.touch footer { display: none; }
     body.touch .stage { width: auto; height: 100vh; height: 100dvh; margin: 0 auto; border-radius: 0; border: 0; }
+    body.touch .stage.wide { aspect-ratio: 4 / 3; }   /* the controls use the sides */
     body.touch .pad, body.touch .toolbar {
       --col: calc((100vw - 133.333vh) / 2);
       --u: min(48px, calc(var(--col) / 3.5), 13vh);
@@ -148,6 +150,7 @@
       <button data-speed="30" aria-pressed="false">×3</button>
     </span>
     <label><input type="checkbox" id="music" checked> Music at normal speed</label>
+    <label><input type="checkbox" id="wide" checked> Widescreen</label>
     <button class="fs" id="fullscreen">Full screen</button>
   </div>
 
@@ -185,7 +188,7 @@
       <ul>
         <li><kbd>Arrows</kbd> move · <kbd>Enter</kbd> Start · <kbd>Backspace</kbd> Select</li>
         <li><kbd>Z</kbd> B · <kbd>X</kbd> A · <kbd>A</kbd> Y · <kbd>S</kbd> X · <kbd>Q</kbd>/<kbd>W</kbd> L/R</li>
-        <li>Hold <kbd>Tab</kbd> to fast-forward · <kbd>F4</kbd> speed · <kbd>F11</kbd> full screen</li>
+        <li>Hold <kbd>Tab</kbd> to fast-forward · <kbd>F4</kbd> speed · <kbd>F6</kbd> widescreen · <kbd>F11</kbd> full screen</li>
         <li>Gamepads work too. On touchscreens, on-screen buttons appear.</li>
       </ul>
     </div>
@@ -295,19 +298,24 @@
 
   // ---- speed / music / full screen ----
   const speedButtons = Array.from(document.querySelectorAll("#speed button"));
-  const music = $("music");
+  const music = $("music"), wide = $("wide");
   let speed = parseInt(store.get("speed", "10"), 10) || 10;
   music.checked = store.get("music", "1") === "1";
+  wide.checked = store.get("wide", "1") === "1";
   function applySettings() {
     speedButtons.forEach((b) => b.setAttribute("aria-pressed", String(parseInt(b.dataset.speed, 10) === speed)));
+    $("stage").classList.toggle("wide", wide.checked);   /* the game widens to the stage's shape */
     if (!gameReady) return;
     Module._kaw_web_set_speed(speed);
     Module._kaw_web_set_music_normal(music.checked ? 1 : 0);
+    Module._kaw_web_set_wide(wide.checked ? 1 : 0);
   }
+  applySettings();
   speedButtons.forEach((b) => b.addEventListener("click", () => {
     speed = parseInt(b.dataset.speed, 10); store.set("speed", String(speed)); applySettings(); canvas.focus();
   }));
   music.addEventListener("change", () => { store.set("music", music.checked ? "1" : "0"); applySettings(); canvas.focus(); });
+  wide.addEventListener("change", () => { store.set("wide", wide.checked ? "1" : "0"); applySettings(); canvas.focus(); });
   $("fullscreen").addEventListener("click", async () => {
     const el = document.body.classList.contains("touch") ? document.documentElement : $("stage");
     try {

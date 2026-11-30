@@ -5,6 +5,7 @@
 #  2. translated code: verify mode on every level, no differences allowed
 #  3. translated code in normal play (-N on) with random input on every level:
 #     must not hang (time limit) or abandon natives (escapes)
+#  4. widescreen doesn't change the game: same WRAM with and without it
 #  --busy: also verify with random input on every level (slow, ~1 min per level)
 # usage: tests/regress.sh [--update | --busy]   (--update only after checking against MAME)
 set -e
@@ -47,6 +48,13 @@ for level in $levels; do
   if grep -q escapes "$out/busy_on_$level.log"; then echo "level $level: natives abandoned:"; grep escapes "$out/busy_on_$level.log"; fail=1; fi
 done
 [ $fail = 0 ] && echo "busy runs (-N on): OK"
+# 4. widescreen is drawing only
+for level in 1 25; do
+  a=$("$bin" "$rom" -l $level -n 3000 -R $level $start -S 2>/dev/null | grep '^wram')
+  b=$("$bin" "$rom" -l $level -n 3000 -R $level $start -S -W 96 2>/dev/null | grep '^wram')
+  if [ -z "$a" ] || [ "$a" != "$b" ]; then echo "level $level: widescreen changed the game state ($a / $b)"; fail=1; fi
+done
+[ $fail = 0 ] && echo "widescreen leaves the game unchanged: OK"
 if [ "$1" = "--busy" ]; then
   for level in $levels; do
     ( rc=0; timeout 1800 "$bin" "$rom" -N verify -l $level -n 7000 -R $level $start > "$out/busy_verify_$level.log" 2>&1 || rc=$?

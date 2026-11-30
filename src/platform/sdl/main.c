@@ -9,7 +9,9 @@
  * F11 or Alt+Enter = fullscreen, F2 = plug the SNES Mouse into port 1
  * (experimental), F3 = toggle 4:3 / square pixels, F4 = speed (x1, x1.5, x2,
  * x3), hold Tab = fast-forward (x3), F5 = music at normal speed / everything
- * sped up, Esc = quit (desktop).
+ * sped up, F6 = widescreen on / off, Esc = quit (desktop).
+ * Widescreen (on by default) widens the view to the window's shape;
+ * KAW_WIDE=off | fit | <pixels per side> sets it from the environment.
  * Gamepads work automatically (SNES layout: south = B, east = A, west = Y,
  * north = X).
  */
@@ -29,6 +31,8 @@
 #endif
 
 #define FRAME_RATE 60.0988   /* NTSC SNES */
+#define TEX_W (SNES_WIDTH + 2 * SNES_WIDE_MAX)
+enum { WIDE_OFF = 0, WIDE_FIT = -1 };   /* app.wide: or a fixed number of pixels per side */
 
 typedef struct {
   SDL_Window *window;
@@ -53,6 +57,8 @@ typedef struct {
   double frame_acc, sample_acc;
   uint64_t notice_until;   /* show the speed notice until (ns) */
   uint16_t touch_buttons;  /* from the web page's on-screen pad */
+  int wide;                /* WIDE_OFF, WIDE_FIT or pixels per side */
+  int wide_applied;        /* margin currently asked of the core */
 } App;
 
 static App app;
@@ -111,6 +117,7 @@ EMSCRIPTEN_KEEPALIVE void kaw_web_set_speed(int tenths) { app.speed = tenths / 1
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_fast_forward(int on) { app.fast_forward = on != 0; }
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_music_normal(int on) { app.music_normal = on != 0; }
 EMSCRIPTEN_KEEPALIVE double kaw_web_frame_count(void) { return (double)app.frames_run; }   /* tests */
+EMSCRIPTEN_KEEPALIVE void kaw_web_set_wide(int on) { app.wide = on ? WIDE_FIT : WIDE_OFF; }
 #else
 static void SDLCALL on_file_chosen(void *user, const char *const *files, int filter) {
   (void)user; (void)filter;
@@ -185,7 +192,7 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   }
   SDL_SetRenderVSync(app.renderer, 1);
   app.texture = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING,
-                                  SNES_WIDTH, SNES_HEIGHT);
+                                  TEX_W, SNES_HEIGHT);
   SDL_SetTextureScaleMode(app.texture, SDL_SCALEMODE_NEAREST);
 
   SDL_AudioSpec spec = { SDL_AUDIO_S16, 2, SNES_AUDIO_RATE };
@@ -204,6 +211,11 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   }
   app.speed = 1.0;
   app.music_normal = true;
+  app.wide = WIDE_FIT;
+  {
+    const char *wv = SDL_getenv("KAW_WIDE");
+    if (wv) app.wide = !SDL_strcmp(wv, "off") ? WIDE_OFF : !SDL_strcmp(wv, "fit") ? WIDE_FIT : SDL_atoi(wv);
+  }
   if (SDL_getenv("KAW_SPEED")) app.speed = SDL_atof(SDL_getenv("KAW_SPEED"));   /* testing aid */
   snprintf(app.status, sizeof app.status, "Choose your King Arthur's World (USA) ROM");
 #ifndef __EMSCRIPTEN__
@@ -224,15 +236,26 @@ static void draw_frame(void) {
   SDL_SetRenderDrawColor(app.renderer, 0, 0, 0, 255);
   SDL_RenderClear(app.renderer);
   if (app.running) {
-    SDL_UpdateTexture(app.texture, NULL, snes_framebuffer(app.snes), SNES_WIDTH * 4);
     int w, h;
     SDL_GetRenderOutputSize(app.renderer, &w, &h);
-    /* faithful mode: the SNES image is shown at 4:3 (or with square pixels) */
-    float aspect = app.square_pixels ? (256.0f / 224.0f) : (4.0f / 3.0f);
+    /* the SNES image is shown at 4:3 (or with square pixels): a pixel is 7:6
+     * wide. Widescreen adds as many columns as the window's shape allows. */
+    float par = app.square_pixels ? 1.0f : 7.0f / 6.0f;
+    int extra = app.wide;
+    if (app.wide == WIDE_FIT && h > 0) extra = (int)SDL_ceilf(((float)w / (float)h * SNES_HEIGHT / par - SNES_WIDTH) / 2);
+    if (extra < 0) extra = 0;
+    if (extra > SNES_WIDE_MAX) extra = SNES_WIDE_MAX;
+    if (extra != app.wide_applied) { kaw_wide_set(app.snes, extra); app.wide_applied = extra; }
+    int fw;
+    const uint32_t *fb = snes_wide_framebuffer(app.snes, &fw);
+    SDL_Rect area = { 0, 0, fw, SNES_HEIGHT };
+    SDL_UpdateTexture(app.texture, &area, fb, fw * 4);
+    float aspect = (float)fw * par / SNES_HEIGHT;
     float dw = (float)w, dh = dw / aspect;
     if (dh > h) { dh = (float)h; dw = dh * aspect; }
     SDL_FRect dst = { (w - dw) / 2, (h - dh) / 2, dw, dh };
-    SDL_RenderTexture(app.renderer, app.texture, NULL, &dst);
+    SDL_FRect src = { 0, 0, (float)fw, SNES_HEIGHT };
+    SDL_RenderTexture(app.renderer, app.texture, &src, &dst);
     double sp = current_speed();
     if (sp != 1.0 || SDL_GetTicksNS() < app.notice_until) {
       char t[48];
@@ -357,6 +380,7 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
       app.speed = levels[(k + 1) % 4];
       app.notice_until = SDL_GetTicksNS() + 2000000000ull;
     }
+    if (e->key.scancode == SDL_SCANCODE_F6) app.wide = app.wide ? WIDE_OFF : WIDE_FIT;
     if (e->key.scancode == SDL_SCANCODE_F5) { app.music_normal = !app.music_normal; app.notice_until = SDL_GetTicksNS() + 2000000000ull; }
     if (e->key.scancode == SDL_SCANCODE_TAB) app.fast_forward = true;
     break;

@@ -121,7 +121,7 @@ void kaw_cursor_move(Snes *s) {
     wr_f(r, r->x, 0x16, v); nat_nz16(s, v);
   }
   jsl_keep(r, 0x0EED79);                                       /* EE24 */
-clamp_pos:                                                     /* EE28 */
+clamp_pos:;                                                    /* EE28 */
   uint16_t original = 0;
   if (!clamp(r, 0x04, 0x00C2, 0x18, 0x1A)) original = 0xEE38;
   else if (!clamp(r, 0x00, 0x00D4, 0x14, 0x16)) original = 0xEE5E;

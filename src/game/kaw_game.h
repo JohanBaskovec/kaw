@@ -5,6 +5,9 @@
 
 /* Registers every translated function with the core (see snes_set_native). */
 void kaw_install_natives(Snes *s);
+/* Widescreen (src/game/wide.c): extra pixels per side, 0 = off (faithful). */
+void kaw_wide_install(Snes *s);
+void kaw_wide_set(Snes *s, int extra);
 
 /* translated routines, named after what they do; the comment at each
  * definition gives the original address */
