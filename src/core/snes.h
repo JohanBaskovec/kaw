@@ -164,6 +164,15 @@ void snes_set_native(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, 
  * reaches one of them. */
 void snes_set_native_jump(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, unsigned flags,
                           const uint32_t *exits, int nexits);
+/* For a few instructions that leave by an indirect jump (no fixed exit):
+ * verify mode runs the original for exactly `steps` instructions. */
+void snes_set_native_steps(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, unsigned flags, int steps);
+/* A guard is asked at each call: false = run the original this time (as
+ * when native code is off; not verified). For routines whose original can
+ * take a path that waits for frames, which native code (VBlank is held
+ * while it runs) and verify mode can't. */
+typedef bool (*SnesNativeGuard)(Snes *s);
+void snes_set_native_guard(Snes *s, uint32_t addr, SnesNativeGuard guard);
 void snes_set_native_mode(Snes *s, SnesNativeMode mode);
 SnesNativeMode snes_native_mode(const Snes *s);
 typedef void (*SnesReportFn)(void *user, const char *msg);
@@ -198,6 +207,8 @@ uint64_t snes_frame_count(const Snes *s);
 /* Optional profile: master cycles spent per instruction, accumulated into
  * counts[] indexed by LoROM file offset (len = ROM size). NULL turns it off. */
 void snes_set_profile(Snes *s, uint32_t *counts, size_t len);
+/* master cycles of DMA transfers while profiling (not in the counts) */
+uint64_t snes_profile_dma(const Snes *s);
 
 /* Optional per-instruction trace callback (for comparing against MAME). */
 typedef void (*SnesTraceFn)(void *user, const char *line);

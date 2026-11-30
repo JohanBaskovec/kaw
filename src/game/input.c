@@ -41,3 +41,94 @@ void kaw_input_mode(Snes *s) {
   }
   nat_rtl(s);
 }
+
+/* flags as a load / logic op leaves them (N, Z) */
+static uint16_t nz(Snes *s, uint16_t v) { nat_nz16(s, v); return v; }
+/* cmp #m (C, N, Z) */
+static void cmp_imm(Snes *s, uint16_t a, uint16_t m) { nat_setp(s, FLAG_C, a >= m); nat_nz16(s, (uint16_t)(a - m)); }
+/* clc ; adc #m and sec ; sbc #m on a direct-page word (C, V, N, Z) */
+static void dp_add(Snes *s, int off, uint16_t m, bool sub) {
+  uint16_t a = dp_get(s, off), r;
+  if (sub) { r = (uint16_t)(a - m); nat_setp(s, FLAG_C, a >= m); nat_setp(s, FLAG_V, (a ^ m) & (a ^ r) & 0x8000); }
+  else { uint32_t t = (uint32_t)a + m; r = (uint16_t)t; nat_setp(s, FLAG_C, t > 0xFFFF); nat_setp(s, FLAG_V, ~(a ^ m) & (a ^ r) & 0x8000); }
+  dp_set(s, off, r);
+  s->cpu.a = nz(s, r);
+}
+/* lda $f8 ; ora #bit ; sta $f8 (the button is now held) */
+static void hold(Snes *s, uint16_t bit) { s->cpu.a = nz(s, (uint16_t)(dp_get(s, DP_JOY_HELD) | bit)); dp_set(s, DP_JOY_HELD, s->cpu.a); }
+
+/* the joypad routine runs as original code when B is newly pressed: then
+ * 04:C48D may start a unit action (0E:9302) that waits for frames */
+bool kaw_joypad_guard(Snes *s) { return !(dp_get(s, DP_JOY) & SNES_PAD_B); }
+
+/* 04:C356: the joypad, in a level (the rest of 04:C33F, jsr, each frame).
+ * 04:C33F itself (original) first keeps only newly pressed buttons in dp $F6
+ * (taking out those already held, dp $F8) and on Start calls the pause
+ * (0E:93A6); the pause runs over many frames, which native code can't (nor
+ * can verify mode check it), so the native part starts after it. Then:
+ *   in camera mode 2: 04:C5C7 only
+ *   in camera mode 1: L / R scroll the camera (both: up / down) and free it
+ *          (camera mode 6)
+ *   Y: 04:C4DB;  A: with left / right, the previous / next unit type
+ *          (04:D200 / 04:D221);  left / right: 04:C029 / 04:C034;
+ *          up / down: 04:BFE1 / 04:BFE5
+ *   then 04:C48D.
+ * The routines it calls get A and the flags as from the original. */
+void kaw_joypad(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->x = dp_get(s, DP_LEADER);
+  nat_setp(s, FLAG_C, c->x == 0xFFFF); nat_nz16(s, (uint16_t)(c->x + 1));   /* cpx #$ffff */
+  if (c->x == 0xFFFF) { c->pc = 0xC35D; return; }        /* no leader (never seen: original) */
+  uint16_t mode = c->a = wram_get(s, W_CAMERA_MODE);
+  cmp_imm(s, mode, 2);
+  if (mode == 2) { nat_call_near(s, 0xC5C7); nat_rts(s); return; }
+  if (mode == 1) {                                       /* (cmp #1 matched: C=1, Z=1) */
+    cmp_imm(s, mode, 1);
+    c->a = nz(s, dp_get(s, DP_JOY) & 0x0030);            /* L / R */
+    if (c->a) {
+      bool both = c->a == 0x0030;
+      cmp_imm(s, c->a, 0x0030);
+      wram_set(s, W_CAMERA_MODE, 6);
+      if (both) {
+        if (dp_get(s, DP_JOY) & SNES_PAD_UP) { dp_add(s, DP_CAMERA_Y, 4, true); dp_set(s, DP_JOY, c->a = nz(s, dp_get(s, DP_JOY) & ~SNES_PAD_UP)); }
+        else if (dp_get(s, DP_JOY) & SNES_PAD_DOWN) { dp_add(s, DP_CAMERA_Y, 4, false); dp_set(s, DP_JOY, c->a = nz(s, dp_get(s, DP_JOY) & ~SNES_PAD_DOWN)); }
+        else c->a = nz(s, dp_get(s, DP_JOY) & SNES_PAD_DOWN);
+      } else {
+        dp_add(s, DP_CAMERA_X, 4, (dp_get(s, DP_JOY) & 0x0020) != 0);
+      }
+    }
+  } else {
+    cmp_imm(s, mode, 1);
+  }
+  uint16_t j = dp_get(s, DP_JOY);                        /* C3E3 */
+  c->a = nz(s, j & SNES_PAD_Y);
+  if (c->a) { nat_call_near(s, 0xC4DB); nat_rts(s); return; }
+  c->a = nz(s, j & SNES_PAD_A);
+  if (c->a) {
+    wram_set(s, W7F(0x646B), 1);
+    wram_set(s, W7F(0x646D), 0x17);
+    c->a = 0x17;
+    uint32_t sel = ((uint32_t)c->db << 16) | 0x011A;
+    if (j & SNES_PAD_LEFT) {
+      hold(s, SNES_PAD_LEFT);
+      nat_w16(s, sel, nz(s, (uint16_t)(nat_r16(s, sel) - 1)));
+      nat_call_long(s, 0x04D200);
+    } else if (j & SNES_PAD_RIGHT) {
+      hold(s, SNES_PAD_RIGHT);
+      nat_w16(s, sel, nz(s, (uint16_t)(nat_r16(s, sel) + 1)));
+      nat_call_long(s, 0x04D221);
+    } else {
+      c->a = nz(s, j & SNES_PAD_RIGHT);
+    }
+  } else if ((c->a = nz(s, j & (SNES_PAD_LEFT | SNES_PAD_RIGHT)))) {
+    c->a = nz(s, c->a & SNES_PAD_RIGHT);
+    if (c->a) { hold(s, SNES_PAD_RIGHT); nat_call_near(s, 0xC029); }
+    else { hold(s, SNES_PAD_LEFT); nat_call_near(s, 0xC034); }
+  } else if ((c->a = nz(s, j & (SNES_PAD_UP | SNES_PAD_DOWN)))) {
+    c->a = nz(s, c->a & SNES_PAD_UP);
+    if (c->a) { nat_call_long(s, 0x04BFE1); hold(s, SNES_PAD_UP); }
+    else { nat_call_long(s, 0x04BFE5); hold(s, SNES_PAD_DOWN); }
+  }
+  nat_call_near(s, 0xC48D);
+  nat_rts(s);
+}

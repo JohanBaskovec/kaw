@@ -142,6 +142,10 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `04:C595`, `04:C564` | `kaw_find_free_entry`, `kaw_check_lists` (`units.c`) | ~62,000 / ~30,000 | search 4 unit lists for a free entry, then `0E:932E` |
 | `04:D0C6`, `04:CED4` | `kaw_status_counts_setup`, `kaw_status_icons` (`hud.c`) | ~6,700 each | status bar counters for the camera mode / leader type; leader health and state icons. Blocks never seen in play hand over to the original (`continue_original`) |
 | `0E:82CE` | `kaw_frame_timers` (`timers.c`) | ~30,000 | the gameplay loop's per-frame timers |
+| `00:80DB`, `00:82D0`, `00:83A9`, `00:8347`, `00:8377` | `kaw_vblank_*` (`vblank.c`) | ~19,000 / ~19,000 / ~6,700 / 15 / 51 | the VBlank handler's uploads: level rows (23 DMAs) and sprites, streaming, status bar; same register writes in the same order (the core charges DMA time on `$420B` from native code too); the widescreen hooks run at their points (`nat_exec_hooks`); `00:8478` (parallax scroll) folded in. The entry `00:801E` and the end `00:802E` (auto-read wait, `rti`) stay original |
+| `0E:8778`, `0E:878A` | `kaw_run_handler2`, `kaw_object_done` (`effects.c`) | ~540,000 / ~15 | the object loop's stubs: run the secondary handler (indirect jump: verified by instruction count, `snes_set_native_steps`); object done |
+| `04:D200`, `04:CBC1`, `04:CCD9`, `0E:E258`, `0F:EB33`, `0E:FCB1`, `0F:F3E1`, `0E:9360`, `0E:84F3` | (`mainloop.c`, `timers.c`) | ~1,500 per level each | small routines the gameplay loop calls each frame (unit selection, two dispatch tables, call wrappers, the camera's map address, scroll values, counters) |
+| `04:C356` | `kaw_joypad` (`input.c`) | ~28,000 | the joypad in a level (the rest of `04:C33F` after its pause check): camera scroll with L / R, Y, A + left / right (unit type), left / right, up / down, then `04:C48D`. Guarded (`snes_set_native_guard`): when B is newly pressed it runs as original code, because `04:C48D` can then start a unit action that waits for frames |
 | `04:D046` | `kaw_hud_counts` | ~4,900 (4 busy levels) | status bar unit counters (two digit tiles each); written clean from the start (names, no flag emulation, exact A/X/Y/flags at exit for the original routine that follows); both paths shown exercised by planted bugs. The first piece of the "no interpreter" order (a per-frame callee) |
 | `0E:B309` | `kaw_turn_at_edge` | ~195,000 | handler tail: turn at walls / gaps (jump-entered) |
 | `0E:8D29`, `0E:88BA` | `kaw_move`, `kaw_fly` | ~134,000 / ~5,700 | position += velocity; flying-object handler |
@@ -190,12 +194,31 @@ call), so each wait becomes a resume point:
   loop (as object handlers end by jumping to `0E:877D`), so native and
   interpreted parts keep working together at every step.
 
-**VBlank handlers** (`00:801E`, `00:8045`, `00:80DB`, …) need care beyond a
-plain translation: they wait for the joypad auto-read (`$4212`), which takes
-emulated time that native code doesn't spend (the native version must let
-time pass, `nat_charge`, or read the result directly), and the widescreen
-layer hooks two addresses inside them (`00:80E2`, `00:827D`), so a native
-version must call those hooks at the same points. Also a routine that waits
+**VBlank handlers**: their uploads are native (`vblank.c`); the entry
+(`00:801E`, `00:8045`) and the end (`00:802E`: it waits for the joypad
+auto-read, `$4212`, which takes emulated time native code doesn't spend)
+stay original for now. The widescreen layer's hooks inside them (`00:80E2`,
+`00:827D`) are run by the natives at the same points (`nat_exec_hooks`).
+
+**Routines that wait for frames** can't run inside native code (VBlank is
+held while it runs) nor be checked by verify mode (the reference run holds
+VBlank too). Three ways around it, all used: start the native after the
+wait (`04:C356`, after `04:C33F`'s pause call), hand the rest of a routine to
+the original (`continue_original`), or a **guard** (`snes_set_native_guard`)
+that makes the call run as original code when it could reach the wait. If
+native code's call to original code runs 50M instructions, the core reports
+it (it's almost always such a wait); this is how the B-button path above was
+found.
+
+**Measuring**: `profile.py` counts DMA time apart (the core counts it,
+whether interpreted or native code started the transfer; profiles end with
+that count) and treats the auto-read wait like the VBlank waits (idle).
+After the VBlank uploads, the loop's small callees and the joypad: whole
+session 4.9 s interpreted of 85.9 s (`-N off`), **~94.3% native**; four busy
+levels from frame 2000: 7.1 s (11.3 s before this batch). Largest left:
+`0D:F2A8`'s arrival part (grid walker), `00:801E` (VBlank entry / end), the
+gameplay loop itself (`0E:8219`, listed under `0E:81B4`), `0E:B3EC`, level
+loading (`04:B6C0`, `0D:F781`), `0E:9014`. Also a routine that waits
 for frames (the pause, the menus) can't be called from native code, as VBlank
 is held while native code runs: such calls stay original
 (`continue_original` hands the rest of a routine back to the original).

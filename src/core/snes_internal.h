@@ -193,6 +193,7 @@ struct Snes {
   uint32_t *profile;          /* optional: master cycles per ROM offset */
   size_t profile_len;
   uint64_t profile_nested;    /* cycles of nested instructions (native calls) */
+  uint64_t profile_dma;       /* cycles of DMA transfers, wherever they were started */
 };
 
 /* bus.c */

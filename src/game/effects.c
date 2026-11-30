@@ -318,3 +318,25 @@ void kaw_maybe_sparkle(Snes *s) {
   nat_nz16(s, c->a);
   nat_rts(s);
 }
+
+/* 0E:8778: run the object's secondary handler: X = the current object (dp
+ * $59), jmp ($001C,x) (the pointer read through bank 0E, i.e. the object's
+ * field in WRAM). Verified by instruction count (snes_set_native_steps). */
+void kaw_run_handler2(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = dp_get(s, DP_CUR_OBJ);
+  c->x = o;
+  nat_nz16(s, o);
+  c->pc = nat_r16(s, 0x0E0000 + (uint16_t)(0x001C + o));
+}
+
+/* 0E:878A: an object done for this frame: 7F:6709 = $9DF6, 0E:9D32, next
+ * object. */
+void kaw_object_done(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = 0x9DF6;
+  nat_nz16(s, c->a);
+  wram_set(s, W7F(0x6709), 0x9DF6);
+  nat_call_near(s, 0x9D32);
+  jump_to(s, CODE_NEXT_OBJECT);
+}

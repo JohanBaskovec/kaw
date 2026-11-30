@@ -40,6 +40,7 @@ static void dma_write_a(Snes *s, uint32_t addr, uint8_t v) {
 
 void dma_start(Snes *s, uint8_t mask) {
   if (!mask) return;
+  uint64_t m0 = s->master;
   bus_advance(s, 8);                   /* DMA setup */
   for (int ch = 0; ch < 8; ch++) {
     if (!(mask & (1 << ch))) continue;
@@ -57,6 +58,10 @@ void dma_start(Snes *s, uint8_t mask) {
       count--;
     }
     c->das = 0;
+  }
+  if (s->profile) {                    /* profiling: DMA time apart from the instruction (or native) */
+    s->profile_dma += s->master - m0;
+    s->profile_nested += s->master - m0;
   }
 }
 

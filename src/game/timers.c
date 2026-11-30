@@ -28,3 +28,16 @@ void kaw_frame_timers(Snes *s) {
   nat_nz16(s, v);
   nat_rts(s);
 }
+
+/* 0E:84F3 (jsr): dp $DC counts 0..199 round; 7F:65FF counts down to 0 (that
+ * step never ran in testing: left to the original). */
+void kaw_frame_counters(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t n = (uint16_t)(dp_get(s, 0xDC) + 1);
+  nat_setp(s, FLAG_C, n >= 0x00C8);                 /* cmp #$00c8 */
+  dp_set(s, 0xDC, n == 0x00C8 ? 0 : n);
+  c->a = wram_get(s, W7F(0x65FF));
+  nat_nz16(s, c->a);
+  if (c->a) { c->pc = 0x8506; return; }             /* (never seen: original) */
+  nat_rts(s);
+}

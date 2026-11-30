@@ -330,7 +330,12 @@ int main(int argc, char **argv) {
   }
   if (profile) {
     FILE *pf = fopen(profile_path, "wb");
-    if (pf) { fwrite(profile, sizeof *profile, size, pf); fclose(pf); }
+    if (pf) {
+      fwrite(profile, sizeof *profile, size, pf);
+      uint64_t dma = snes_profile_dma(s);      /* appended: DMA cycles (profile.py) */
+      fwrite(&dma, sizeof dma, 1, pf);
+      fclose(pf);
+    }
     free(profile);
   }
   if (trace_file) fclose(trace_file);

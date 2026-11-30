@@ -30,8 +30,9 @@ for f in _g.glob(os.path.join(ROOT, "work", "dis", "bank_*.asm")):
             entries[a >> 16].append(a & 0xFFFF)
 for b in entries: entries[b] = sorted(set(entries[b]))
 
-# VBlank wait loops ("lda $aa ; [cmp ...] ; bcc/beq back") are idle time, not
-# work: find them in the listings and report them separately.
+# VBlank wait loops ("lda $aa ; [cmp ...] ; bcc/beq back") and the joypad
+# auto-read wait ("lda $4212 ; and #1 ; bne back") are idle time, not work:
+# find them in the listings and report them separately.
 import glob, re
 listing = {}
 for f in glob.glob(os.path.join(ROOT, "work", "dis", "bank_*.asm")):
@@ -40,7 +41,7 @@ for f in glob.glob(os.path.join(ROOT, "work", "dis", "bank_*.asm")):
         if m: listing[int(m.group(1), 16)] = (len(m.group(2).split()), m.group(3).strip())
 wait = set()
 for a, (n, text) in listing.items():
-    if text != "lda $aa": continue
+    if text not in ("lda $aa", "lda $4212"): continue
     seq, b = [a], a + n
     for _ in range(2):
         if b not in listing: break
@@ -53,14 +54,20 @@ for a, (n, text) in listing.items():
 
 def rom_off(a): return ((a >> 16) & 0x7F) << 15 | (a & 0x7FFF)
 wait_offs = {rom_off(a) for a in wait}
-# DMA transfers stall the CPU; that time is charged to the store that starts
-# them (sta $420b). It can't be reduced by translating, so it's reported apart.
+# DMA transfers stall the CPU. It can't be reduced by translating, so it's
+# reported apart: newer profiles end with the DMA cycles (counted by the core,
+# whether interpreted or native code started the DMA); in older ones the time
+# is charged to the store that starts them (sta $420b).
 dma_offs = {rom_off(a) for a, (n, text) in listing.items() if re.match(r"st[axyz] \$420b$", text)}
 
 total = collections.Counter()
 idle = dma = 0
 for path in args:
-    prof = array.array("I"); prof.frombytes(open(path, "rb").read())
+    data = open(path, "rb").read()
+    prof = array.array("I"); prof.frombytes(data[:len(data) // 4 * 4])
+    if len(data) % (4 * 1024) == 8:              # appended uint64: DMA cycles
+        dma += int.from_bytes(data[-8:], "little")
+        prof = prof[:-2]
     for off, cyc in enumerate(prof):
         if not cyc: continue
         if off in wait_offs:

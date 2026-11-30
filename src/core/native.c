@@ -29,6 +29,8 @@ typedef struct {
   unsigned flags;
   uint64_t calls, verified, mismatches, escapes;
   uint32_t exits[4]; int nexits;  /* jump-entered code: where it leaves (else returns) */
+  int steps;                      /* or: it leaves after this many instructions (verify) */
+  SnesNativeGuard guard;          /* optional: false = run the original this time */
 } Native;
 
 typedef struct {
@@ -84,7 +86,7 @@ void snes_set_native(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, 
     t->capnat = t->capnat ? t->capnat * 2 : 64;
     t->nat = realloc(t->nat, t->capnat * sizeof(Native));
   }
-  t->nat[t->nnat++] = (Native){ addr, fn, name, flags, 0, 0, 0, 0, {0}, 0 };
+  t->nat[t->nnat++] = (Native){ addr, fn, name, flags, 0, 0, 0, 0, {0}, 0, 0, NULL };
   setbit(t, addr);
 }
 
@@ -98,6 +100,19 @@ void snes_set_native_jump(Snes *s, uint32_t addr, SnesNativeFn fn, const char *n
     for (int j = 0; j < nexits; j++) t->nat[i].exits[j] = exits[j] & 0xFFFFFF;
     t->nat[i].nexits = nexits;
   }
+}
+
+void snes_set_native_steps(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, unsigned flags, int steps) {
+  snes_set_native(s, addr, fn, name, flags);
+  struct NativeTable *t = s->natives;
+  for (int i = 0; i < t->nnat; i++)
+    if (t->nat[i].addr == (addr & 0xFFFFFF)) t->nat[i].steps = steps;
+}
+
+void snes_set_native_guard(Snes *s, uint32_t addr, SnesNativeGuard guard) {
+  struct NativeTable *t = table(s);
+  for (int i = 0; i < t->nnat; i++)
+    if (t->nat[i].addr == (addr & 0xFFFFFF)) t->nat[i].guard = guard;
 }
 
 void snes_set_exec_hook(Snes *s, uint32_t addr, SnesExecHook fn, void *user) {
@@ -260,7 +275,9 @@ static void verify(Snes *s, Native *n) {
   CallEnd end = call_end(s, n);
   s->in_shadow = true;
   cpu_step(s);                              /* the first instruction (at the entry, not dispatched) */
-  bool ok = run_to_end(s, &end);
+  bool ok = true;
+  if (n->steps) for (int k = 1; k < n->steps; k++) cpu_step(s);
+  else ok = run_to_end(s, &end);
   s->in_shadow = false;
   save(s, snapA, dspA);
   if (!ok) {
@@ -274,7 +291,7 @@ static void verify(Snes *s, Native *n) {
     run_native(s, n);
     /* a native may end by jumping into original code that finishes the call
      * (with the original's stack frames); run that too */
-    bool done = run_to_end(s, &end);
+    bool done = n->steps ? true : run_to_end(s, &end);
     t->depth--;
     if (!done) report(t, "%s (%06X): the native version didn't finish", n->name, n->addr);
     /* compare native state (s) with the original's (snapA); time isn't compared */
@@ -291,6 +308,13 @@ static void verify(Snes *s, Native *n) {
   s->cpu.nmi_pending = s->cpu.nmi_pending || nmi;
 }
 
+void nat_exec_hooks(Snes *s, uint32_t addr) {
+  struct NativeTable *t = s->natives;
+  if (!t || !bit(t, addr & 0xFFFFFF)) return;
+  for (int i = 0; i < t->nhooks; i++)
+    if (t->hooks[i].addr == (addr & 0xFFFFFF)) t->hooks[i].fn(s, t->hooks[i].user);
+}
+
 bool native_dispatch(Snes *s, uint32_t pc24) {
   struct NativeTable *t = s->natives;
   if (!bit(t, pc24)) return false;
@@ -302,6 +326,7 @@ bool native_dispatch(Snes *s, uint32_t pc24) {
     if (n->addr != pc24) continue;
     if (n->flags & SNES_NATIVE_ALWAYS) { n->calls++; run_native(s, n); return true; }
     if (!translations) return false;
+    if (n->guard && !n->guard(s)) return false;  /* this time the original runs (not verified) */
     n->calls++;
     if (s->native_mode == SNES_NATIVE_VERIFY) verify(s, n);
     else run_native(s, n);
@@ -326,8 +351,12 @@ static void call_original(Snes *s, uint32_t addr, bool jsl) {
   c->pc = (uint16_t)addr;
   bool nmi = c->nmi_pending;
   c->nmi_pending = false;
+  uint64_t steps = 0;
   while (!(c->pc == pc && c->pb == pb && c->s == sp_after)) {
     cpu_step(s);
+    if (++steps == 50000000ull)          /* (VBlank is held here: original code that waits for it never ends) */
+      report(s->natives, "native code's call to %06X has run 50M instructions, now at %02X:%04X: does it wait for a frame?",
+             addr & 0xFFFFFF, c->pb, c->pc);
     if (c->s > sp_after && s->natives->nrunning > 0) {
       /* the original code unwound past the caller's frame: abandon the
        * native function (it can't continue) and let the interpreter go on */
