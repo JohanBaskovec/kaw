@@ -121,6 +121,9 @@ work now runs as native C**. Of the rest, ~30% is the VBlank DMA handler
 | `04:CD69` | `kaw_hud_update` | ~29,000 | per-frame status bar update (buffer `7F:5270`) |
 | `0E:B309` | `kaw_turn_at_edge` | ~195,000 | handler tail: turn at walls / gaps (jump-entered) |
 | `0E:8D29`, `0E:88BA` | `kaw_move`, `kaw_fly` | ~134,000 / ~5,700 | position += velocity; flying-object handler |
+| `0D:ECE0` | `kaw_cursor_move` | ~6,500 (mouse and joypad runs) | selection cursor: follows the mouse, or glides to the nearest unit in the pressed direction; the edge clamps at the right/bottom stay original (never ran) |
+| `0E:890B` | `kaw_fall` | ~35,000 | falling / thrown objects (gravity, landing); rare blocks stay original |
+| `0E:BD56` | `kaw_spawn` | ~15,000 | create an object from a template (`04:9EA6`, 24 words) |
 | `0E:A257` | `kaw_follow_waypoint` | ~110,000 (4 busy levels) | unit pathfinding over the waypoint graph at `0B:E39A` |
 
 ### Coverage
@@ -171,9 +174,13 @@ Lessons so far:
 - Carries can survive across loop iterations and even from called routines
   (`04:B915`'s `adc $23` without `clc`); track them.
 
-Next candidates (share of the remaining interpreted gameplay work):
-`00:8074` (10%, bank 00 frame code), `0D:ECE0` (4%), `0E:890B` (handler next
-to `0E:88BA`, 3.6%), `0E:B3EC`, `0F:EB37`, `0D:F2A8`, `0E:BD56` (2% each).
+`tools/analysis/profile.py` reports DMA time (charged to `sta $420b`)
+separately: it can't be reduced. Of the rest, the NMI handler `00:801E`
+mostly waits for the joypad read.
+
+Next candidates (share of the remaining non-DMA work): `0E:B3EC`, `0F:EB37`,
+`0D:F2A8` (~4% each), `0E:94B1`, `04:D046`, `04:D0C6`, `0E:B948`, `04:B6C0`,
+`0E:81B4` (2-3% each).
 
 New translated code can use the helpers in `src/game/kaw_util.h` (register
 mirror, object fields, DB-relative memory, `call_near` that hands registers to

@@ -45,6 +45,7 @@ add_library(kaw_game STATIC
   src/game/handlers.c
   src/game/collide.c
   src/game/hud.c
+  src/game/cursor.c
 )
 target_include_directories(kaw_game PUBLIC src/game)
 target_link_libraries(kaw_game PUBLIC kaw_core)

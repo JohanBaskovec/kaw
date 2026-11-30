@@ -72,6 +72,7 @@ static inline uint16_t op_ora(Regs *r, uint16_t v) { return op_lda(r, r->a | v);
 static inline uint16_t op_eor(Regs *r, uint16_t v) { return op_lda(r, r->a ^ v); }
 static inline uint16_t op_adc(Regs *r, uint16_t v) { return r->a = nat_adc16(r->s, r->a, v, f_c(r)); }
 static inline uint16_t op_sbc(Regs *r, uint16_t v) { return r->a = nat_adc16(r->s, r->a, (uint16_t)~v, f_c(r)); }
+static inline void op_bit_imm(Regs *r, uint16_t v) { nat_setp(r->s, FLAG_Z, (r->a & v) == 0); }   /* bit #imm: Z only */
 static inline uint16_t op_lsr(Regs *r) { nat_setp(r->s, FLAG_C, r->a & 1); return op_lda(r, r->a >> 1); }
 static inline uint16_t op_asl(Regs *r) { nat_setp(r->s, FLAG_C, r->a & 0x8000); return op_lda(r, (uint16_t)(r->a << 1)); }
 static inline void op_cmp_v(Regs *r, uint16_t reg, uint16_t v) {      /* cmp / cpx / cpy */

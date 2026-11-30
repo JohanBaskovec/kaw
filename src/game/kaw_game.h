@@ -30,7 +30,10 @@ void kaw_collide(Snes *s);             /* 0E:C107 */
 void kaw_random(Snes *s);              /* 0E:9379 */
 void kaw_hud_update(Snes *s);          /* 04:CD69 */
 void kaw_turn_at_edge(Snes *s);        /* 0E:B309, handler tail */
+void kaw_cursor_move(Snes *s);         /* 0D:ECE0 */
 void kaw_move(Snes *s);                /* 0E:8D29 */
+void kaw_spawn(Snes *s);               /* 0E:BD56 */
+void kaw_fall(Snes *s);                /* 0E:890B, object state handler */
 void kaw_fly(Snes *s);                 /* 0E:88BA, object state handler */
 void kaw_find_animated_tiles(Snes *s); /* 0D:E5E7 */
 void kaw_collision_swap(Snes *s);      /* 0E:C24A */

@@ -58,3 +58,4 @@ void kaw_obj_free(Snes *s) {
   nat_nz16(s, idx);                                  /* flags from the final ply */
   nat_rts(s);
 }
+

@@ -530,3 +530,103 @@ void kaw_fly(Snes *s) {
   }
   leave_to(r, 0x877D);
 }
+
+/* 0E:890B  Falling / thrown object (state handler): move; $0E bit 7 = a
+ * lifetime in $1E (freed when it runs out); gravity ($18:$1A += $0.28, up to
+ * $10 px/frame) unless bit 3; then the map tile it's in decides: solid
+ * (attributes 0-2) stops it (bit 0/2: freed, or 0E:95F3 first when bit 9),
+ * else it falls on (bit 4) or picks its sprite ($10 = $E0-$E5) from its
+ * speed. Blocks never seen in play (bits 6 and 10, some sprite cases) are
+ * left to the original: the native code jumps into the handler there. */
+void kaw_fall(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  uint16_t to = 0x877D;
+  move(r);
+  lda_f(r, 0x0E); op_and(r, 0x0080);
+  if (!f_z(r)) {
+    lda_f(r, 0x1E); op_lda(r, (uint16_t)(r->a - 1));            /* dec a */
+    if (f_n(r)) {
+      op_ldy(r, rd_abs(r, 0x0114, 0));
+      jsr_keep(r, 0x8FF9);                                     /* free */
+      goto out;
+    }
+    sta_f(r, 0x1E);
+  }
+  lda_f(r, 0x0E); op_and(r, 0x0008);                           /* 8925 */
+  if (f_z(r)) {
+    lda_f(r, 0x1A); op_clc(r); op_adc(r, 0x2800); sta_f(r, 0x1A);
+    lda_f(r, 0x18); op_adc(r, 0x0000); op_cmp(r, 0x0010);
+    if (!f_z(r)) sta_f(r, 0x18);
+  }
+  lda_f(r, 0x0E); op_and(r, 0x0400);                           /* 8940 */
+  if (!f_z(r)) { to = 0x8947; goto out; }
+  wr_abs(r, 0x1C7D, 0, 0);
+  lda_f(r, 0x04); op_lsr(r); op_lsr(r); op_and(r, 0x00FE); wr_abs(r, 0x1C7E, 0, r->a);
+  lda_f(r, 0x00); op_lsr(r); op_lsr(r); op_and(r, 0x01FE); op_ora(r, rd_abs(r, 0x1C7D, 0));
+  op_clc(r); wr_dp(r, 0x0E, r->a); op_adc(r, 0x2000); op_tay(r);
+  wr_dp(r, 0x0C, r->y);
+  op_lda(r, rd_abs(r, 0x0000, r->y)); op_and(r, 0x03FF); op_asl(r); op_tay(r);
+  lda_f(r, 0x0E); op_and(r, 0x0040);
+  if (!f_z(r)) { to = 0x8A23; goto out; }
+  op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x0007);       /* 897C */
+  if (!f_z(r)) {
+    op_and(r, 0x0005);
+    if (f_z(r)) {
+      /* step back out of it and stop */
+      lda_f(r, 0x02); op_sec(r); op_sbc(r, rd_f(r, r->x, 0x16)); sta_f(r, 0x02);
+      lda_f(r, 0x00); op_sbc(r, rd_f(r, r->x, 0x14)); sta_f(r, 0x00);
+      stz_f(r, 0x14); stz_f(r, 0x16);
+      lda_f(r, 0x18);
+      if (f_n(r)) { stz_f(r, 0x18); stz_f(r, 0x1A); }
+      to = NEXT_VIA_1C; goto out;
+    }
+    lda_f(r, 0x0E); op_and(r, 0x0200);                         /* 89A8 */
+    if (!f_z(r)) { to = 0x89B8; goto out; }
+    op_ldy(r, rd_abs(r, 0x0114, 0));
+    jsr_keep(r, 0x8FF9);                                       /* free */
+    goto out;
+  }
+  lda_f(r, 0x0E); op_and(r, 0x0010);                           /* 89CB */
+  if (!f_z(r)) { to = NEXT_VIA_1C; goto out; }
+  lda_f(r, 0x14);
+  if (f_z(r)) { to = 0x8A1B; goto out; }
+  lda_f(r, 0x18); op_clc(r); op_adc(r, 0x0001); op_cmp(r, 0x0002);
+  if (!f_c(r)) { to = 0x89E4; goto out; }
+  lda_f(r, 0x18);                                              /* 89EC */
+  if (!f_n(r)) { to = 0x8A06; goto out; }
+  op_clc(r); op_adc(r, 0x0002);
+  if (!f_n(r)) { to = 0x89FE; goto out; }
+  op_lda(r, 0x00E0); sta_f(r, 0x10);
+  to = NEXT_VIA_1C;
+out:
+  leave_to(r, to);
+}
+
+/* 0E:BD56  Spawn an object from a template: X = template offset into
+ * 04:9EA6 (24 words). Allocates a slot (0E:8FCF) and copies the template to
+ * fields $0E-$2E, $32-$3C and $08. Returns X = the new object, or $FFFF
+ * when the pool is full. */
+void kaw_spawn(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_ldy(r, r->x);                                             /* txy */
+  op_push16(r, r->y);                                          /* phy */
+  jsr_keep(r, 0x8FCF);                                         /* allocate */
+  r->y = op_pull16(r);                                         /* ply */
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (!f_z(r)) {
+    op_lda(r, r->x);                                           /* txa ; tyx ; tay */
+    op_ldx(r, r->y);
+    op_ldy(r, r->a);
+    static const uint8_t field[24] = {
+      0x0E, 0x10, 0x12, 0x14, 0x16, 0x18, 0x1A, 0x1C, 0x1E, 0x20, 0x22, 0x24,
+      0x26, 0x28, 0x2A, 0x2C, 0x2E, 0x32, 0x34, 0x36, 0x38, 0x3A, 0x3C, 0x08 };
+    for (int i = 0; i < 24; i++) {
+      r->a = rd_long(r, 0x049EA6 + 2 * i, r->x);
+      wr_abs(r, field[i], r->y, r->a);
+    }
+    nat_nz16(s, r->a);                                         /* (flags of the last lda) */
+    op_ldx(r, r->y);                                           /* tyx */
+  }
+  regs_leave(r);
+  nat_rts(s);
+}

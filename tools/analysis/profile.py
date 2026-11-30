@@ -53,9 +53,12 @@ for a, (n, text) in listing.items():
 
 def rom_off(a): return ((a >> 16) & 0x7F) << 15 | (a & 0x7FFF)
 wait_offs = {rom_off(a) for a in wait}
+# DMA transfers stall the CPU; that time is charged to the store that starts
+# them (sta $420b). It can't be reduced by translating, so it's reported apart.
+dma_offs = {rom_off(a) for a, (n, text) in listing.items() if re.match(r"st[axyz] \$420b$", text)}
 
 total = collections.Counter()
-idle = 0
+idle = dma = 0
 for path in args:
     prof = array.array("I"); prof.frombytes(open(path, "rb").read())
     for off, cyc in enumerate(prof):
@@ -63,15 +66,18 @@ for path in args:
         if off in wait_offs:
             idle += cyc
             continue
+        if off in dma_offs:
+            dma += cyc
+            continue
         bank, addr = off >> 15, 0x8000 | (off & 0x7FFF)
         lst = entries.get(bank, [])
         i = bisect.bisect_right(lst, addr) - 1
         fn = (bank << 16) | lst[i] if i >= 0 else (bank << 16) | addr
         total[fn] += cyc
 s = sum(total.values())
-print("CPU time: %.1f s working, %.1f s idle in VBlank wait loops (%d loops found)" % (
-    s / 21477272, idle / 21477272, len([a for a in wait if listing[a][1] == "lda $aa"])))
-print("shares below are of working time")
+print("CPU time: %.1f s working, %.1f s in DMA transfers, %.1f s idle in VBlank wait loops (%d loops found)" % (
+    s / 21477272, dma / 21477272, idle / 21477272, len([a for a in wait if listing[a][1] == "lda $aa"])))
+print("shares below are of working time (not counting DMA)")
 print("%-8s %7s %7s" % ("function", "share", "cumul"))
 cum = 0
 for fn, c in total.most_common(top):
