@@ -117,3 +117,24 @@ done:
   regs_leave(r);
   nat_rts(s);
 }
+
+/* 0E:9379  Random number: the next of 100 table words at 00:85CC (index dp
+ * $AE), saved in $AC, mixed into the running value $B0 (adc, with the carry
+ * from the index wrap; eor #$fefe). Returns A = $B0; X kept (N/Z from it). */
+void kaw_random(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_push16(r, r->x);                                        /* phx */
+  op_ldx(r, rd_dp(r, 0xAE));
+  op_lda(r, rd_long(r, 0x0085CC, r->x));
+  r->x = (uint16_t)(r->x + 2);
+  op_cmp_v(r, r->x, 0x00C8);
+  if (f_z(r)) op_ldx(r, 0x0000);
+  wr_dp(r, 0xAE, r->x);
+  wr_dp(r, 0xAC, r->a);
+  op_adc(r, rd_dp(r, 0xB0));
+  op_eor(r, 0xFEFE);
+  wr_dp(r, 0xB0, r->a);
+  r->x = op_pull16(r);                                       /* plx */
+  regs_leave(r);
+  nat_rts(s);
+}

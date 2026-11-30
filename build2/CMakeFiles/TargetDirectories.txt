@@ -1,0 +1,6 @@
+/home/user/kaw/build2/CMakeFiles/kaw_core.dir
+/home/user/kaw/build2/CMakeFiles/kaw_game.dir
+/home/user/kaw/build2/CMakeFiles/kaw-headless.dir
+/home/user/kaw/build2/CMakeFiles/kaw.dir
+/home/user/kaw/build2/CMakeFiles/edit_cache.dir
+/home/user/kaw/build2/CMakeFiles/rebuild_cache.dir

@@ -10,7 +10,7 @@
  * the tile in the map to the next frame (wrapping to the first, keeping the
  * map word's palette/priority bits $7C00).
  */
-#include "kaw_game.h"
+#include "kaw_util.h"
 
 typedef struct { Snes *s; uint16_t d; } Ctx;
 
@@ -79,5 +79,61 @@ void kaw_scroll_accumulators(Snes *s) {
   s->cpu.a = (s->cpu.a & 0xFF00) | last;
   s->cpu.x = 0x0100;
   s->cpu.p = p_saved;
+  nat_rtl(s);
+}
+
+/* 0D:E5E7  Level start: find the map tiles that animate. For each range
+ * record of the level (0B:D7A8 indexed by level, 8-byte records at 0B:D7E8:
+ * first tile, last tile, +4 param, +6 frames; 0-terminated), every map word
+ * at 7E:2000-9FFF whose tile number is in the range gets a 12-byte record at
+ * dp $0200 + 12n (map address, tile, param+1, first tile, frames, frames),
+ * at most $4F of them ($07A1 = count - 1). 04:CFBD animates them. */
+void kaw_find_animated_tiles(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  Cpu *c = nat_cpu(s);
+  c->p &= ~(FLAG_M | FLAG_X);                                  /* rep #$30 */
+  op_lda(r, rd_dp(r, 0xFE)); op_lda(r, (uint16_t)(r->a - 1)); op_asl(r); op_tax(r);
+  op_lda(r, rd_long(r, 0x0BD7A8, r->x)); wr_dp(r, 0x45, r->a);
+  wr_abs(r, 0x07A1, 0, 0);
+  op_ldx(r, 0x0200); wr_dp(r, 0x0E, r->x);
+  op_ldx(r, 0x0200);
+  for (;;) {
+    op_ldx(r, rd_dp(r, 0x45));
+    op_lda(r, rd_long(r, 0x0BD7E8, r->x)); op_cmp(r, 0x0000);
+    if (f_z(r)) break;                                         /* end of the list */
+    wr_dp(r, 0x08, r->a);
+    op_lda(r, rd_long(r, 0x0BD7EA, r->x)); wr_dp(r, 0x0C, r->a);
+    uint16_t first = rd_dp(r, 0x08), last = rd_dp(r, 0x0C);
+    for (r->x = 0; r->x != 0x8000; r->x += 2) {
+      uint16_t tile = nat_wram16(s, 0x2000 + r->x) & 0x03FF;
+      wr_abs(r, 0x0114, 0, tile);
+      if (tile < first || (tile != first && tile > last)) continue;
+      /* E630: record it */
+      op_push16(r, r->x);
+      op_txa(r); op_clc(r); op_adc(r, 0x2000);
+      uint16_t rec = rd_dp(r, 0x0E), list = rd_dp(r, 0x45);
+      wr_dp(r, rec + 0x00, r->a);
+      wr_dp(r, rec + 0x06, rd_long(r, 0x0BD7E8, list));
+      wr_dp(r, rec + 0x02, rd_abs(r, 0x0114, 0));
+      wr_dp(r, rec + 0x04, (uint16_t)(rd_long(r, 0x0BD7EC, list) + 1));
+      uint16_t frames = rd_long(r, 0x0BD7EE, list);
+      wr_dp(r, rec + 0x08, frames);
+      wr_dp(r, rec + 0x0A, frames);
+      op_lda(r, rd_abs(r, 0x07A1, 0)); op_cmp(r, 0x004E);
+      if (f_z(r)) {                                            /* full: plx ; rtl */
+        r->x = op_pull16(r);
+        regs_leave(r);
+        nat_rtl(s);
+        return;
+      }
+      uint16_t n = (uint16_t)(rd_abs(r, 0x07A1, 0) + 1);       /* inc $07a1 */
+      wr_abs(r, 0x07A1, 0, n); nat_nz16(s, n);
+      op_lda(r, rd_dp(r, 0x0E)); op_clc(r); op_adc(r, 0x000C); wr_dp(r, 0x0E, r->a);
+      r->x = op_pull16(r);
+    }
+    /* flags of the last cpx #$8000 don't survive: the next lda/adc set them */
+    op_lda(r, rd_dp(r, 0x45)); op_clc(r); op_adc(r, 0x0008); wr_dp(r, 0x45, r->a);
+  }
+  regs_leave(r);
   nat_rtl(s);
 }

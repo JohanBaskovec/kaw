@@ -17,8 +17,18 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0EAC73, kaw_terrain, "terrain", SNES_NATIVE_RTS | SNES_NATIVE_FLAGS_DEAD);
   snes_set_native(s, 0x0EAE6D, kaw_edge_check, "edge_check", SNES_NATIVE_RTS | SNES_NATIVE_FLAGS_DEAD);
   snes_set_native(s, 0x04CFBD, kaw_animate_tiles, "animate_tiles", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0DE5E7, kaw_find_animated_tiles, "find_animated_tiles", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x04CD69, kaw_hud_update, "hud_update", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0E9379, kaw_random, "random", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EC107, kaw_collide, "collide", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0EC22F, kaw_pair_handler, "pair_handler", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EC24A, kaw_collision_swap, "collision_swap", SNES_NATIVE_RTS);
   static const uint32_t handler_exits[] = { 0x0E8778, 0x0E878A };
   snes_set_native_jump(s, 0x0EA1F0, kaw_unit_walk, "unit_walk", 0, handler_exits, 2);
+  static const uint32_t next_object[] = { 0x0E877D };
+  snes_set_native_jump(s, 0x0EB309, kaw_turn_at_edge, "turn_at_edge", 0, next_object, 1);
+  snes_set_native_jump(s, 0x0E88BA, kaw_fly, "fly", 0, next_object, 1);
+  snes_set_native(s, 0x0E8D29, kaw_move, "move", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E875F, kaw_update_objects, "update_objects", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EA257, kaw_follow_waypoint, "follow_waypoint", SNES_NATIVE_RTS | SNES_NATIVE_FLAGS_DEAD);
   snes_set_native(s, 0x0DF009, kaw_scroll_accumulators, "scroll_accumulators", SNES_NATIVE_RTL);

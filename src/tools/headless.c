@@ -6,6 +6,8 @@
  *     -s FRAME:PATH.png  save a screenshot after FRAME (repeatable)
  *     -t PATH            write a CPU trace (one line per instruction)
  *     -T N               stop tracing after N instructions
+ *     -H ADDR            start the trace only when the instruction at ADDR
+ *                        (24-bit hex, e.g. 0EC75A) first runs (with -T: for N)
  *     -i FRAME:BUTTONS   from FRAME on, hold buttons (e.g. 700:S, 750:-)
  *                        letters: B Y s(elect) S(tart) U D L R A X l r ; '-' = none
  *     -m                 plug a mouse into port 1 instead of a joypad
@@ -35,6 +37,11 @@ typedef struct { int frame; uint16_t buttons; } Input;
 
 static FILE *trace_file;
 static long trace_left = -1;
+static long trace_after_hook = -1;   /* -H: trace_left once the hook fires */
+static void trace_hook(Snes *s, void *user) {
+  (void)s; (void)user;
+  if (trace_after_hook != -2) { trace_left = trace_after_hook; trace_after_hook = -2; }
+}
 static void on_trace(void *user, const char *line) {
   (void)user;
   if (!trace_file || trace_left == 0) return;
@@ -77,6 +84,7 @@ int main(int argc, char **argv) {
   Input inputs[256]; int ninputs = 0;
   const char *audio_path = NULL;
   int mouse = 0;
+  unsigned long hook_addr = 0;
   double speed = 1.0;
   unsigned random_seed = 0;
   const char *profile_path = NULL;
@@ -93,6 +101,7 @@ int main(int argc, char **argv) {
       nshots++;
     } else if (!strcmp(argv[i], "-t") && i + 1 < argc) trace_file = fopen(argv[++i], "w");
     else if (!strcmp(argv[i], "-T") && i + 1 < argc) trace_left = atol(argv[++i]);
+    else if (!strcmp(argv[i], "-H") && i + 1 < argc) hook_addr = strtoul(argv[++i], NULL, 16);
     else if (!strcmp(argv[i], "-i") && i + 1 < argc && ninputs < 256) {
       char *c = strchr(argv[++i], ':');
       if (!c) continue;
@@ -134,6 +143,11 @@ int main(int argc, char **argv) {
   if (profile_path) profile = calloc(size, sizeof *profile);
   snes_set_native_mode(s, native);
   snes_set_native_report(s, on_report, NULL);
+  if (hook_addr) {                      /* -H: no tracing until the hook fires */
+    trace_after_hook = trace_left;
+    trace_left = 0;
+    snes_set_exec_hook(s, hook_addr, trace_hook, NULL);
+  }
   if (trace_file) snes_set_trace(s, on_trace, NULL);
   FILE *audio = audio_path ? fopen(audio_path, "wb") : NULL;
 
@@ -192,6 +206,7 @@ int main(int argc, char **argv) {
     for (int k = 0; k < n; k++) {
       fprintf(stderr, "verify %06X %-28s calls %6llu  verified %6llu  mismatches %llu\n", st[k].addr, st[k].name,
               (unsigned long long)st[k].calls, (unsigned long long)st[k].verified, (unsigned long long)st[k].mismatches);
+      if (st[k].escapes) fprintf(stderr, "  %s: %llu escapes (original code unwound its frame)\n", st[k].name, (unsigned long long)st[k].escapes);
       calls += st[k].verified; bad += st[k].mismatches;
     }
     fprintf(stderr, "verify: %llu calls checked, %llu with differences\n", (unsigned long long)calls, (unsigned long long)bad);

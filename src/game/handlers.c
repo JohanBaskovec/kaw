@@ -445,3 +445,88 @@ void kaw_unit_walk(Snes *s) {
   if (f_n(r)) { leave_to(r, DONE); return; }
   leave_to(r, NEXT_VIA_1C);
 }
+
+/* 0E:B309  Shared tail of several handlers: a unit standing still ($1A = 0,
+ * $18 = 0) looks at the map tile ahead of it (left: $BE, right: $C0, from
+ * the map word pair at 7E:2400 + row/column); it turns around (0E:B38E)
+ * unless that tile is solid ground it can walk on (attribute nonzero, bit 8
+ * clear, bit 0 or 2 set). Leaves to 0E:877D. */
+void kaw_turn_at_edge(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  lda_f(r, 0x1A);
+  if (f_z(r)) {
+    lda_f(r, 0x18);
+    if (!f_n(r)) {
+      lda_f(r, 0x18);
+      if (f_z(r)) {
+        wr_abs(r, 0x1C7D, 0, 0);                               /* B31E */
+        lda_f(r, 0x04); op_lsr(r); op_lsr(r); op_and(r, 0x00FE); wr_abs(r, 0x1C7E, 0, r->a);
+        lda_f(r, 0x00); op_lsr(r); op_lsr(r); op_and(r, 0x01FE); op_ora(r, rd_abs(r, 0x1C7D, 0));
+        op_clc(r); op_adc(r, 0x23FE); op_tay(r);
+        op_lda(r, rd_abs(r, 0x0002, r->y)); wr_dp(r, 0xBE, r->a);
+        op_lda(r, rd_abs(r, 0x0004, r->y)); wr_dp(r, 0xC0, r->a);
+        lda_f(r, 0x22); op_and(r, 0x4000);
+        op_lda(r, rd_dp(r, f_z(r) ? 0xBE : 0xC0));             /* the tile it faces */
+        op_and(r, 0x03FF); op_asl(r); op_tay(r);
+        op_lda(r, rd_abs(r, 0xE100, r->y));
+        bool turn = f_z(r);
+        if (!turn) { op_and(r, 0x0100); turn = !f_z(r); }
+        if (!turn) { op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x0005); turn = f_z(r); }
+        if (turn) jsr_keep(r, TURN);
+      }
+    }
+  }
+  leave_to(r, 0x877D);
+}
+
+/* 0E:8D29  Position += velocity, 16.16 fixed point: y ($04:$06) += ($18:$1A),
+ * then x ($00:$02) += ($14:$16). Flags from the last adc. */
+static void move(Regs *r) {
+  lda_f(r, 0x06); op_clc(r); op_adc(r, rd_f(r, r->x, 0x1A)); sta_f(r, 0x06);
+  lda_f(r, 0x04); op_adc(r, rd_f(r, r->x, 0x18)); sta_f(r, 0x04);
+  lda_f(r, 0x02); op_clc(r); op_adc(r, rd_f(r, r->x, 0x16)); sta_f(r, 0x02);
+  lda_f(r, 0x00); op_adc(r, rd_f(r, r->x, 0x14)); sta_f(r, 0x00);
+}
+void kaw_move(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  move(r);
+  regs_leave(r);
+  nat_rts(s);
+}
+
+/* 0E:88BA  Flying object (state handler): move; freed (0E:8FF9) once outside
+ * the map ($800 x $200 pixels) or inside a solid tile (attribute bits 0-2 of
+ * the map word at 7E:2000 + cell). dp $0E = the cell offset. Leaves to 877D. */
+void kaw_fly(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  move(r);
+  bool gone = true;
+  lda_f(r, 0x00);
+  if (!f_n(r)) {
+    op_cmp(r, 0x0800);
+    if (!f_c(r)) {
+      lda_f(r, 0x04);
+      if (!f_n(r)) {
+        op_cmp(r, 0x0200);
+        if (!f_c(r)) {
+          wr_abs(r, 0x1C7D, 0, 0);
+          lda_f(r, 0x04); op_lsr(r); op_lsr(r); op_lda(r, (uint16_t)(r->a + 1));
+          op_and(r, 0x00FE); wr_abs(r, 0x1C7E, 0, r->a);
+          lda_f(r, 0x00); op_lsr(r); op_lsr(r); op_lda(r, (uint16_t)(r->a + 1));
+          op_and(r, 0x01FE); op_ora(r, rd_abs(r, 0x1C7D, 0));
+          op_clc(r);
+          wr_dp(r, 0x0E, r->a);
+          op_adc(r, 0x2000); op_tay(r);
+          op_lda(r, rd_abs(r, 0x0000, r->y)); op_and(r, 0x03FF); op_asl(r); op_tay(r);
+          op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x0007);
+          gone = !f_z(r);
+        }
+      }
+    }
+  }
+  if (gone) {                                                  /* 8902 */
+    op_ldy(r, rd_abs(r, 0x0114, 0));
+    jsr_keep(r, 0x8FF9);                                       /* free the object */
+  }
+  leave_to(r, 0x877D);
+}

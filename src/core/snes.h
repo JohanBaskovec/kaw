@@ -105,7 +105,9 @@ SnesNativeMode snes_native_mode(const Snes *s);
 typedef void (*SnesReportFn)(void *user, const char *msg);
 void snes_set_native_report(Snes *s, SnesReportFn fn, void *user);
 /* Per-function counts since the last call; returns the number of functions. */
-typedef struct { uint32_t addr; const char *name; uint64_t calls, verified, mismatches; } SnesNativeStat;
+/* escapes: times original code it called unwound past its frame (the native
+ * was abandoned and the interpreter carried on; see native.c run_native) */
+typedef struct { uint32_t addr; const char *name; uint64_t calls, verified, mismatches, escapes; } SnesNativeStat;
 int snes_native_stats(Snes *s, SnesNativeStat *out, int max);
 
 /* Debug: call fn just before the instruction at addr executes (doesn't replace it). */

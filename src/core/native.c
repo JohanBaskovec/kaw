@@ -12,6 +12,7 @@
  *      the game plays. Time spent by the original is kept, and the held-back
  *      line events / NMIs are processed afterwards.
  */
+#include <setjmp.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,13 +20,14 @@
 #include "snes_internal.h"
 
 #define MAX_VERIFY_DEPTH 6
+#define MAX_NATIVE_NESTING 32
 
 typedef struct {
   uint32_t addr;
   SnesNativeFn fn;
   const char *name;
   unsigned flags;
-  uint64_t calls, verified, mismatches;
+  uint64_t calls, verified, mismatches, escapes;
   uint32_t exits[4]; int nexits;  /* jump-entered code: where it leaves (else returns) */
 } Native;
 
@@ -45,6 +47,10 @@ struct NativeTable {
   Snes *snap0[MAX_VERIFY_DEPTH], *snapA[MAX_VERIFY_DEPTH];
   struct DspState *dsp0[MAX_VERIFY_DEPTH], *dspA[MAX_VERIFY_DEPTH];
   int depth;
+  /* natives running now, innermost last: where to go if original code they
+   * call unwinds past their frame (see call_original) */
+  jmp_buf escape[MAX_NATIVE_NESTING];
+  int nrunning;
   int reported;                   /* limit the amount of report text */
 };
 
@@ -78,7 +84,7 @@ void snes_set_native(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, 
     t->capnat = t->capnat ? t->capnat * 2 : 64;
     t->nat = realloc(t->nat, t->capnat * sizeof(Native));
   }
-  t->nat[t->nnat++] = (Native){ addr, fn, name, flags, 0, 0, 0, {0}, 0 };
+  t->nat[t->nnat++] = (Native){ addr, fn, name, flags, 0, 0, 0, 0, {0}, 0 };
   setbit(t, addr);
 }
 
@@ -116,7 +122,7 @@ int snes_native_stats(Snes *s, SnesNativeStat *out, int max) {
   if (!t) return 0;
   int n = 0;
   for (int i = 0; i < t->nnat && n < max; i++, n++)
-    out[n] = (SnesNativeStat){ t->nat[i].addr, t->nat[i].name, t->nat[i].calls, t->nat[i].verified, t->nat[i].mismatches };
+    out[n] = (SnesNativeStat){ t->nat[i].addr, t->nat[i].name, t->nat[i].calls, t->nat[i].verified, t->nat[i].mismatches, t->nat[i].escapes };
   return n;
 }
 
@@ -142,39 +148,38 @@ static void load(Snes *s, const Snes *src, const struct DspState *dsp_src) {
   memcpy(dsp, dsp_src, dsp_state_size());
 }
 
-/* Runs jump-entered original code until it jumps to one of its exits. */
-static bool run_original_jump(Snes *s, const Native *n) {
-  Cpu *c = &s->cpu;
-  uint16_t sp = c->s;
-  s->in_shadow = true;
-  for (long k = 0; k < 200000000L; k++) {
-    cpu_step(s);
-    if (c->s != sp) continue;
-    uint32_t pc24 = ((uint32_t)c->pb << 16) | c->pc;
-    for (int i = 0; i < n->nexits; i++)
-      if (pc24 == n->exits[i]) { s->in_shadow = false; return true; }
-  }
-  s->in_shadow = false;
-  return false;
-}
+/* Where a call ends: the return of a JSL/JSR (address and stack pointer
+ * taken at entry), or for jump-entered code one of its exits. */
+typedef struct { uint8_t bank; uint16_t pc, sp; const Native *jump; } CallEnd;
 
-/* Runs the original routine from the current state until it returns. */
-static bool run_original(Snes *s, unsigned flags) {
+static CallEnd call_end(Snes *s, const Native *n) {
   Cpu *c = &s->cpu;
-  bool rts = flags & SNES_NATIVE_RTS;
+  CallEnd e = { 0, 0, c->s, n->nexits ? n : NULL };
+  if (e.jump) return e;
+  bool rts = n->flags & SNES_NATIVE_RTS;
   uint16_t sp = c->s;
-  /* return address pushed by the call */
   uint16_t lo = bus_read_a(s, (uint16_t)(sp + 1), false);
   uint16_t hi = bus_read_a(s, (uint16_t)(sp + 2), false);
-  uint8_t bank = rts ? c->pb : bus_read_a(s, (uint16_t)(sp + 3), false);
-  uint16_t ret_pc = (uint16_t)((lo | (hi << 8)) + 1);
-  uint16_t ret_sp = (uint16_t)(sp + (rts ? 2 : 3));
-  s->in_shadow = true;
-  for (long n = 0; n < 200000000L; n++) {
+  e.bank = rts ? c->pb : bus_read_a(s, (uint16_t)(sp + 3), false);
+  e.pc = (uint16_t)((lo | (hi << 8)) + 1);
+  e.sp = (uint16_t)(sp + (rts ? 2 : 3));
+  return e;
+}
+static bool at_end(const Snes *s, const CallEnd *e) {
+  const Cpu *c = &s->cpu;
+  if (c->s != e->sp) return false;
+  if (!e->jump) return c->pc == e->pc && c->pb == e->bank;
+  uint32_t pc24 = ((uint32_t)c->pb << 16) | c->pc;
+  for (int i = 0; i < e->jump->nexits; i++)
+    if (pc24 == e->jump->exits[i]) return true;
+  return false;
+}
+/* Interprets until the call has ended (bounded). */
+static bool run_to_end(Snes *s, const CallEnd *e) {
+  for (long k = 0; k < 200000000L; k++) {
+    if (at_end(s, e)) return true;
     cpu_step(s);
-    if (c->pc == ret_pc && c->pb == bank && c->s == ret_sp) { s->in_shadow = false; return true; }
   }
-  s->in_shadow = false;
   return false;
 }
 
@@ -223,10 +228,25 @@ static int compare(struct NativeTable *t, const Native *n, const Snes *a, const 
   return diffs;
 }
 
+/* Runs a native function. If original code it calls returns past the
+ * native's own frame (pops the return address it was called with, as the
+ * original's stack tricks can), the native is abandoned and the interpreter
+ * carries on from there, as the original would. */
+static void run_native(Snes *s, Native *n) {
+  struct NativeTable *t = s->natives;
+  if (t->nrunning >= MAX_NATIVE_NESTING) { n->fn(s); return; }
+  if (setjmp(t->escape[t->nrunning++])) {
+    n->escapes++;
+    return;                                   /* nrunning already dropped */
+  }
+  n->fn(s);
+  t->nrunning--;
+}
+
 static void verify(Snes *s, Native *n) {
   struct NativeTable *t = s->natives;
   int d0 = t->depth;
-  if (d0 >= MAX_VERIFY_DEPTH) { n->fn(s); return; }       /* too deep: just run it */
+  if (d0 >= MAX_VERIFY_DEPTH) { run_native(s, n); return; }   /* too deep: just run it */
   if (!t->snap0[d0]) {
     t->snap0[d0] = malloc(sizeof(Snes)); t->snapA[d0] = malloc(sizeof(Snes));
     t->dsp0[d0] = malloc(dsp_state_size()); t->dspA[d0] = malloc(dsp_state_size());
@@ -237,7 +257,11 @@ static void verify(Snes *s, Native *n) {
   s->cpu.nmi_pending = false;
   save(s, snap0, dsp0);
 
-  bool ok = n->nexits ? run_original_jump(s, n) : run_original(s, n->flags);
+  CallEnd end = call_end(s, n);
+  s->in_shadow = true;
+  cpu_step(s);                              /* the first instruction (at the entry, not dispatched) */
+  bool ok = run_to_end(s, &end);
+  s->in_shadow = false;
   save(s, snapA, dspA);
   if (!ok) {
     report(t, "%s (%06X): the original didn't return; native result not checked", n->name, n->addr);
@@ -247,8 +271,12 @@ static void verify(Snes *s, Native *n) {
      * verified too, each on its own; their originals' results are what this
      * one continues from, so a difference is reported where it starts */
     t->depth++;
-    n->fn(s);
+    run_native(s, n);
+    /* a native may end by jumping into original code that finishes the call
+     * (with the original's stack frames); run that too */
+    bool done = run_to_end(s, &end);
     t->depth--;
+    if (!done) report(t, "%s (%06X): the native version didn't finish", n->name, n->addr);
     /* compare native state (s) with the original's (snapA); time isn't compared */
     int d = compare(t, n, snapA, s);
     n->verified++;
@@ -274,7 +302,7 @@ bool native_dispatch(Snes *s, uint32_t pc24) {
     if (n->addr != pc24) continue;
     n->calls++;
     if (s->native_mode == SNES_NATIVE_VERIFY) verify(s, n);
-    else n->fn(s);
+    else run_native(s, n);
     return true;
   }
   return false;
@@ -296,7 +324,15 @@ static void call_original(Snes *s, uint32_t addr, bool jsl) {
   c->pc = (uint16_t)addr;
   bool nmi = c->nmi_pending;
   c->nmi_pending = false;
-  while (!(c->pc == pc && c->pb == pb && c->s == sp_after)) cpu_step(s);
+  while (!(c->pc == pc && c->pb == pb && c->s == sp_after)) {
+    cpu_step(s);
+    if (c->s > sp_after && s->natives->nrunning > 0) {
+      /* the original code unwound past the caller's frame: abandon the
+       * native function (it can't continue) and let the interpreter go on */
+      c->nmi_pending = c->nmi_pending || nmi;
+      longjmp(s->natives->escape[--s->natives->nrunning], 1);
+    }
+  }
   c->nmi_pending = c->nmi_pending || nmi;
 }
 void nat_call_long(Snes *s, uint32_t addr) { call_original(s, addr, true); }

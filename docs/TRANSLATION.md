@@ -51,7 +51,9 @@ Memory below the final stack pointer isn't compared: it only holds stale
 pushes and return addresses that nothing reads again.
 
 `tests/regress.sh` runs verify mode on all 26 levels and fails on any
-difference. To check the checker, plant a bug: an off-by-one in the
+difference, then plays every level with random input in normal (`-N on`)
+mode, failing on hangs and escapes. `tests/regress.sh --busy` also verifies
+those random-input runs (slow; run it after each translation). To check the checker, plant a bug: an off-by-one in the
 decompressor's match length shows up as thousands of differences.
 
 ## Choosing what to translate
@@ -92,8 +94,8 @@ with MAME and the frame-hash test use `off` mode.
 ## Status
 
 Gameplay profile (5 levels, frames 2000-6000): interpreted working CPU time
-went from 178 s (`-N off`) to 29.7 s (`-N on`), i.e. **about 83% of the gameplay
-work now runs as native C**. Of the rest, ~23% is the VBlank DMA handler
+went from 178 s (`-N off`) to 22.6 s (`-N on`), i.e. **about 87% of the gameplay
+work now runs as native C**. Of the rest, ~30% is the VBlank DMA handler
 (`00:80DB`), whose time is the DMA itself and can't be reduced.
 
 | Address | Function | Calls checked (all 26 levels) | Notes |
@@ -113,6 +115,12 @@ work now runs as native C**. Of the rest, ~23% is the VBlank DMA handler
 | `0D:F009` | `kaw_scroll_accumulators` | ~680 | 128 scroll accumulators at `7F:F70B` (Cloud World) |
 | `0E:875F` | `kaw_update_objects` | 7,635 | per-frame object dispatcher: runs each active object's state handler (field `$24`, bank `0E`); handlers stay original and return by jumping to `0E:877D` (`nat_run_until`) |
 | `0E:A1F0` | `kaw_unit_walk` | ~510,000 (12 busy levels) | walking-unit state handler (jump-entered, `snes_set_native_jump`) with its helpers `0E:AFCD`, `A549`, `A4BA`, `A516`, `A3F9`, `A3B6`, `A37B`, `AAF6` (ladders), `A8EE` (pushing), `A5DE` (ropes), `D5AC`, `A9F3`, `A6DA`; rare blocks stay original (see Coverage) |
+| `0E:C107` (+ `C22F`, `C24A`) | `kaw_collide`, `kaw_pair_handler`, `kaw_collision_swap` | ~280,000 (12 busy levels) | box test between two objects meeting in a grid cell, then the type-pair handler (original), entered with the original's stack frames |
+| `0D:E5E7` | `kaw_find_animated_tiles` | 39 (level starts) | finds the animated map tiles at level start |
+| `0E:9379` | `kaw_random` | ~440,000 | random numbers (table at `00:85CC` mixed into `$B0`) |
+| `04:CD69` | `kaw_hud_update` | ~29,000 | per-frame status bar update (buffer `7F:5270`) |
+| `0E:B309` | `kaw_turn_at_edge` | ~195,000 | handler tail: turn at walls / gaps (jump-entered) |
+| `0E:8D29`, `0E:88BA` | `kaw_move`, `kaw_fly` | ~134,000 / ~5,700 | position += velocity; flying-object handler |
 | `0E:A257` | `kaw_follow_waypoint` | ~110,000 (4 busy levels) | unit pathfinding over the waypoint graph at `0B:E39A` |
 
 ### Coverage
@@ -142,6 +150,21 @@ Lessons so far:
 - Some original code doesn't return but jumps to a fixed address (object
   handlers jump back into the dispatcher loop); `nat_run_until` runs it, and
   `snes_set_native_jump` registers such code as a native, with its exits.
+- Original code can depend on the exact stack. The pair handler `0E:C702`
+  has a `plx` with no `phx` (a bug in the game): it drops `0E:C22F`'s return
+  address and returns straight out of `0E:C10B`. Native code that calls
+  original code with a made-up frame breaks such code (the game hung on
+  level 14). So `kaw_collide` pushes the return addresses the original would
+  and ends by jumping into the handler, letting original code finish the call.
+  Verify mode supports this: after a native returns, it keeps interpreting
+  until the call has really ended (and reports natives that don't finish).
+  As a safety net, if original code called from a native unwinds past the
+  native's frame anyway, the core abandons the native (`longjmp` back to its
+  dispatch) and the interpreter carries on from the machine state, which is
+  what the original does when the frames match. Such "escapes" are counted
+  and `tests/regress.sh` fails on them, so they get fixed properly.
+- To see what original code does at some point, trace from there:
+  `kaw-headless ... -N off -t trace.txt -T 200 -H 0EC75A`.
 - Routines that test or pass on flags need exact flags: the `op_*` helpers in
   `kaw_util.h` (`op_lda`, `op_cmp`, `op_adc`...) set them as the instructions
   do, and `jsr_keep` calls original code without touching them.
@@ -149,9 +172,8 @@ Lessons so far:
   (`04:B915`'s `adc $23` without `clc`); track them.
 
 Next candidates (share of the remaining interpreted gameplay work):
-`0E:C10B` collisions + type-pair handlers (9%), `0D:E5E7` level-start map scan
-(8% in runs that restart levels), `0E:9379` (random), `04:CD69`, `0E:B2F0`
-(4% each), `0E:8D29`, `0E:88BA` (3% each).
+`00:8074` (10%, bank 00 frame code), `0D:ECE0` (4%), `0E:890B` (handler next
+to `0E:88BA`, 3.6%), `0E:B3EC`, `0F:EB37`, `0D:F2A8`, `0E:BD56` (2% each).
 
 New translated code can use the helpers in `src/game/kaw_util.h` (register
 mirror, object fields, DB-relative memory, `call_near` that hands registers to
