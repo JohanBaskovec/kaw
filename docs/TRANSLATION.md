@@ -130,6 +130,18 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0D:E5E7` | `kaw_find_animated_tiles` | 39 (level starts) | finds the animated map tiles at level start |
 | `0E:9379` | `kaw_random` | ~440,000 | random numbers (table at `00:85CC` mixed into `$B0`) |
 | `04:CD69` | `kaw_hud_update` | ~29,000 | per-frame status bar update (buffer `7F:5270`) |
+| `0D:E858` | `kaw_find_tile_pairs` (`tiles.c`) | ~60 (level starts, all levels) | level setup: finds pairs of tiles side by side in the whole map (was ~10% of the interpreted time in the profile, at level loads) |
+| `0E:BCB2` | `kaw_level_map_copy` (`tiles.c`) | ~40 | level setup: keep a copy of the map as loaded, clear the occupancy grid |
+| `0E:9A05`, `0E:9A56` | `kaw_drop_fall`, `kaw_drop_splash` (`effects.c`) | ~80,000 / ~9,000 | falling drops (Training 3 and 7) and their splash |
+| `0E:D1F7`, `0E:D124` | `kaw_tile_run_anim`, `kaw_tile_column_anim` (`effects.c`) | ~50,000 / ~34,000 | objects animating a row / column of map tiles (Goblin Underworld) |
+| `0E:9F54` | `kaw_unit_shoot` (`effects.c`) | ~70,000 | a unit shooting: countdown, then a projectile |
+| `0E:D359` | `kaw_unit_idle` (`effects.c`) | ~60,000 | a unit standing still, now and then an idle animation |
+| `0E:94B1` | `kaw_near_special` (`effects.c`) | ~70,000 | is an object near the special object (dp `$E4`) |
+| `0E:9843` | `kaw_maybe_sparkle` (`effects.c`) | ~80,000 | one time in 16, a sparkle near an object |
+| `04:C111` | `kaw_input_mode` (`input.c`) | ~35,000 (incl. mouse runs) | SNES Mouse detection (5 frames of the signature) |
+| `04:C595`, `04:C564` | `kaw_find_free_entry`, `kaw_check_lists` (`units.c`) | ~62,000 / ~30,000 | search 4 unit lists for a free entry, then `0E:932E` |
+| `04:D0C6`, `04:CED4` | `kaw_status_counts_setup`, `kaw_status_icons` (`hud.c`) | ~6,700 each | status bar counters for the camera mode / leader type; leader health and state icons. Blocks never seen in play hand over to the original (`continue_original`) |
+| `0E:82CE` | `kaw_frame_timers` (`timers.c`) | ~30,000 | the gameplay loop's per-frame timers |
 | `04:D046` | `kaw_hud_counts` | ~4,900 (4 busy levels) | status bar unit counters (two digit tiles each); written clean from the start (names, no flag emulation, exact A/X/Y/flags at exit for the original routine that follows); both paths shown exercised by planted bugs. The first piece of the "no interpreter" order (a per-frame callee) |
 | `0E:B309` | `kaw_turn_at_edge` | ~195,000 | handler tail: turn at walls / gaps (jump-entered) |
 | `0E:8D29`, `0E:88BA` | `kaw_move`, `kaw_fly` | ~134,000 / ~5,700 | position += velocity; flying-object handler |
@@ -145,9 +157,12 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 The end of milestone 3: in normal play the interpreter runs nothing (it stays
 for faithful mode and as verify mode's reference). Where things stand
 (`kaw-headless -N on -p prof.bin`, boot → title → menus → Training 1 with
-random play, 6,000 frames, `profile.py`): 8.9 s of interpreted working CPU
-time against 86.1 s with `-N off`, so **~90% of the whole session's work is
-native** (93% in gameplay alone). The largest remaining pieces:
+random play, 6,000 frames, `profile.py`): 6.5 s of interpreted working CPU
+time against 86.1 s with `-N off`, so **~92.5% of the whole session's work is
+native** (it was 8.9 s / ~90% before the batch of clean translations listed
+in the table above; on four busy levels from frame 2000, 18.2 s → 11.3 s).
+The largest remaining pieces when this section was written (before that
+batch; the VBlank handlers are now the biggest):
 
 | Share | What | Note |
 |---|---|---|
@@ -174,6 +189,16 @@ call), so each wait becomes a resume point:
 - Until a flow is native, its natives end by jumping to the original wait
   loop (as object handlers end by jumping to `0E:877D`), so native and
   interpreted parts keep working together at every step.
+
+**VBlank handlers** (`00:801E`, `00:8045`, `00:80DB`, …) need care beyond a
+plain translation: they wait for the joypad auto-read (`$4212`), which takes
+emulated time that native code doesn't spend (the native version must let
+time pass, `nat_charge`, or read the result directly), and the widescreen
+layer hooks two addresses inside them (`00:80E2`, `00:827D`), so a native
+version must call those hooks at the same points. Also a routine that waits
+for frames (the pause, the menus) can't be called from native code, as VBlank
+is held while native code runs: such calls stay original
+(`continue_original` hands the rest of a routine back to the original).
 
 **Order:** what the gameplay loop calls each frame first (the routines still
 interpreted in it, object handlers, collision pairs), then the VBlank

@@ -122,3 +122,118 @@ void kaw_hud_update(Snes *s) {
   regs_leave(r);
   nat_rtl(s);
 }
+
+/* ---- written as plain C (names from kaw_mem.h) ---- */
+
+/* hand the rest of the routine to the original code at `addr` (bank 04):
+ * for blocks that never ran in testing, which stay original */
+static void continue_original(Snes *s, uint16_t addr) { s->cpu.pc = addr; }
+
+/* 04:D0C6 (jsl): set the 7 status bar counters (W_UNIT_COUNTS; $FFFE = an
+ * empty box, $FFFF = nothing) for the camera mode (W_CAMERA_MODE):
+ *   1 or 3 (following the leader): from the leader's unit type
+ *   2: copy of 7F:FF0D (the army at the start, 7 values)
+ *   others: all empty */
+void kaw_status_counts_setup(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t mode = wram_get(s, W_CAMERA_MODE);
+  if (mode == 2) {
+    for (uint16_t x = 0; x < 0x0E; x += 2) { c->a = wram_get(s, W7F(0xFF0D) + x); wram_set(s, W_UNIT_COUNTS + x, c->a); }
+  } else if (mode != 1 && mode != 3) {
+    c->a = 0xFFFE;
+    for (uint16_t x = 0; x < 0x0E; x += 2) wram_set(s, W_UNIT_COUNTS + x, 0xFFFE);
+  } else {
+    uint16_t type = obj_get(s, dp_get(s, DP_LEADER), OBJ_UNIT) & 0x00FF;
+    if (type == 6) {
+      wram_set(s, W_UNIT_COUNTS + 0, 0xFFFE);
+      wram_set(s, W_UNIT_COUNTS + 2, 0xFFFE);
+      for (uint16_t x = 4; x < 0x0E; x += 2) wram_set(s, W_UNIT_COUNTS + x, 0xFFFF);
+      wram_set(s, W_UNIT_COUNTS + 0x0C, 0xFFFE);
+      c->x = 0x000E;
+      if (wram_get(s, W7F(0x6559)) & 0x000F) {          /* (never seen: original) */
+        c->a = 0xFFFE;
+        continue_original(s, 0xD12C);
+        return;
+      }
+      c->a = 0;                                         /* and #$0008 */
+      nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);
+      nat_setp(s, FLAG_C, true);
+      nat_rtl(s);
+      return;
+    }
+    uint16_t t = wram_get(s, (uint32_t)(0xF340 + type) & 0x1FFFF);
+    uint16_t v = nat_r16(s, 0x049EA8 + t);
+    if (v == 0x000A || v == 0x000C) {                   /* (never seen: original) */
+      c->a = v; c->x = t;
+      nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_N, false);
+      continue_original(s, v == 0x000A ? 0xD1B0 : 0xD1D8);
+      return;
+    }
+    uint16_t y = (uint16_t)(v << 3);
+    for (uint16_t x = 0; x < 0x0E; x += 2, y += 2) wram_set(s, W_UNIT_COUNTS + x, nat_r16(s, 0x0092C1 + y));
+    wram_set(s, W_UNIT_COUNTS + 0x0C, 0xFFFE);
+    c->a = 0xFFFE; c->y = y;
+    c->x = 0x000E;
+    nat_setp(s, FLAG_Z, false); nat_setp(s, FLAG_N, true);   /* lda #$fffe */
+    nat_setp(s, FLAG_C, true);
+    nat_rtl(s);
+    return;
+  }
+  c->x = 0x000E;
+  nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_N, false);   /* cpx #$000e */
+  nat_rtl(s);
+}
+
+/* 04:CED4 (jsr): the status bar's leader icons: dp $39 = the health icon
+ * (0 full, 8 hurt; from the leader's OBJ_COUNTDOWN against its type's full
+ * value at 7E:F2F0), dp $3B = the state icon (from OBJ_STATE bits 1-3) and,
+ * for a state, dp $08 / A = its direction from OBJ_LAYER; dp $3F = $38 when
+ * there's no state. Also moves dp $90 from $802E to $83A9. */
+void kaw_status_icons(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                  /* rep #$30 */
+  if (dp_get(s, 0x90) == 0x802E) dp_set(s, 0x90, 0x83A9);
+  uint16_t lead = dp_get(s, DP_LEADER);
+  uint16_t full = wram_get(s, (uint32_t)(0xF2F0 + (obj_get(s, lead, OBJ_UNIT) & 0x00FF)) & 0x1FFFF);
+  dp_set(s, 0x08, full);
+  c->x = lead;
+  uint16_t h = obj_get(s, lead, OBJ_COUNTDOWN);
+  if (h == 0 || (h & 0x8000)) { c->a = h; nat_nz16(s, h); continue_original(s, 0xCF11); return; }
+  if (h < 2) {                                          /* (never seen: original) */
+    c->a = h; nat_setp(s, FLAG_C, false); nat_nz16(s, (uint16_t)(h - 2));
+    continue_original(s, 0xCF1F);
+    return;
+  }
+  uint16_t icon = 8;
+  if (h < 5) { nat_setp(s, FLAG_C, false); nat_setp(s, FLAG_V, false); }        /* clc ; adc #8 */
+  else if (h == full) { icon = 0; nat_setp(s, FLAG_C, true); }                    /* cmp $08 */
+  else { nat_setp(s, FLAG_C, false); nat_setp(s, FLAG_V, false); }
+  dp_set(s, 0x39, icon);
+  uint16_t st = obj_get(s, lead, OBJ_STATE);
+  dp_set(s, 0x08, st);
+  uint16_t state_icon;
+  if (st & 0x0002) state_icon = 0x18;
+  else if (st & 0x0004) { state_icon = 0x20; nat_setp(s, FLAG_C, false); nat_setp(s, FLAG_V, false); }
+  else if (st & 0x0008) { c->a = 0x0008; nat_nz16(s, 8); continue_original(s, 0xCF5B); return; }   /* (never seen) */
+  else {
+    dp_set(s, 0x3B, 0x38);
+    dp_set(s, 0x3F, 0x38);
+    c->a = 0x38; nat_nz16(s, 0x38);
+    nat_rts(s);
+    return;
+  }
+  dp_set(s, 0x3B, state_icon);
+  uint16_t layer = obj_get(s, lead, OBJ_LAYER);
+  uint16_t d = layer & 0x0038;
+  dp_set(s, 0x08, d);
+  if (layer & 0x0040) {                                 /* lda #$38 ; sec ; sbc $08 */
+    uint16_t r = (uint16_t)(0x38 - d);
+    nat_setp(s, FLAG_V, (0x38 ^ d) & (0x38 ^ r) & 0x8000);
+    d = r;
+    dp_set(s, 0x08, d);
+  }
+  c->a = d & 0x0038;
+  nat_nz16(s, c->a);
+  nat_setp(s, FLAG_C, false);                           /* clc */
+  nat_rts(s);
+}

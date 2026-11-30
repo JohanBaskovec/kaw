@@ -96,6 +96,22 @@ typedef struct KawFrontend {
 void kaw_menus_install(Snes *s, const KawFrontend *fe);
 /* The menu pointer and buttons (src/game/pointer.c): 0E:E98E, 0E:EA67 */
 void kaw_hud_counts(Snes *s);         /* 04:D046 */
+void kaw_find_tile_pairs(Snes *s);    /* 0D:E858 */
+void kaw_drop_fall(Snes *s);          /* 0E:9A05, object state handler */
+void kaw_drop_splash(Snes *s);        /* 0E:9A56, object state handler */
+void kaw_tile_run_anim(Snes *s);      /* 0E:D1F7, object state handler */
+void kaw_tile_column_anim(Snes *s);   /* 0E:D124, object state handler */
+void kaw_unit_shoot(Snes *s);         /* 0E:9F54, object state handler */
+void kaw_near_special(Snes *s);       /* 0E:94B1 */
+void kaw_input_mode(Snes *s);         /* 04:C111 */
+void kaw_maybe_sparkle(Snes *s);      /* 0E:9843 */
+void kaw_check_lists(Snes *s);        /* 04:C564 */
+void kaw_frame_timers(Snes *s);       /* 0E:82CE */
+void kaw_status_counts_setup(Snes *s); /* 04:D0C6 */
+void kaw_status_icons(Snes *s);       /* 04:CED4 */
+void kaw_find_free_entry(Snes *s);    /* 04:C595 */
+void kaw_level_map_copy(Snes *s);     /* 0E:BCB2 */
+void kaw_unit_idle(Snes *s);          /* 0E:D359, object state handler */
 void kaw_pointer_handler(Snes *s);
 void kaw_button_handler(Snes *s);
 void kaw_pointer_set_steps(int n);    /* pointer speed with the joypad (1 = original) */

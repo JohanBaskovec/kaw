@@ -89,6 +89,7 @@ enum {
   DP_RNG_A = 0xAC,        /* random number generator state (0E:9379) */
   DP_RNG_B = 0xAE,
   DP_RANDOM = 0xB0,       /* the last random number */
+  DP_SPECIAL_OBJ = 0xE4,  /* a special object (Arthur? to verify); 0E:94B1 tests nearness to it */
   DP_FOCUS_X = 0xE6,      /* a point the camera can follow, units compare positions with it */
   DP_FOCUS_Y = 0xE8,
   DP_GRID_OBJ = 0xF4,     /* occupancy grid: the object being marked */
@@ -117,7 +118,8 @@ enum {
 #define W_HUD_COUNT_TILES W7F(0x5EC3) /* status bar: two digit tiles per unit counter */
 #define W_UNIT_COUNTS W7F(0x5F03)     /* 7 unit counters (status bar), bit 15 = shown blank */
 #define W_UNIT_COUNTS_SHOWN W7F(0x5F11) /* the values the status bar shows now */
-#define W_OUTCOME W7F(0x6465)         /* how a level ended (index into 00:8572; 3 = quit) */
+#define W_OUTCOME W7F(0x6465)
+#define W_MAP_COPY W7F(0x670B)        /* the level map as loaded (and decompression buffer) */         /* how a level ended (index into 00:8572; 3 = quit) */
 #define W_CAMERA_MODE W7F(0x646F)
 #define W_SCRIPT_CURSOR W7F(0x6575)   /* screen script / menu item cursor */
 #define W_POINTER_START_X W7F(0x65F1) /* where the menu pointer starts (first button) */

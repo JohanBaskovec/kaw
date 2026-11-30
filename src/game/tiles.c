@@ -10,6 +10,7 @@
  * the tile in the map to the next frame (wrapping to the first, keeping the
  * map word's palette/priority bits $7C00).
  */
+#include <string.h>
 #include "kaw_util.h"
 
 typedef struct { Snes *s; uint16_t d; } Ctx;
@@ -135,5 +136,60 @@ void kaw_find_animated_tiles(Snes *s) {
     op_lda(r, rd_dp(r, 0x45)); op_clc(r); op_adc(r, 0x0008); wr_dp(r, 0x45, r->a);
   }
   regs_leave(r);
+  nat_rtl(s);
+}
+
+/* 0D:E858  Level setup: find a pair of tiles (tile numbers in dp $45, $49)
+ * side by side anywhere in the level map, within x = dp $55 .. $57 + 255
+ * (the camera limits). Each match adds a record to the tables at 7F:6121 +
+ * dp $0C (then $0C += 2): x + 4 + dp $0E, y, $FFFF, the two tile numbers,
+ * and the map offset. Called by 0D:E752 once per entry of a per-level list
+ * (03:FC26), with the map offset W 1C7D = 0. Leaves A = X = $0200 and the
+ * flags of the final compare, as the original. */
+void kaw_find_tile_pairs(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint32_t idx_at = ((uint32_t)c->db << 16) | 0x1C7D;     /* the running map offset */
+  uint16_t first = dp_get(s, 0x45), second = dp_get(s, 0x49), add = dp_get(s, 0x0E);
+  uint16_t x_end = (uint16_t)(dp_get(s, DP_LEVEL_MAX_X) + 0x100), x_start = dp_get(s, DP_LEVEL_MIN_X);
+  dp_set(s, 0x2B, x_end);
+  dp_set(s, 0x2F, x_start);
+  for (uint16_t y = 0; y != 0x0200; y += 8) {             /* 64 rows of 8 pixels */
+    dp_set(s, 0x0A, y);
+    for (uint16_t x = 0; x != 0x0800; x += 8) {           /* 256 columns */
+      dp_set(s, 0x08, x);
+      uint16_t i = nat_r16(s, idx_at);
+      if ((wram_get(s, (W_LEVEL_MAP + i) & 0xFFFF) & 0x03FF) == first &&
+          (wram_get(s, (W_LEVEL_MAP + i + 2) & 0xFFFF) & 0x03FF) == second && x < x_end && x >= x_start) {
+        uint16_t n = dp_get(s, 0x0C);
+        wram_set(s, W7F(0x6121 + n), (uint16_t)(x + 4 + add));
+        wram_set(s, W7F(0x6171 + n), y);
+        wram_set(s, W7F(0x6211 + n), 0xFFFF);
+        wram_set(s, W7F(0x6261 + n), first);
+        wram_set(s, W7F(0x62B1 + n), second);
+        wram_set(s, W7F(0x6301 + n), i);
+        dp_set(s, 0x0C, (uint16_t)(n + 2));
+      }
+      nat_w16(s, idx_at, (uint16_t)(i + 2));
+    }
+  }
+  c->a = c->x = 0x0200;
+  nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_N, false); nat_setp(s, FLAG_V, false);
+  nat_rts(s);
+}
+
+/* 0E:BCB2 (jsl, level start): keep a copy of the level map as loaded
+ * (7E:2000 -> 7F:670B, 32 KB), clear W $0769-$076F and the occupancy grid,
+ * and give the object at W $0126 part list $0E8B. */
+void kaw_level_map_copy(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint8_t *w = nat_wram(s);
+  memcpy(w + W_MAP_COPY, w + W_LEVEL_MAP, 0x8000);
+  for (uint16_t a = 0x0769; a <= 0x076F; a += 2) wram_set(s, a, 0);
+  memset(w + W_GRID, 0, 0x4000);
+  uint16_t o = nat_r16(s, ((uint32_t)c->db << 16) | 0x0126);
+  c->x = o;
+  obj_set(s, o, OBJ_PARTS, 0x0E8B);
+  c->a = 0x0E8B;
+  nat_setp(s, FLAG_C, true); nat_nz16(s, 0x0E8B);                     /* (cpx #$4000 ; lda) */
   nat_rtl(s);
 }
