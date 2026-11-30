@@ -277,3 +277,62 @@ void kaw_picture_copy(Snes *s) {
   nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);   /* cpx #6 */
   nat_rtl(s);
 }
+
+/* a fixed object (0E:8FCF), noted at DB:`slot`, its fields set in order
+ * from `f` (field, value pairs ending with field $FF) */
+static uint16_t fixed_object(Snes *s, uint16_t slot, const uint16_t *f) {
+  Cpu *c = &s->cpu;
+  nat_call_near(s, 0x8FCF);
+  uint16_t o = c->x;
+  nat_w16(s, ((uint32_t)c->db << 16) | slot, o);
+  for (; f[0] != 0xFF; f += 2) obj_set(s, o, f[0], f[1]);
+  return o;
+}
+
+/* 0E:BE11 (jsl, level start): the status bar's three objects: the marker
+ * (DB $0126), the leader's picture (DB $0102), the unit type box (DB
+ * $0104); 7F:646B / 646D = $1855 / $3E, W_CAMERA_MODE = 1 */
+void kaw_hud_objects(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  static const uint16_t marker[] = { OBJ_TILE, 0x20, OBJ_ANIM_STEP, 0, OBJ_X, 0x38, OBJ_Y, 0xC7, OBJ_ANIM_STEP, 0,
+    OBJ_PARTS, 0x0E8B, OBJ_DRAW, 0x60, OBJ_HANDLER, 0x877D, OBJ_MOVE, 0, OBJ_GRID_CELL, 0xA000, OBJ_UNIT, 0xFFFF,
+    OBJ_KIND, 0, 0xFF };
+  static const uint16_t picture[] = { OBJ_TILE, 0, OBJ_ANIM_STEP, 0, OBJ_X, 0x10, OBJ_Y, 0xC7, OBJ_ANIM_STEP, 0,
+    OBJ_KIND, 0, OBJ_PARTS, 0x1855, OBJ_DRAW, 0x20, OBJ_HANDLER, 0x877D, OBJ_MOVE, 0, OBJ_GRID_CELL, 0xA000,
+    OBJ_UNIT, 0xFFFF, OBJ_ANIM_STEP, 1, OBJ_ANIM_PERIOD, 4, OBJ_ANIM_TIME, 0, 0xFF };
+  static const uint16_t box[] = { OBJ_TILE, 0, OBJ_ANIM_STEP, 0, OBJ_X, 0x18, OBJ_Y, 0xAF, OBJ_ANIM_STEP, 0,
+    OBJ_PARTS, 0x0164, OBJ_DRAW, 0x60, OBJ_HANDLER, 0x877D, OBJ_MOVE, 0, OBJ_GRID_CELL, 0xA000, OBJ_UNIT, 0xFFFF,
+    OBJ_KIND, 0, 0xFF };
+  fixed_object(s, 0x0126, marker);
+  fixed_object(s, 0x0102, picture);
+  fixed_object(s, 0x0104, box);
+  wram_set(s, W7F(0x646B), 0x1855);
+  wram_set(s, W7F(0x646D), 0x003E);
+  c->a = 1;
+  wram_set(s, W_CAMERA_MODE, 1);
+  nat_nz16(s, 1);
+  nat_rtl(s);
+}
+
+/* 0E:BEE0 (jsl, level start): the mouse pointer (W $1FC2; an arrow, part
+ * list $00AA, in mouse mode, else hidden) and its marker (W $1FC4), the
+ * pointer at (128, 90) */
+void kaw_pointer_objects(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t mode = wram_get(s, W_POINTER_MODE);
+  const uint16_t parts = (mode != 0 && mode != 2) ? 0x00AA : 0x0E8B;
+  const uint16_t pointer[] = { OBJ_TILE, 0, OBJ_ANIM_STEP, 0, OBJ_X, 0x32, OBJ_Y, 0x32, OBJ_ANIM_STEP, 0,
+    OBJ_PARTS, parts, OBJ_DRAW, 0x60, OBJ_HANDLER, 0x877D, OBJ_HANDLER2, 0x877D, OBJ_MOVE, 0, OBJ_COLLIDE, 0,
+    OBJ_GRID_CELL, 0xA000, OBJ_UNIT, 0xFFFF, OBJ_KIND, 0, 0xFF };
+  static const uint16_t marker[] = { OBJ_TILE, 0, OBJ_ANIM_STEP, 0, OBJ_X, 0x32, OBJ_Y, 0x32, OBJ_ANIM_STEP, 0,
+    OBJ_PARTS, 0x0E8B, OBJ_DRAW, 0x20, OBJ_HANDLER, 0x877D, OBJ_HANDLER2, 0x877D, OBJ_MOVE, 0, OBJ_COLLIDE, 0,
+    OBJ_GRID_CELL, 0xA000, OBJ_UNIT, 0xFFFF, OBJ_KIND, 0, 0xFF };
+  fixed_object(s, 0x1FC2, pointer);
+  fixed_object(s, 0x1FC4, marker);
+  nat_w16(s, ((uint32_t)c->db << 16) | 0x1FBD, 0x0080);
+  c->a = 0x005A;
+  nat_w16(s, ((uint32_t)c->db << 16) | 0x1FBF, 0x005A);
+  nat_nz16(s, c->a);
+  nat_rtl(s);
+}

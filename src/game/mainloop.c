@@ -307,3 +307,85 @@ void kaw_unit_group_action(Snes *s) {
   if (c->a) { nat_push8(s, 0x93); nat_push8(s, 0x30); c->pc = 0x933D; return; }
   nat_rtl(s);
 }
+
+/* ---- the title / attract scene loop (0E:E4D8), between its waits ---- */
+
+/* 0E:E4F0: input mode and the scene script's command (0E:E598); ends where
+ * the original pushes the leader (0E:E4F7) */
+static void scene_frame_start(Snes *s) {
+  nat_call_long(s, 0x04C111);
+  nat_call_near(s, 0xE598);
+  jump_to(s, 0x0EE4F7);
+}
+void kaw_scene_frame_start(Snes *s) { scene_frame_start(s); }
+
+/* 0E:E4FA: timers, the two per-frame tables, the selected unit, the grid
+ * cleared; then the first VBlank wait (0E:E50D) */
+void kaw_scene_first_half(Snes *s) {
+  nat_call_near(s, 0x82CE);
+  nat_call_long(s, 0x04CCD9);
+  nat_call_long(s, 0x04CBC1);
+  nat_call_long(s, 0x04D200);
+  nat_call_long(s, 0x04B80A);
+  jump_to(s, 0x0EE50D);
+}
+
+/* 0E:E514: units being made, all objects, lists, the grid, sprites, the
+ * camera's map address, scroll values, counters; ends where the original
+ * pulls the leader back (0E:E530) */
+void kaw_scene_second_half(Snes *s) {
+  nat_call_near(s, 0xE258);
+  nat_call_near(s, 0x875F);
+  nat_call_long(s, 0x04C564);
+  nat_call_long(s, 0x04B915);
+  nat_call_long(s, 0x0FECAD);
+  nat_call_long(s, 0x0FF3E1);
+  nat_call_near(s, 0x9360);
+  nat_call_near(s, 0x84F3);
+  jump_to(s, 0x0EE530);
+}
+
+/* 0E:E533: the scene ends when its state (7F:6577) is 2 or 3 (0E:E593,
+ * rts); a button pressed while skipping is allowed (7F:6573) jumps the
+ * script to $05BC; then the second VBlank wait (0E:E577). Mouse mode hands
+ * over (0E:E547). */
+void kaw_scene_checks(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t st = wram_get(s, W7F(0x6577));
+  c->a = st;
+  nat_setp(s, FLAG_C, st >= 2); nat_nz16(s, (uint16_t)(st - 2));
+  if (st == 2) { jump_to(s, 0x0EE593); return; }
+  nat_setp(s, FLAG_C, st >= 3); nat_nz16(s, (uint16_t)(st - 3));
+  if (st == 3) { jump_to(s, 0x0EE593); return; }
+  c->a = wram_get(s, W_POINTER_MODE);
+  nat_nz16(s, c->a);
+  if (c->a) { c->pc = 0xE547; return; }                    /* (the mouse: original) */
+  c->a = dp_get(s, DP_JOY);
+  nat_nz16(s, c->a);
+  if (c->a) {
+    c->a = wram_get(s, W7F(0x6573));
+    nat_setp(s, FLAG_C, true); nat_nz16(s, c->a);          /* cmp #$0000 */
+    if (c->a) {
+      wram_set(s, W_SCRIPT_CURSOR, 0x05BC);
+      wram_set(s, W7F(0x6577), 0);
+      c->a = 0;
+      wram_set(s, W7F(0x6573), 0);
+      nat_nz16(s, 0);
+    }
+  }
+  jump_to(s, 0x0EE577);
+}
+
+/* 0E:E57E (after the second VBlank): the camera at x $124, y 0, the VBlank
+ * count back to 0, dp $8C = 1; then the next frame */
+void kaw_scene_next_frame(Snes *s) {
+  dp_set(s, DP_CAMERA_X, 0x0124);
+  dp_set(s, DP_MAP_SCROLL_X, 0x0124);
+  dp_set(s, DP_CAMERA_Y, 0);
+  dp_set(s, DP_MAP_SCROLL_Y, 0);
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  s->cpu.a = 1;
+  nat_nz16(s, 1);
+  dp_set(s, 0x8C, 1);
+  scene_frame_start(s);
+}

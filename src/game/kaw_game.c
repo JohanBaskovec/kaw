@@ -67,6 +67,8 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x04BD64, kaw_mouse_motion, "mouse_motion", SNES_NATIVE_RTS);
   snes_set_native(s, 0x04BCEC, kaw_mouse_clamp, "mouse_clamp", SNES_NATIVE_RTS);
   snes_set_native(s, 0x04BB06, kaw_mouse_level, "mouse_level", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0EBE11, kaw_hud_objects, "hud_objects", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0EBEE0, kaw_pointer_objects, "pointer_objects", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04C87A, kaw_picture_copy, "picture_copy", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04C48D, kaw_joypad_actions, "joypad_actions", SNES_NATIVE_RTS);
   snes_set_native(s, 0x04C5C7, kaw_camera_pick, "camera_pick", SNES_NATIVE_RTS);
@@ -78,6 +80,13 @@ void kaw_install_natives(Snes *s) {
   snes_set_native_jump(s, 0x0E8236, kaw_gameplay_second_half, "gameplay_second_half", 0, second_wait, 2);
   snes_set_native_guard(s, 0x0E8236, kaw_input_frame_guard);
   snes_set_native_jump(s, 0x0E827A, kaw_gameplay_next_frame, "gameplay_next_frame", 0, first_wait, 1);
+  static const uint32_t scene_push[] = { 0x0EE4F7 }, scene_wait1[] = { 0x0EE50D }, scene_pull[] = { 0x0EE530 },
+                        scene_wait2[] = { 0x0EE577, 0x0EE593 };
+  snes_set_native_jump(s, 0x0EE4F0, kaw_scene_frame_start, "scene_frame_start", 0, scene_push, 1);
+  snes_set_native_jump(s, 0x0EE4FA, kaw_scene_first_half, "scene_first_half", 0, scene_wait1, 1);
+  snes_set_native_jump(s, 0x0EE514, kaw_scene_second_half, "scene_second_half", 0, scene_pull, 1);
+  snes_set_native_jump(s, 0x0EE533, kaw_scene_checks, "scene_checks", 0, scene_wait2, 2);
+  snes_set_native_jump(s, 0x0EE57E, kaw_scene_next_frame, "scene_next_frame", 0, scene_push, 1);
   snes_set_native(s, 0x0E84F3, kaw_frame_counters, "frame_counters", SNES_NATIVE_RTS);
   snes_set_native(s, 0x04C111, kaw_input_mode, "input_mode", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04C595, kaw_find_free_entry, "find_free_entry", SNES_NATIVE_RTS);
