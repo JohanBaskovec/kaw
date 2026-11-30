@@ -20,7 +20,15 @@ for line in open(os.path.join(ROOT, "work", "dis", "functions.tsv")):
     if line.startswith("addr"): continue
     a = int(line.split("\t")[0], 16)
     entries[a >> 16].append(a & 0xFFFF)
-for b in entries: entries[b].sort()
+# also jump-table targets (labelled tbl_ in the listings), e.g. per-object handlers
+import glob as _g, re as _re
+for f in _g.glob(os.path.join(ROOT, "work", "dis", "bank_*.asm")):
+    for line in open(f):
+        m = _re.match(r"tbl_([0-9A-F]{6}):", line)
+        if m:
+            a = int(m.group(1), 16)
+            entries[a >> 16].append(a & 0xFFFF)
+for b in entries: entries[b] = sorted(set(entries[b]))
 
 # VBlank wait loops ("lda $aa ; [cmp ...] ; bcc/beq back") are idle time, not
 # work: find them in the listings and report them separately.

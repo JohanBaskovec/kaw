@@ -86,7 +86,7 @@ with MAME and the frame-hash test use `off` mode.
 ## Status
 
 Gameplay profile (5 levels, frames 2000-6000): interpreted working CPU time
-went from 178 s (`-N off`) to 66 s (`-N on`), i.e. **about 63% of the gameplay
+went from 178 s (`-N off`) to 55 s (`-N on`), i.e. **about 69% of the gameplay
 work now runs as native C**.
 
 | Address | Function | Calls checked (all 26 levels) | Notes |
@@ -97,19 +97,30 @@ work now runs as native C**.
 | `0F:F400` | `kaw_draw_object` | 140,315 | sprite builder, camera culling; ~20% of gameplay work |
 | `04:B80A` | `kaw_grid_clear` | 7,449 | occupancy grid: clear cells; ~9% |
 | `04:B915` | `kaw_grid_mark` | 7,427 | occupancy grid: mark cells, collisions via `0E:C107` (still original, called with `nat_call_long`); ~13% |
-| `0F:ECAD` | `kaw_build_sprites` | 7,425 | per-frame sprite pass: draws all objects, parks unused sprites, builds the OAM high table; ~8% |
+| `0F:ECAD` (+ `0F:ECA7`) | `kaw_build_sprites` | 7,607 | per-frame sprite pass: draws all objects, parks unused sprites, builds the OAM high table; ~8%. `0F:ECA7` is a second entry into the same routine |
+| `0E:AC25` | `kaw_apply_velocity` | 30,298 | position += velocity (16.16 fixed point) |
+| `0E:AC73` | `kaw_terrain` | 30,298 | terrain response: ground, slopes, falling, landing; uses the tile attribute table `7E:E100`; 93% of its instructions exercised by `-R` random-input runs |
+| `0E:AC49`, `0E:AF92`, `0E:AFB0` | `kaw_read_tiles`, `kaw_tile_addr_below`, `kaw_tile_addr` | (inside `kaw_terrain`) | map address / tiles around an object |
+
+Long busy runs: `kaw-headless -N verify -R SEED -l LEVEL -n 7000` adds random
+input (like the MAME monkey script); ten such levels checked ~750,000 calls with
+no difference.
 
 Lessons so far:
 - Native code that calls an original routine must give it the registers and
   flags the original call had: `0E:C107` misbehaved until A/X/Y and the flags
   matched (the verifier pinpointed the fields it wrote differently).
+- Routines can have more than one entry (`0F:ECA7` jumps into `0F:ECAD`'s
+  body); look for jumps into a routine and register every entry.
+- When native code calls original code, the profiler charges that time to the
+  native routine's entry instruction (`04:B915`'s share is really `0E:C107`).
 - Carries can survive across loop iterations and even from called routines
   (`04:B915`'s `adc $23` without `clc`); track them.
 
 Next candidates (share of the remaining interpreted gameplay work):
-`0E:875F` object update dispatcher and the per-object behaviour handlers it
-jumps to (`0E:AE6D`, `0E:A136`, `0E:AC25`/`AC49`/`AC73`, 3-7% each),
-`04:CFBD` (5%), `0D:F009` (4%), `0E:C107` (collisions, called from the grid).
+`0E:875F` object dispatcher (7%), `0E:AE6D` (7%, ladder/edge checks after
+terrain), `0E:C107` + type-pair handlers (~6%, collisions), `0E:A1F0` unit
+handler driver (6%), `04:CFBD` (6%), `0D:F009` (4.5%), `0E:A257` (4%).
 Not worth translating: the VBlank handlers in bank `00` (~14% by attribution):
 their time is almost all DMA, charged to the `sta $420b` that starts it.
 

@@ -15,6 +15,8 @@
  *     -p PATH[:FRAME]    write a CPU profile (master cycles per ROM offset, binary
  *                        uint32 array), from FRAME on (default 1); summarise with
  *                        tools/analysis/profile.py
+ *     -R SEED            random buttons from frame 1300 on (like the MAME monkey
+ *                        script), for exercising code in verify mode
  *     -N MODE            native (translated) code: off, on, verify (default on)
  *     -x SPEED           simulate playing at SPEED (e.g. 2) with "music at
  *                        normal speed": per 1/60 s of simulated real time, run
@@ -76,6 +78,7 @@ int main(int argc, char **argv) {
   const char *audio_path = NULL;
   int mouse = 0;
   double speed = 1.0;
+  unsigned random_seed = 0;
   const char *profile_path = NULL;
   uint32_t *profile = NULL;
   int profile_from = 1;
@@ -100,6 +103,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "-m")) mouse = 1;
     else if (!strcmp(argv[i], "-x") && i + 1 < argc) speed = atof(argv[++i]);
     else if (!strcmp(argv[i], "-l") && i + 1 < argc) warp_level = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "-R") && i + 1 < argc) random_seed = (unsigned)atoi(argv[++i]);
     else if (!strcmp(argv[i], "-p") && i + 1 < argc) {
       profile_path = argv[++i];
       char *c = strrchr(profile_path, ':');
@@ -151,6 +155,24 @@ int main(int argc, char **argv) {
     }
     if (profile && fr == profile_from) snes_set_profile(s, profile, size);
     for (int k = 0; k < ninputs; k++) if (inputs[k].frame == fr) buttons = inputs[k].buttons;
+    if (random_seed && fr >= 1300) {
+      /* hold a random combination of 0-3 buttons for 1-30 frames (Start rarely) */
+      static uint32_t rng = 0; static int hold = 0;
+      if (!rng) rng = random_seed * 2654435761u + 1;
+      if (hold-- <= 0) {
+        rng = rng * 1103515245u + 12345u;
+        int n = (rng >> 16) % 4;
+        buttons = 0;
+        for (int b = 0; b < n; b++) {
+          rng = rng * 1103515245u + 12345u;
+          uint16_t bit = (uint16_t)(1u << (4 + (rng >> 16) % 12));
+          if (bit == SNES_PAD_START && ((rng >> 8) & 31)) continue;
+          buttons |= bit;
+        }
+        rng = rng * 1103515245u + 12345u;
+        hold = 1 + (rng >> 16) % 30;
+      }
+    }
     if (mouse) snes_set_mouse(s, 0, 0, 0, (buttons & SNES_PAD_A) ? 1 : 0);
     else snes_set_joypad(s, 0, buttons);
     snes_run_frame(s);

@@ -8,6 +8,13 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0E8FF9, kaw_obj_free, "obj_free", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0FF400, kaw_draw_object, "draw_object", SNES_NATIVE_RTS | SNES_NATIVE_AXY_DEAD);
   snes_set_native(s, 0x0FECAD, kaw_build_sprites, "build_sprites", SNES_NATIVE_RTL | SNES_NATIVE_AXY_DEAD);
+  /* 0F:ECA7 is a second entry to the same routine (php ; rep #$30 ; jmp $ecb0) */
+  snes_set_native(s, 0x0FECA7, kaw_build_sprites, "build_sprites_2", SNES_NATIVE_RTL | SNES_NATIVE_AXY_DEAD);
+  snes_set_native(s, 0x0EAC25, kaw_apply_velocity, "apply_velocity", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EAF92, kaw_tile_addr_below, "tile_addr_below", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EAFB0, kaw_tile_addr, "tile_addr", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EAC49, kaw_read_tiles, "read_tiles", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EAC73, kaw_terrain, "terrain", SNES_NATIVE_RTS | SNES_NATIVE_FLAGS_DEAD);
   snes_set_native(s, 0x04B80A, kaw_grid_clear, "grid_clear", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04B915, kaw_grid_mark, "grid_mark", SNES_NATIVE_RTL | SNES_NATIVE_AXY_DEAD);
 }

@@ -58,4 +58,13 @@ static inline void nat_setp(Snes *s, uint8_t flag, bool on) { if (on) s->cpu.p |
 static inline void nat_nz16(Snes *s, uint16_t v) { nat_setp(s, FLAG_Z, v == 0); nat_setp(s, FLAG_N, v & 0x8000); }
 static inline void nat_nz8(Snes *s, uint8_t v) { nat_setp(s, FLAG_Z, v == 0); nat_setp(s, FLAG_N, v & 0x80); }
 
+/* 16-bit ADC (binary mode) as the 65816 does it: sets N, V, Z, C. */
+static inline uint16_t nat_adc16(Snes *s, uint16_t a, uint16_t b, bool carry) {
+  uint32_t r = (uint32_t)a + b + carry;
+  nat_setp(s, FLAG_V, ~(a ^ b) & (a ^ r) & 0x8000);
+  nat_setp(s, FLAG_C, r > 0xFFFF);
+  nat_nz16(s, (uint16_t)r);
+  return (uint16_t)r;
+}
+
 #endif

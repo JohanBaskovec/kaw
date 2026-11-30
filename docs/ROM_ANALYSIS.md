@@ -265,6 +265,8 @@ The port can add real save files on top.
 | `7E:2000`–`7E:9FFF` | Level map (128 × 128 tilemap) |
 | `7E:A000`–`7E:DFFF` | Object occupancy grid (object pointer per cell) |
 | `$1C81`–`$1E60` | Sprite buffer (x, y, tile/attributes), dp `$4D` = fill index |
+| `7E:E100`–`7E:E8FF` | Tile attributes (word per tile number) |
+| `7E:F100`, `7E:F180` | Slope height profiles (8 x 8 rows each) |
 | `7E:B3B8`–`7E:C3B7` | Decompressor ring buffer |
 | `7E:F368` | BG3 (HUD/text) tilemap buffer, 2 KB |
 | `7F:6465` | Game state after a level (index into `00:8572`) |
@@ -274,7 +276,10 @@ The port can add real save files on top.
 ## 13. Open questions
 
 - **Unit/object placement data** for each level (needed by the level editor).
-- **Tile attributes** (collision, ladders, water) and the full tile-set layout.
+- Meaning of each **tile attribute** bit. The table itself is found: 7E:E100,
+  one word per tile number, read by the terrain code `0E:AC73` (milestone 3);
+  $0001/$0004 solid, $4000 slope direction, bits 2-5 a height profile in
+  7E:F100/F180. Where it's loaded from (which resource) is still to confirm.
 - **Password algorithm.**
 - BG1 scroll path (scroll isn't written by CPU stores; probably DMA'd to the
   PPU registers or HDMA). The camera itself is dp `$9E` (X) / `$A2` (Y), found

@@ -38,6 +38,7 @@ add_library(kaw_game STATIC
   src/game/objects.c
   src/game/sprites.c
   src/game/grid.c
+  src/game/physics.c
 )
 target_include_directories(kaw_game PUBLIC src/game)
 target_link_libraries(kaw_game PUBLIC kaw_core)

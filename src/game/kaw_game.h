@@ -15,5 +15,10 @@ void kaw_draw_object(Snes *s);         /* 0F:F400 */
 void kaw_build_sprites(Snes *s);       /* 0F:ECAD */
 void kaw_grid_clear(Snes *s);          /* 04:B80A */
 void kaw_grid_mark(Snes *s);           /* 04:B915 */
+void kaw_apply_velocity(Snes *s);      /* 0E:AC25 */
+void kaw_tile_addr_below(Snes *s);     /* 0E:AF92 */
+void kaw_tile_addr(Snes *s);           /* 0E:AFB0 */
+void kaw_read_tiles(Snes *s);          /* 0E:AC49 */
+void kaw_terrain(Snes *s);             /* 0E:AC73 */
 
 #endif
