@@ -2,7 +2,9 @@
 // usage: node tests/web/mouse.cjs <build-web dir> <rom> <out dir>
 // Plays into a level with the joypad, plugs the SNES Mouse in with the
 // toolbar toggle, clicks the game (pointer lock) and moves the mouse: the
-// game's pointer must appear and move. Then unplugs it again.
+// game's pointer must appear and move. Then unplugs it, plugs it in again
+// (capture and motion through the page's own events), and checks a mouse
+// chosen before the game starts is plugged in when it does.
 const { chromium } = require('playwright');
 const http = require('http');
 const fs = require('fs');
@@ -115,6 +117,45 @@ async function diff(page, a, b) {
   await page.uncheck('#mouse');
   await page.waitForTimeout(300);
   if (await page.evaluate(() => Module._kaw_web_mouse()) !== 0) fail('the toggle did not unplug the mouse');
+
+  // plug it in again: a click captures the pointer again, and the page's
+  // own path (mousemove's movementX / Y under pointer lock) moves the game's
+  // pointer (synthetic events: headless Chromium has no real relative motion)
+  await page.check('#mouse');
+  await page.waitForTimeout(300);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 3);
+  await page.waitForTimeout(500);
+  if (!await page.evaluate(() => document.pointerLockElement === document.getElementById('canvas'))) fail('plugged in again: clicking did not capture the pointer');
+  const s0 = await page.evaluate(() => Module._kaw_web_mouse_sent());
+  for (let i = 0; i < 20; i++) {
+    await page.evaluate(() => document.getElementById('canvas').dispatchEvent(new MouseEvent('mousemove', { bubbles: true, movementX: 6, movementY: 3 })));
+    await page.waitForTimeout(30);
+  }
+  const s1 = (await page.evaluate(() => Module._kaw_web_mouse_sent())) - s0;
+  console.log('plugged in again: counts sent by the page', s1);
+  if (Math.abs(s1 - expect) > 2.5) fail('plugged in again: the page did not move the game\'s pointer');
+  await page.evaluate(() => document.exitPointerLock());
+  if (logs.length) { console.log(logs.join('\n')); fail('page errors'); }
+  await page.context().close();
+
+  // the toggle on before the game starts: the game starts with the mouse in
+  // (the joypad out), and a click captures the pointer
+  const page2 = await (await browser.newContext({ viewport: { width: 1000, height: 1100 } })).newPage();
+  page2.on('pageerror', (e) => logs.push('PAGEERROR ' + e.message));
+  await page2.goto(url);
+  await page2.waitForSelector('#actions:not([hidden])', { timeout: 20000 });
+  await page2.evaluate(() => localStorage.clear());
+  await page2.check('#mouse');
+  await page2.setInputFiles('#file', rom);
+  await page2.waitForSelector('#overlay[hidden]', { state: 'attached', timeout: 10000 });
+  await page2.waitForTimeout(500);
+  const early = await page2.evaluate(() => Module._kaw_web_mouse());
+  console.log('mouse chosen before starting: plugged in', early);
+  if (early !== 1) fail('the mouse chosen before starting was not plugged in');
+  const box2 = await page2.locator('#canvas').boundingBox();
+  await page2.mouse.click(box2.x + box2.width / 2, box2.y + box2.height / 3);
+  await page2.waitForTimeout(500);
+  if (!await page2.evaluate(() => document.pointerLockElement === document.getElementById('canvas'))) fail('mouse chosen before starting: clicking did not capture the pointer');
 
   if (logs.length) { console.log(logs.join('\n')); fail('page errors'); }
   await browser.close();

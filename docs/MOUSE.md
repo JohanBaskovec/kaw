@@ -13,7 +13,15 @@ improved mouse mode (pointing directly, with the zoom) comes later.
   `KAW_MOUSE=1` starts with the mouse plugged in, `KAW_MOUSE_SPEED=<factor>`
   makes it faster or slower.
 - Web: the **SNES Mouse** toolbar toggle (or F2; remembered; not shown on
-  touch devices). Click the game to capture the pointer; Esc releases it.
+  touch devices), before or during the game. Click the game to capture the
+  pointer; Esc releases it, and the next click captures it again. The page
+  does the capturing itself: a click on the game asks for pointer lock
+  inside that click (browsers only grant it there), and while it holds the
+  lock it sends the motion (`movementX` / `movementY`) and buttons to the
+  game (`kaw_web_mouse_input`). SDL's relative mouse mode isn't used on the
+  web: it can be on without the browser's lock (asked for from the toolbar,
+  outside the game), and SDL then drops the motion. A mouse chosen before
+  the game starts is noted and plugged in when it starts.
 - `kaw-headless -m` plugs it in from the start, `-M FRAME` at a given frame;
   `-i` letters then mean A = left button, B = right button, U/D/L/R = move 2
   counts a frame.
@@ -92,6 +100,10 @@ default.
   pointer gets captured, that mouse moves reach the game and that motion is
   scaled to game pixels; unplugs it again. (Headless Chromium doesn't report
   real relative motion under pointer lock, so the scaling check feeds motion
-  through a test hook into the same code path.)
+  through a test hook into the same code path.) Then it unplugs the mouse,
+  plugs it in again, captures with a click and moves the pointer through
+  the page's own mousemove handler (synthetic events with movementX / Y);
+  and on a fresh page, the toggle switched on before the game starts must
+  give a game with the mouse plugged in.
 - Headless: the game can be played from boot with the mouse, and the mouse
   plugged in mid-level (`-M`) is picked up at once.

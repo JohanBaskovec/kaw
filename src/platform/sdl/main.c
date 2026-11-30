@@ -41,6 +41,7 @@
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include <emscripten/html5.h>
 #endif
 
 #define FRAME_RATE 60.0988   /* NTSC SNES */
@@ -173,7 +174,12 @@ EMSCRIPTEN_KEEPALIVE int kaw_web_capturing_key(void) { return app.capture_key; }
 EMSCRIPTEN_KEEPALIVE int kaw_web_menu_pointer_y(void) { int x = 0, y = 0; if (app.running) kaw_menu_pointer(app.snes, &x, &y); return y; }   /* tests */
 EMSCRIPTEN_KEEPALIVE int kaw_web_in_level(void) { return app.running && kaw_in_level(app.snes); }          /* tests */
 static void set_mouse_mode(bool on);
-EMSCRIPTEN_KEEPALIVE void kaw_web_set_mouse(int on) { if (app.running && (on != 0) != app.mouse_mode) set_mouse_mode(on != 0); }
+/* the SNES Mouse in / out. Before the game starts it's only noted:
+ * start_rom plugs it in. */
+EMSCRIPTEN_KEEPALIVE void kaw_web_set_mouse(int on) {
+  if (!app.running) { app.mouse_mode = on != 0; return; }
+  if ((on != 0) != app.mouse_mode) set_mouse_mode(on != 0);
+}
 EMSCRIPTEN_KEEPALIVE int kaw_web_mouse(void) { return app.mouse_mode; }
 EMSCRIPTEN_KEEPALIVE double kaw_web_mouse_sent(void) { return app.mouse_sent; }      /* tests */
 EMSCRIPTEN_KEEPALIVE int kaw_web_mouse_events(void) { return app.mouse_events; }    /* tests */
@@ -182,6 +188,16 @@ static void mouse_motion(float xrel, float yrel, int buttons);
 /* tests: motion as if from the mouse (headless browsers don't give real
  * relative motion under pointer lock) */
 EMSCRIPTEN_KEEPALIVE void kaw_web_test_mouse(int dx, int dy, int buttons) { if (app.mouse_mode) mouse_motion((float)dx, (float)dy, buttons); }
+/* The page captures the pointer (a click on the game asks for pointer
+ * lock, inside that click, as browsers require) and sends the motion
+ * (movementX / Y, CSS pixels) and buttons (1 left, 2 right) while it holds
+ * the lock. SDL's relative mouse mode isn't used on the web: it can be on
+ * without the browser's lock, and then SDL drops the motion. */
+EMSCRIPTEN_KEEPALIVE void kaw_web_mouse_input(int dx, int dy, int buttons) {
+  if (!app.mouse_mode || !app.running) return;
+  app.mouse_events++;
+  mouse_motion((float)dx, (float)dy, buttons);
+}
 static void zoom_by(float f);
 /* zoom: dir -1 out, +1 in, 0 back to normal; or a pinch ratio in thousandths */
 EMSCRIPTEN_KEEPALIVE void kaw_web_zoom(int dir) { if (app.faithful) return; if (dir) zoom_by(dir > 0 ? 1.25f : 0.8f); else app.zoom_target = 1.0f; }
@@ -249,7 +265,11 @@ static void show_message(const char *m, double seconds) {
 
 /* the computer's pointer drives the SNES Mouse while captured */
 static void capture_mouse(bool on) {
+#ifdef __EMSCRIPTEN__
+  if (!on) emscripten_exit_pointerlock();     /* the page captures it again on a click */
+#else
   SDL_SetWindowRelativeMouseMode(app.window, on);
+#endif
   app.mouse_fx = app.mouse_fy = 0;
 }
 
@@ -266,9 +286,11 @@ static void set_mouse_mode(bool on) {
 #endif
 }
 
+#ifndef __EMSCRIPTEN__
 static int mouse_buttons(SDL_MouseButtonFlags m) {
   return ((m & SDL_BUTTON_LMASK) ? 1 : 0) | ((m & SDL_BUTTON_RMASK) ? 2 : 0);
 }
+#endif
 
 /* Relative motion of the computer's mouse (screen pixels) to SNES Mouse
  * counts. A count moves the game's pointer one game pixel, so dividing by
@@ -809,6 +831,7 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
   case SDL_EVENT_KEY_UP:
     if (e->key.scancode == SDL_SCANCODE_TAB) { app.fast_forward = false; app.notice_until = SDL_GetTicksNS() + 1000000000ull; }
     break;
+#ifndef __EMSCRIPTEN__                 /* the web page sends the mouse itself (kaw_web_mouse_input) */
   case SDL_EVENT_MOUSE_MOTION:
     if (app.mouse_mode) app.mouse_events++;
     if (app.mouse_mode && SDL_GetWindowRelativeMouseMode(app.window))
@@ -825,6 +848,7 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
       snes_set_mouse(app.snes, 0, 0, 0, mouse_buttons(SDL_GetMouseState(NULL, NULL)));
     }
     break;
+#endif
   case SDL_EVENT_WINDOW_FOCUS_LOST:
     if (app.mouse_mode) snes_set_mouse(app.snes, 0, 0, 0, 0);    /* release the buttons */
     break;
