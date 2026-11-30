@@ -159,3 +159,49 @@ void kaw_input_frame(Snes *s) {
   c->p = p0;                                               /* plp */
   nat_rtl(s);
 }
+
+/* 04:C48D (jsr, from the joypad routine; guarded like it): nothing unless
+ * B (a unit action, 0E:9302) or X with the panel idle (camera mode 2, unit
+ * picking) is newly pressed; those weren't seen in testing natively and hand
+ * over to the original. */
+void kaw_joypad_actions(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t joy = dp_get(s, DP_JOY);
+  c->a = nz(s, joy & SNES_PAD_B);
+  if (c->a) { c->pc = 0xC494; return; }                    /* (a unit action: original) */
+  c->a = nz(s, joy & SNES_PAD_X);
+  if (!c->a) { nat_rts(s); return; }
+  c->a = nz(s, dp_get(s, 0xD2));
+  if (c->a) { c->pc = 0xC4B8; return; }                    /* (never seen: original) */
+  c->a = nz(s, dp_get(s, DP_PANEL_STATE));
+  if (c->a) { nat_rts(s); return; }
+  c->pc = 0xC4BF;                                          /* camera mode 2 (not seen in testing: original) */
+}
+
+/* 04:C5C7 (jsr, camera mode 2, while the panel is in state 7, 8 or 10;
+ * guarded like the joypad routine): X leaves the mode (W_CAMERA_MODE = 1,
+ * panel state 0). B (pick), Left / Right (step the unit type) weren't seen
+ * in testing and hand over to the original. A and flags as the original. */
+void kaw_camera_pick(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t st = dp_get(s, DP_PANEL_STATE);
+  c->a = st;
+  if (st != 7 && st != 8 && st != 0x0A) { cmp_imm(s, st, 0x000A); nat_rts(s); return; }
+  uint16_t joy = dp_get(s, DP_JOY);
+  c->a = nz(s, joy & SNES_PAD_X);
+  if (c->a) {
+    hold(s, SNES_PAD_X);
+    c->a = nz(s, 1);
+    wram_set(s, W_CAMERA_MODE, 1);
+    dp_set(s, DP_PANEL_STATE, 0);
+    nat_rts(s);
+    return;
+  }
+  c->a = nz(s, joy & SNES_PAD_B);
+  if (c->a) { c->pc = 0xC5E9; return; }                    /* (pick: original) */
+  c->a = nz(s, joy & SNES_PAD_LEFT);
+  if (c->a) { c->pc = 0xC5F3; return; }                    /* (not seen in testing: original) */
+  c->a = nz(s, joy & SNES_PAD_RIGHT);
+  if (c->a) { c->pc = 0xC620; return; }                    /* (not seen in testing: original) */
+  nat_rts(s);
+}

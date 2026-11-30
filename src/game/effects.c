@@ -7,6 +7,8 @@
  */
 #include "kaw_game.h"
 
+static uint16_t spawn_moving(Snes *s, uint16_t t);
+
 /* the map word under a point: 0E:AFB0-style address (y / 4 + 1 rounded to a
  * tile row in the high byte of DB:$1C7D, x / 4 + 1 in the low part), read one
  * row down (DB:$0200 + $2000 + offset). Writes DB:$1C7E as the original. */
@@ -300,6 +302,279 @@ void kaw_spark_fall(Snes *s) {
   c->x = o;
   nat_nz16(s, o);                                          /* plx */
   jump_to(s, 0x0E890B);
+}
+
+/* 0E:946C (state handler): waits for the special object (dp $E4) to come
+ * near (0E:94B1); then (original: not seen in testing) it becomes the leader
+ * and takes this object's place. */
+void kaw_special_meets(Snes *s) {
+  Cpu *c = &s->cpu;
+  nat_call_near(s, 0x94B1);
+  if (c->p & FLAG_Z) { jump_to(s, 0x0E877D); return; }
+  c->pc = 0x9474;                                          /* (not seen in testing: original) */
+}
+
+/* 0E:94F9 (state handler): waits for the special object to come near
+ * (0E:94B1); what happens then was never seen in play (original) */
+void kaw_special_waits(Snes *s) {
+  Cpu *c = &s->cpu;
+  nat_call_near(s, 0x94B1);
+  if (c->p & FLAG_Z) { jump_to(s, 0x0E877D); return; }
+  c->pc = 0x9501;
+}
+
+/* 0E:C358 (state handler): when its countdown (OBJ_COUNTER) runs out, part
+ * list $0FDD, drawing flags $30, the handler done. Next object after. */
+void kaw_countdown_parts(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x, n = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+  obj_set(s, o, OBJ_COUNTER, n);
+  nat_nz16(s, n);
+  if (n & 0x8000) {
+    obj_set(s, o, OBJ_PARTS, 0x0FDD);
+    obj_set(s, o, OBJ_DRAW, 0x0030);
+    c->a = 0x877D;
+    obj_set(s, o, OBJ_HANDLER, 0x877D);
+  }
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:B856 (jsr, X = an object index, dp $59 = the object): dp $0C / $0E =
+ * the velocity for its OBJ_VX step (00:938B, 4 bytes per step), $08 / $0A =
+ * its position + (8, 4); X = the object */
+void kaw_drip_setup(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t k = (uint16_t)(obj_get(s, c->x, OBJ_VX) << 2);
+  dp_set(s, 0x0C, nat_r16(s, 0x00938B + k));
+  dp_set(s, 0x0E, nat_r16(s, 0x00938D + k));
+  c->x = dp_get(s, DP_CUR_OBJ);
+  dp_set(s, 0x08, nat_adc16(s, obj_get(s, c->x, OBJ_X), 8, false));
+  c->a = nat_adc16(s, obj_get(s, c->x, OBJ_Y), 4, false);
+  dp_set(s, 0x0A, c->a);
+  nat_rts(s);
+}
+
+/* 0E:B87A (jsr): a drop (template $0644) at (dp $08, $0A) moving ($0C, $0E) */
+void kaw_drip_spawn(Snes *s) {
+  spawn_moving(s, 0x0644);
+  nat_rts(s);
+}
+
+/* 0E:B81A (state handler, X = a dripping object): every OBJ_GOAL_X frames
+ * its step (OBJ_VX, 0-9) moves on; steps 0-4 drop a drop when OBJ_GOAL_Y bit
+ * 0 is set, steps 5-9 when bit 1 is (0E:B856, 0E:B87A). Next object after. */
+void kaw_drip(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x, n = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+  obj_set(s, o, OBJ_COUNTER, n);
+  c->a = n;
+  nat_nz16(s, n);
+  if (!(n & 0x8000)) { jump_to(s, 0x0E877D); return; }
+  obj_set(s, o, OBJ_COUNTER, obj_get(s, o, OBJ_GOAL_X));
+  uint16_t step = (uint16_t)(obj_get(s, o, OBJ_VX) + 1);
+  if (step >= 0x0A) step = 0;
+  obj_set(s, o, OBJ_VX, step);
+  bool late = step >= 5;
+  nat_setp(s, FLAG_C, late);
+  c->a = obj_get(s, o, OBJ_GOAL_Y) & (late ? 2 : 1);
+  nat_nz16(s, c->a);
+  if (c->a) { nat_call_near(s, 0xB856); nat_call_near(s, 0xB87A); }
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:D435 (state handler, X = a unit): one time in 128 (random & 127 =
+ * $3C) it throws: template $1038 at y - 19 and x + 5 moving 2 right (facing
+ * right) or x - 17 moving 2 left, 2 up. Next object after (X as the spawn
+ * leaves it). */
+void kaw_unit_throw(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x;
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);
+  c->a &= 0x007F;
+  if (c->a != 0x003C) { jump_to(s, 0x0E877D); return; }
+  dp_set(s, 0x2B, obj_get(s, o, OBJ_X));
+  dp_set(s, 0x2F, nat_adc16(s, obj_get(s, o, OBJ_Y), (uint16_t)~0x0013, true));
+  if (!(obj_get(s, o, OBJ_ATTR) & 0x4000)) {
+    dp_set(s, 0x2B, nat_adc16(s, dp_get(s, 0x2B), 5, false));
+    dp_set(s, 0x08, 0x0002);
+  } else {
+    dp_set(s, 0x2B, nat_adc16(s, dp_get(s, 0x2B), (uint16_t)~0x0011, true));
+    dp_set(s, 0x08, 0xFFFE);
+  }
+  c->a = dp_get(s, 0x08);
+  nat_nz16(s, c->a);
+  c->x = 0x1038;
+  nat_nz16(s, c->x);
+  nat_call_near(s, CODE_SPAWN & 0xFFFF);
+  uint16_t p = c->x;
+  if (p != 0xFFFF) {
+    obj_set(s, p, OBJ_X, dp_get(s, 0x2B));
+    obj_set(s, p, OBJ_Y, dp_get(s, 0x2F));
+    obj_set(s, p, OBJ_VX, dp_get(s, 0x08));
+    c->a = 0xFFFE;
+    obj_set(s, p, OBJ_VY, 0xFFFE);
+  }
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:91A1 (state handler, X = an object watching a map tile): first time
+ * (OBJ_LAYER = 0) it notes the map offset 24 pixels below it (OBJ_GRID_CELL)
+ * and the tile there (OBJ_GOAL_X). Then every 50 frames (OBJ_COUNTER), while
+ * the tile is unchanged, a puff (0E:B92A) at its position; a changed tile
+ * (never seen in play) is handed to the original. Next object after. */
+void kaw_tile_watch(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x;
+  uint32_t db = (uint32_t)c->db << 16;
+  c->a = obj_get(s, o, OBJ_LAYER);
+  if (!c->a) {
+    nat_w16(s, db | 0x1C7D, 0);
+    nat_w16(s, db | 0x1C7E, (uint16_t)(((uint16_t)(obj_get(s, o, OBJ_Y) + 0x18) >> 2) & 0x00FE));
+    uint16_t at = (uint16_t)(((obj_get(s, o, OBJ_X) >> 2) & 0x01FE) | nat_r16(s, db | 0x1C7D));
+    obj_set(s, o, OBJ_GRID_CELL, at);
+    dp_set(s, DP_CUR_OBJ, o);
+    obj_set(s, o, OBJ_GOAL_X, wram_get(s, (uint32_t)(W_LEVEL_MAP + at) & 0x1FFFF));
+    c->a = 1;
+    obj_set(s, o, OBJ_LAYER, 1);
+    jump_to(s, 0x0E877D);
+    return;
+  }
+  uint16_t n = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+  obj_set(s, o, OBJ_COUNTER, n);
+  if (!(n & 0x8000)) { jump_to(s, 0x0E877D); return; }
+  dp_set(s, 0x08, obj_get(s, o, OBJ_GOAL_X));
+  dp_set(s, DP_CUR_OBJ, o);
+  c->x = obj_get(s, o, OBJ_GRID_CELL);
+  c->a = wram_get(s, (uint32_t)(W_LEVEL_MAP + c->x) & 0x1FFFF);
+  uint16_t want = dp_get(s, 0x08);
+  nat_setp(s, FLAG_C, c->a >= want); nat_nz16(s, (uint16_t)(c->a - want));
+  if (c->a != want) { c->pc = 0x91D6; return; }            /* (never seen: original) */
+  c->x = o;
+  obj_set(s, o, OBJ_COUNTER, 0x0032);
+  dp_set(s, 0x08, obj_get(s, o, OBJ_X));
+  dp_set(s, 0x0A, obj_get(s, o, OBJ_Y));
+  dp_set(s, 0x0C, 0);
+  dp_set(s, 0x0E, 0);
+  c->a = obj_get(s, o, OBJ_Y);
+  nat_nz16(s, c->a);
+  nat_call_near(s, 0xB92A);
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:B637 (state handler): drifts sideways by its velocity (16.16) for
+ * OBJ_GOAL_Y frames, then handler 0E:B6D8 for 120 frames, part list $0E8B */
+void kaw_drift(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x, n = (uint16_t)(obj_get(s, o, OBJ_GOAL_Y) - 1);
+  obj_set(s, o, OBJ_GOAL_Y, n);
+  if (n & 0x8000) {
+    obj_set(s, o, OBJ_HANDLER, 0xB6D8);
+    obj_set(s, o, OBJ_PARTS, 0x0E8B);
+    c->a = 0x0078;
+    obj_set(s, o, OBJ_GOAL_Y, 0x0078);
+  } else {
+    uint32_t v = ((uint32_t)obj_get(s, o, OBJ_X) << 16 | obj_get(s, o, OBJ_X_FRAC)) +
+                 ((uint32_t)obj_get(s, o, OBJ_VX) << 16 | obj_get(s, o, OBJ_VX_FRAC));
+    obj_set(s, o, OBJ_X_FRAC, (uint16_t)v);
+    c->a = (uint16_t)(v >> 16);
+    obj_set(s, o, OBJ_X, c->a);
+  }
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:B65D (where 0E:B3EC's landing goes on): OBJ_GOAL_X = OBJ_ATTR, OBJ_ATTR
+ * = OBJ_GOAL_Y (the landing pose's facing); then one time in 64 (random &
+ * 63 = $19) more happens (original). Next object after. */
+void kaw_landed(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x;
+  obj_set(s, o, OBJ_GOAL_X, obj_get(s, o, OBJ_ATTR));
+  obj_set(s, o, OBJ_ATTR, obj_get(s, o, OBJ_GOAL_Y));
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);
+  c->a &= 0x003F;
+  nat_setp(s, FLAG_C, c->a >= 0x19); nat_nz16(s, (uint16_t)(c->a - 0x19));
+  if (c->a == 0x19) { c->pc = 0xB673; return; }
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:B6D8 (state handler): waits OBJ_GOAL_Y frames, then (original) a new
+ * unit from the respawn list comes */
+void kaw_respawn_wait(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x, n = (uint16_t)(obj_get(s, o, OBJ_GOAL_Y) - 1);
+  obj_set(s, o, OBJ_GOAL_Y, n);
+  nat_nz16(s, n);
+  if (n & 0x8000) { c->pc = 0xB6DF; return; }
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:AFFD (state handler, X = a unit): while OBJ_COUNTER runs it waits;
+ * then each frame one time in 256 (random byte = $66) it starts an action,
+ * else one time in 32 (random & 31 = $19) it turns round; both original. */
+void kaw_unit_wander(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x, n = obj_get(s, o, OBJ_COUNTER);
+  c->a = n;
+  if (n) { obj_set(s, o, OBJ_COUNTER, (uint16_t)(n - 1)); jump_to(s, 0x0E877D); return; }
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);
+  c->a &= 0x00FF;
+  nat_setp(s, FLAG_C, c->a >= 0x66); nat_nz16(s, (uint16_t)(c->a - 0x66));
+  if (c->a == 0x66) { c->pc = 0xB01E; return; }
+  c->a = dp_get(s, DP_RANDOM) & 0x001F;
+  nat_setp(s, FLAG_C, c->a >= 0x19); nat_nz16(s, (uint16_t)(c->a - 0x19));
+  if (c->a == 0x19) { c->pc = 0xB033; return; }
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:99C3 (state handler): one frame in two (random bit 0) an object
+ * (template $0C78) appears at y = 10, x = camera x + a random byte (the
+ * original also computes camera y - 100 and drops it). Next object after. */
+void kaw_maybe_appear(Snes *s) {
+  Cpu *c = &s->cpu;
+  dp_set(s, DP_CUR_OBJ, c->x);
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);
+  c->a &= 0x0001;
+  nat_nz16(s, c->a);
+  if (!c->a) { jump_to(s, 0x0E877D); return; }
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);                  /* x: camera x + random byte */
+  c->x = dp_get(s, DP_CUR_OBJ);
+  dp_set(s, 0x08, nat_adc16(s, dp_get(s, DP_CAMERA_X), (uint16_t)(c->a & 0x00FF), false));
+  nat_adc16(s, dp_get(s, DP_CAMERA_Y), (uint16_t)~0x0064, c->p & FLAG_C);   /* (result unused) */
+  c->a = 0x000A;
+  dp_set(s, 0x0A, c->a);
+  c->x = 0x0C78;
+  nat_nz16(s, c->x);
+  nat_call_near(s, CODE_SPAWN & 0xFFFF);
+  if (c->x != 0xFFFF) {
+    obj_set(s, c->x, OBJ_X, dp_get(s, 0x08));
+    c->a = dp_get(s, 0x0A);
+    obj_set(s, c->x, OBJ_Y, c->a);
+  }
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:BB03 (state handler): start bobbing: OBJ_COUNTER = OBJ_GOAL_X,
+ * handler 0E:BB0F */
+void kaw_bob_start(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x;
+  obj_set(s, o, OBJ_COUNTER, obj_get(s, o, OBJ_GOAL_X));
+  c->a = 0xBB0F;
+  obj_set(s, o, OBJ_HANDLER, 0xBB0F);
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:BB0F (state handler): bobbing: y = OBJ_GOAL_Y + the offset at 03:F58C
+ * [OBJ_COUNTER], which steps by 2 and starts again at the table's 0 */
+void kaw_bob(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x, v;
+  dp_set(s, DP_CUR_OBJ, o);
+  while (!(v = nat_r16(s, 0x03F58C + obj_get(s, o, OBJ_COUNTER)))) obj_set(s, o, OBJ_COUNTER, 0);
+  c->a = (uint16_t)(v + obj_get(s, o, OBJ_GOAL_Y));
+  obj_set(s, o, OBJ_Y, c->a);
+  obj_set(s, o, OBJ_COUNTER, (uint16_t)(obj_get(s, o, OBJ_COUNTER) + 2));
+  jump_to(s, 0x0E877D);
 }
 
 /* 0E:BA31 (state handler): the grid walker (0D:F2A8), next object */

@@ -47,6 +47,10 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0EFCB5, kaw_camera_offset, "camera_offset", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E932E, kaw_unit_group_action, "unit_group_action", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04C22A, kaw_input_frame, "input_frame", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x04C48D, kaw_joypad_actions, "joypad_actions", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x04C5C7, kaw_camera_pick, "camera_pick", SNES_NATIVE_RTS);
+  snes_set_native_guard(s, 0x04C48D, kaw_joypad_guard);    /* B: a unit action waits for frames */
+  snes_set_native_guard(s, 0x04C5C7, kaw_joypad_guard);
   snes_set_native_guard(s, 0x04C22A, kaw_input_frame_guard);
   static const uint32_t first_wait[] = { 0x0E822F }, second_wait[] = { 0x0E8273, 0x0E828D };
   snes_set_native_jump(s, 0x0E8219, kaw_gameplay_first_half, "gameplay_first_half", 0, first_wait, 1);
@@ -93,6 +97,21 @@ void kaw_install_natives(Snes *s) {
   snes_set_native_jump(s, 0x0EBB2F, kaw_roll, "roll", SNES_NATIVE_FLAGS_DEAD, next_object, 1);
   static const uint32_t to_fall[] = { 0x0E890B };
   snes_set_native_jump(s, 0x0E8F3A, kaw_spark_fall, "spark_fall", 0, to_fall, 1);
+  snes_set_native_jump(s, 0x0EB637, kaw_drift, "drift", SNES_NATIVE_FLAGS_DEAD, next_object, 1);
+  snes_set_native_jump(s, 0x0EB65D, kaw_landed, "landed", SNES_NATIVE_FLAGS_DEAD, next_object, 1);
+  snes_set_native_jump(s, 0x0EB6D8, kaw_respawn_wait, "respawn_wait", SNES_NATIVE_FLAGS_DEAD, next_object, 1);
+  snes_set_native_jump(s, 0x0EAFFD, kaw_unit_wander, "unit_wander", SNES_NATIVE_FLAGS_DEAD, next_object, 1);
+  snes_set_native_jump(s, 0x0E99C3, kaw_maybe_appear, "maybe_appear", SNES_NATIVE_FLAGS_DEAD, next_object, 1);
+  snes_set_native_jump(s, 0x0EBB03, kaw_bob_start, "bob_start", SNES_NATIVE_FLAGS_DEAD, next_object, 1);
+  snes_set_native_jump(s, 0x0EBB0F, kaw_bob, "bob", SNES_NATIVE_FLAGS_DEAD, next_object, 1);
+  snes_set_native_jump(s, 0x0EC358, kaw_countdown_parts, "countdown_parts", SNES_NATIVE_FLAGS_DEAD, next_object, 1);
+  snes_set_native(s, 0x0EB856, kaw_drip_setup, "drip_setup", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EB87A, kaw_drip_spawn, "drip_spawn", SNES_NATIVE_RTS);
+  snes_set_native_jump(s, 0x0EB81A, kaw_drip, "drip", SNES_NATIVE_FLAGS_DEAD, next_object, 1);
+  snes_set_native_jump(s, 0x0ED435, kaw_unit_throw, "unit_throw", SNES_NATIVE_FLAGS_DEAD, next_object, 1);
+  snes_set_native_jump(s, 0x0E91A1, kaw_tile_watch, "tile_watch", SNES_NATIVE_FLAGS_DEAD, next_object, 1);
+  snes_set_native_jump(s, 0x0E946C, kaw_special_meets, "special_meets", SNES_NATIVE_FLAGS_DEAD, next_object, 1);
+  snes_set_native_jump(s, 0x0E94F9, kaw_special_waits, "special_waits", SNES_NATIVE_FLAGS_DEAD, next_object, 1);
   snes_set_native_jump(s, 0x0EB948, kaw_rise, "rise", SNES_NATIVE_FLAGS_DEAD, next_object, 1);
   snes_set_native_jump(s, 0x0EBA31, kaw_grid_walk_handler, "grid_walk_handler", SNES_NATIVE_FLAGS_DEAD, next_object, 1);
   snes_set_native_jump(s, 0x0E9211, kaw_blink_handler, "blink_handler", SNES_NATIVE_FLAGS_DEAD, next_object, 1);

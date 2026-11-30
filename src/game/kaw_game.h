@@ -122,6 +122,8 @@ void kaw_copy_to_buffer(Snes *s);     /* 0D:F782 (in 0D:F781) */
 void kaw_scene_setup(Snes *s);        /* 0E:EE7B */
 bool kaw_joypad_guard(Snes *s);
 void kaw_input_frame(Snes *s);        /* 04:C22A */
+void kaw_joypad_actions(Snes *s);     /* 04:C48D */
+void kaw_camera_pick(Snes *s);        /* 04:C5C7 */
 bool kaw_input_frame_guard(Snes *s);
 void kaw_gameplay_first_half(Snes *s);  /* 0E:8219, gameplay loop */
 void kaw_gameplay_second_half(Snes *s); /* 0E:8236 */
@@ -163,6 +165,21 @@ void kaw_sound_at(Snes *s);           /* 0E:C005 */
 void kaw_roll(Snes *s);               /* 0E:BB2F, object state handler */
 void kaw_spark_fall(Snes *s);         /* 0E:8F3A, object state handler */
 void kaw_clear_text(Snes *s);         /* 0E:E75F */
+void kaw_drift(Snes *s);              /* 0E:B637, object state handler */
+void kaw_landed(Snes *s);             /* 0E:B65D */
+void kaw_respawn_wait(Snes *s);       /* 0E:B6D8, object state handler */
+void kaw_unit_wander(Snes *s);        /* 0E:AFFD, object state handler */
+void kaw_maybe_appear(Snes *s);       /* 0E:99C3, object state handler */
+void kaw_bob_start(Snes *s);          /* 0E:BB03, object state handler */
+void kaw_bob(Snes *s);                /* 0E:BB0F, object state handler */
+void kaw_countdown_parts(Snes *s);    /* 0E:C358, object state handler */
+void kaw_drip_setup(Snes *s);         /* 0E:B856 */
+void kaw_drip_spawn(Snes *s);         /* 0E:B87A */
+void kaw_drip(Snes *s);               /* 0E:B81A, object state handler */
+void kaw_unit_throw(Snes *s);         /* 0E:D435, object state handler */
+void kaw_tile_watch(Snes *s);         /* 0E:91A1, object state handler */
+void kaw_special_meets(Snes *s);      /* 0E:946C, object state handler */
+void kaw_special_waits(Snes *s);      /* 0E:94F9, object state handler */
 void kaw_rise(Snes *s);               /* 0E:B948, object state handler */
 void kaw_grid_walk_handler(Snes *s);  /* 0E:BA31, object state handler */
 void kaw_blink_handler(Snes *s);      /* 0E:9211, object state handler */
