@@ -26,6 +26,7 @@ typedef struct {
   const char *name;
   unsigned flags;
   uint64_t calls, verified, mismatches;
+  uint32_t exits[4]; int nexits;  /* jump-entered code: where it leaves (else returns) */
 } Native;
 
 typedef struct {
@@ -77,8 +78,20 @@ void snes_set_native(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, 
     t->capnat = t->capnat ? t->capnat * 2 : 64;
     t->nat = realloc(t->nat, t->capnat * sizeof(Native));
   }
-  t->nat[t->nnat++] = (Native){ addr, fn, name, flags, 0, 0, 0 };
+  t->nat[t->nnat++] = (Native){ addr, fn, name, flags, 0, 0, 0, {0}, 0 };
   setbit(t, addr);
+}
+
+void snes_set_native_jump(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, unsigned flags,
+                          const uint32_t *exits, int nexits) {
+  snes_set_native(s, addr, fn, name, flags);
+  struct NativeTable *t = s->natives;
+  for (int i = 0; i < t->nnat; i++) {
+    if (t->nat[i].addr != (addr & 0xFFFFFF)) continue;
+    if (nexits > 4) nexits = 4;
+    for (int j = 0; j < nexits; j++) t->nat[i].exits[j] = exits[j] & 0xFFFFFF;
+    t->nat[i].nexits = nexits;
+  }
 }
 
 void snes_set_exec_hook(Snes *s, uint32_t addr, SnesExecHook fn, void *user) {
@@ -127,6 +140,22 @@ static void load(Snes *s, const Snes *src, const struct DspState *dsp_src) {
   memcpy(s, src, sizeof *s);
   s->apu.dsp = dsp;
   memcpy(dsp, dsp_src, dsp_state_size());
+}
+
+/* Runs jump-entered original code until it jumps to one of its exits. */
+static bool run_original_jump(Snes *s, const Native *n) {
+  Cpu *c = &s->cpu;
+  uint16_t sp = c->s;
+  s->in_shadow = true;
+  for (long k = 0; k < 200000000L; k++) {
+    cpu_step(s);
+    if (c->s != sp) continue;
+    uint32_t pc24 = ((uint32_t)c->pb << 16) | c->pc;
+    for (int i = 0; i < n->nexits; i++)
+      if (pc24 == n->exits[i]) { s->in_shadow = false; return true; }
+  }
+  s->in_shadow = false;
+  return false;
 }
 
 /* Runs the original routine from the current state until it returns. */
@@ -208,7 +237,7 @@ static void verify(Snes *s, Native *n) {
   s->cpu.nmi_pending = false;
   save(s, snap0, dsp0);
 
-  bool ok = run_original(s, n->flags);
+  bool ok = n->nexits ? run_original_jump(s, n) : run_original(s, n->flags);
   save(s, snapA, dspA);
   if (!ok) {
     report(t, "%s (%06X): the original didn't return; native result not checked", n->name, n->addr);

@@ -41,4 +41,49 @@ static inline void call_near(Regs *r, uint16_t addr) {
 }
 static inline bool carry(Regs *r) { return r->s->cpu.p & FLAG_C; }
 
+/* jsr / jsl into original code, flags passed on unchanged (as when the call
+ * follows another instruction directly) */
+static inline void jsr_keep(Regs *r, uint16_t addr) {
+  r->s->cpu.a = r->a; r->s->cpu.x = r->x; r->s->cpu.y = r->y;
+  nat_call_near(r->s, addr);
+  r->a = r->s->cpu.a; r->x = r->s->cpu.x; r->y = r->s->cpu.y;
+}
+static inline void jsl_keep(Regs *r, uint32_t addr) {
+  r->s->cpu.a = r->a; r->s->cpu.x = r->x; r->s->cpu.y = r->y;
+  nat_call_long(r->s, addr);
+  r->a = r->s->cpu.a; r->x = r->s->cpu.x; r->y = r->s->cpu.y;
+}
+
+/* 16-bit 65816 operations on the mirrored registers, setting the flags the
+ * real instructions set, for translations that must leave exact flags. */
+static inline bool f_z(Regs *r) { return r->s->cpu.p & FLAG_Z; }
+static inline bool f_n(Regs *r) { return r->s->cpu.p & FLAG_N; }
+static inline bool f_c(Regs *r) { return r->s->cpu.p & FLAG_C; }
+static inline void op_clc(Regs *r) { nat_setp(r->s, FLAG_C, false); }
+static inline void op_sec(Regs *r) { nat_setp(r->s, FLAG_C, true); }
+static inline uint16_t op_lda(Regs *r, uint16_t v) { r->a = v; nat_nz16(r->s, v); return v; }
+static inline uint16_t op_ldx(Regs *r, uint16_t v) { r->x = v; nat_nz16(r->s, v); return v; }
+static inline uint16_t op_ldy(Regs *r, uint16_t v) { r->y = v; nat_nz16(r->s, v); return v; }
+static inline void op_tax(Regs *r) { op_ldx(r, r->a); }
+static inline void op_tay(Regs *r) { op_ldy(r, r->a); }
+static inline void op_txa(Regs *r) { op_lda(r, r->x); }
+static inline uint16_t op_and(Regs *r, uint16_t v) { return op_lda(r, r->a & v); }
+static inline uint16_t op_ora(Regs *r, uint16_t v) { return op_lda(r, r->a | v); }
+static inline uint16_t op_eor(Regs *r, uint16_t v) { return op_lda(r, r->a ^ v); }
+static inline uint16_t op_adc(Regs *r, uint16_t v) { return r->a = nat_adc16(r->s, r->a, v, f_c(r)); }
+static inline uint16_t op_sbc(Regs *r, uint16_t v) { return r->a = nat_adc16(r->s, r->a, (uint16_t)~v, f_c(r)); }
+static inline uint16_t op_asl(Regs *r) { nat_setp(r->s, FLAG_C, r->a & 0x8000); return op_lda(r, (uint16_t)(r->a << 1)); }
+static inline void op_cmp_v(Regs *r, uint16_t reg, uint16_t v) {      /* cmp / cpx / cpy */
+  nat_nz16(r->s, (uint16_t)(reg - v)); nat_setp(r->s, FLAG_C, reg >= v);
+}
+static inline void op_cmp(Regs *r, uint16_t v) { op_cmp_v(r, r->a, v); }
+static inline void op_inc_dp(Regs *r, uint16_t off) {                 /* inc $dp */
+  uint16_t v = (uint16_t)(rd_dp(r, off) + 1); wr_dp(r, off, v); nat_nz16(r->s, v);
+}
+static inline void op_push16(Regs *r, uint16_t v) { nat_push8(r->s, v >> 8); nat_push8(r->s, v & 0xFF); }
+static inline uint16_t op_pull16(Regs *r) {                           /* plx / ply / pla: sets N, Z */
+  uint16_t lo = nat_pull8(r->s), v = (uint16_t)(lo | (nat_pull8(r->s) << 8));
+  nat_nz16(r->s, v); return v;
+}
+
 #endif

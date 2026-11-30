@@ -25,5 +25,6 @@ void kaw_animate_tiles(Snes *s);       /* 04:CFBD */
 void kaw_scroll_accumulators(Snes *s); /* 0D:F009 */
 void kaw_follow_waypoint(Snes *s);     /* 0E:A257 */
 void kaw_update_objects(Snes *s);      /* 0E:875F */
+void kaw_unit_walk(Snes *s);           /* 0E:A1F0, object state handler */
 
 #endif

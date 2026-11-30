@@ -42,6 +42,7 @@ add_library(kaw_game STATIC
   src/game/tiles.c
   src/game/ai.c
   src/game/dispatch.c
+  src/game/handlers.c
 )
 target_include_directories(kaw_game PUBLIC src/game)
 target_link_libraries(kaw_game PUBLIC kaw_core)

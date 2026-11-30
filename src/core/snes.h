@@ -94,6 +94,12 @@ enum {
   SNES_NATIVE_AXY_DEAD = 4,   /* callers don't read A, X, Y or N/V/Z/C after the return */
 };
 void snes_set_native(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, unsigned flags);
+/* For code entered and left by jumps (object state handlers): the function
+ * doesn't return but sets PC to one of `exits` (24-bit addresses, at most 4),
+ * with the stack pointer as at entry. Verify mode runs the original until it
+ * reaches one of them. */
+void snes_set_native_jump(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, unsigned flags,
+                          const uint32_t *exits, int nexits);
 void snes_set_native_mode(Snes *s, SnesNativeMode mode);
 SnesNativeMode snes_native_mode(const Snes *s);
 typedef void (*SnesReportFn)(void *user, const char *msg);

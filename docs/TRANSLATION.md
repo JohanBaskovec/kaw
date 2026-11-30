@@ -92,8 +92,8 @@ with MAME and the frame-hash test use `off` mode.
 ## Status
 
 Gameplay profile (5 levels, frames 2000-6000): interpreted working CPU time
-went from 178 s (`-N off`) to 38.6 s (`-N on`), i.e. **about 78% of the gameplay
-work now runs as native C**. Of the rest, ~16% is the VBlank DMA handler
+went from 178 s (`-N off`) to 29.7 s (`-N on`), i.e. **about 83% of the gameplay
+work now runs as native C**. Of the rest, ~23% is the VBlank DMA handler
 (`00:80DB`), whose time is the DMA itself and can't be reduced.
 
 | Address | Function | Calls checked (all 26 levels) | Notes |
@@ -112,7 +112,20 @@ work now runs as native C**. Of the rest, ~16% is the VBlank DMA handler
 | `04:CFBD` | `kaw_animate_tiles` | ~2,600 | animated map tiles (records from the level-start scan `0D:E5E7`) |
 | `0D:F009` | `kaw_scroll_accumulators` | ~680 | 128 scroll accumulators at `7F:F70B` (Cloud World) |
 | `0E:875F` | `kaw_update_objects` | 7,635 | per-frame object dispatcher: runs each active object's state handler (field `$24`, bank `0E`); handlers stay original and return by jumping to `0E:877D` (`nat_run_until`) |
+| `0E:A1F0` | `kaw_unit_walk` | ~510,000 (12 busy levels) | walking-unit state handler (jump-entered, `snes_set_native_jump`) with its helpers `0E:AFCD`, `A549`, `A4BA`, `A516`, `A3F9`, `A3B6`, `A37B`, `AAF6` (ladders), `A8EE` (pushing), `A5DE` (ropes), `D5AC`, `A9F3`, `A6DA`; rare blocks stay original (see Coverage) |
 | `0E:A257` | `kaw_follow_waypoint` | ~110,000 (4 busy levels) | unit pathfinding over the waypoint graph at `0B:E39A` |
+
+### Coverage
+
+Verification only checks code that runs. For each translation, measure which
+blocks run in busy `-R` runs on all 26 levels (temporary counters, or planted
+bugs: a planted bug in a block that runs shows up as a difference). Blocks
+that never run stay original: the native code jumps into the original routine
+at that block with `jsr_keep(r, addr)`, which is safe when the block ends
+with the routine's own `rts`. In `0E:A1F0`'s helpers these are: `0E:A41D` and
+`0E:A49B` (walking to a marked spot / fixed position), `0E:A4CA` (target
+reached its marker), the tail of `0E:A549` from `0E:A563` (unit leaves the
+level; ran 4 times) and the rope grab from `0E:A66C`.
 
 Long busy runs: `kaw-headless -N verify -R SEED -l LEVEL -n 7000` adds random
 input (like the MAME monkey script); ten such levels checked ~750,000 calls with
@@ -127,14 +140,18 @@ Lessons so far:
 - The profiler attributes time spent in nested original code to the
   instructions that ran it, not to the native caller's entry.
 - Some original code doesn't return but jumps to a fixed address (object
-  handlers jump back into the dispatcher loop); `nat_run_until` runs it.
+  handlers jump back into the dispatcher loop); `nat_run_until` runs it, and
+  `snes_set_native_jump` registers such code as a native, with its exits.
+- Routines that test or pass on flags need exact flags: the `op_*` helpers in
+  `kaw_util.h` (`op_lda`, `op_cmp`, `op_adc`...) set them as the instructions
+  do, and `jsr_keep` calls original code without touching them.
 - Carries can survive across loop iterations and even from called routines
   (`04:B915`'s `adc $23` without `clc`); track them.
 
 Next candidates (share of the remaining interpreted gameplay work):
-`0E:A1F0` unit handler driver (9%), `0E:C10B` collisions + type-pair handlers
-(7%), `0D:E5E7` level-start map scan (6% in runs that restart levels),
-`0E:AAF6`, `0E:9379` (random), `04:CD69`, `0E:B2F0` (3% each).
+`0E:C10B` collisions + type-pair handlers (9%), `0D:E5E7` level-start map scan
+(8% in runs that restart levels), `0E:9379` (random), `04:CD69`, `0E:B2F0`
+(4% each), `0E:8D29`, `0E:88BA` (3% each).
 
 New translated code can use the helpers in `src/game/kaw_util.h` (register
 mirror, object fields, DB-relative memory, `call_near` that hands registers to
