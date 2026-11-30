@@ -50,6 +50,30 @@ imitate if you prefer that feel.
   setting), latch, read 10 bits, read the 2 setting bits, until they equal
   `$1FB6`. By default the game leaves the mouse at its power-on setting.
 
+## Controls in a level (read from the code, not yet checked in play)
+
+From the game's mouse handler (`04:BB06`, partly translated in
+`src/game/mouse.c`). Clicks act on the frame a button changes; positions
+are on screen (256 x 224).
+
+- **Play area** (above the status bar): the pointer is an arrow pointing
+  from the selected unit (the leader) towards it, in 8 directions (a dead
+  zone of about 13-20 pixels around the leader). A **left click** gives the
+  leader that direction's command (table `00:8F77`).
+- **Right button held** over the play area: with the camera following the
+  leader, the view scrolls when the pointer is pushed against a screen edge;
+  the unit nearest the pointer gets a marker, and a **left click** makes it
+  the leader (or, with no unit near, starts the leader's action, the same
+  routine as B on the joypad).
+- **Status bar, bottom row** (y >= $BF): seven boxes, one per unit type;
+  the one under the pointer is picked. **Left click**: the leader's action;
+  **right click**: unit picking (camera mode 2, as X on the joypad).
+- **Status bar, row above** (y $A8-$BE): a click picks one of four zones,
+  their edges depending on the leader's unit type (probably that type's
+  commands; to verify).
+- In unit picking, a **right click** leaves it; holding **left** runs
+  `04:C636` (to verify).
+
 ## Emulation (`src/core/input.c`)
 
 The 32-bit report: 8 zero bits, right / left button, the 2-bit setting, the

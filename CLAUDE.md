@@ -88,6 +88,7 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/game/wide.c` | Widescreen and zoom: the game-specific half (core half in `ppu.c`, `snes.h`) |
 | `src/game/menus.c` | In-game menus (main menu entries, Options, Keys, pause) on the game's menu engine |
 | `src/game/pointer.c` | Menu pointer and buttons: the first clean (plain C) subsystem |
+| `src/game/mouse.c` | The SNES Mouse in levels (reading it, the pointer, the arrow) |
 | `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/menus.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |
 | `wrangler.jsonc`, `tools/cloudflare-build.sh` | Web deploy to Cloudflare (Workers static assets); `main` = production |
@@ -108,6 +109,7 @@ cmake -S . -B build -DCMAKE_PREFIX_PATH=$PWD/work/deps/sdl3 && cmake --build bui
 tests/regress.sh                                  # frame hashes + verify all levels (needs rom/)
 build/kaw-headless rom/kaw.sfc -N verify -l 1 ... # check translated code on one level
 python3 tools/analysis/profile.py prof.bin        # what to translate next (-p prof.bin)
+python3 tools/analysis/coverage.py OFF.bin ON.bin  # share of used instructions translated
 tools/compare/compare_mame.sh "300 900 1500"      # vs MAME (needs tools/setup_mame.sh)
 source /home/user/emscripten-core/emsdk/emsdk_env.sh   # if installed in this container
 emcmake cmake -S . -B build-web && cmake --build build-web -j4

@@ -122,6 +122,10 @@ void kaw_copy_to_buffer(Snes *s);     /* 0D:F782 (in 0D:F781) */
 void kaw_scene_setup(Snes *s);        /* 0E:EE7B */
 bool kaw_joypad_guard(Snes *s);
 void kaw_input_frame(Snes *s);        /* 04:C22A */
+void kaw_mouse_read(Snes *s);         /* 04:C15C (mouse.c) */
+void kaw_mouse_motion(Snes *s);       /* 04:BD64 */
+void kaw_mouse_clamp(Snes *s);        /* 04:BCEC */
+void kaw_mouse_level(Snes *s);        /* 04:BB06 */
 void kaw_joypad_actions(Snes *s);     /* 04:C48D */
 void kaw_camera_pick(Snes *s);        /* 04:C5C7 */
 bool kaw_input_frame_guard(Snes *s);

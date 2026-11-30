@@ -55,6 +55,10 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0EFCB5, kaw_camera_offset, "camera_offset", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E932E, kaw_unit_group_action, "unit_group_action", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04C22A, kaw_input_frame, "input_frame", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x04C15C, kaw_mouse_read, "mouse_read", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x04BD64, kaw_mouse_motion, "mouse_motion", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x04BCEC, kaw_mouse_clamp, "mouse_clamp", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x04BB06, kaw_mouse_level, "mouse_level", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04C48D, kaw_joypad_actions, "joypad_actions", SNES_NATIVE_RTS);
   snes_set_native(s, 0x04C5C7, kaw_camera_pick, "camera_pick", SNES_NATIVE_RTS);
   snes_set_native_guard(s, 0x04C48D, kaw_joypad_guard);    /* B: a unit action waits for frames */

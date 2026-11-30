@@ -133,24 +133,44 @@ void kaw_joypad(Snes *s) {
   nat_rts(s);
 }
 
-/* Whether a gameplay frame's input can run natively: joypad pointer mode
- * (W_POINTER_MODE = 0), and neither Start (the pause) nor B (a unit action,
- * 0E:9302) newly pressed: those wait for frames, which native code can't.
- * Newly pressed = DP_JOY & ~DP_JOY_HELD, as 04:C33F computes it. */
+/* Whether a gameplay frame's input can run natively. Joypad (W_POINTER_MODE
+ * = 0): neither Start (the pause) nor B (a unit action, 0E:9302) newly
+ * pressed, as 04:C33F computes it (DP_JOY & ~DP_JOY_HELD). SNES Mouse (mode
+ * 1, already seen): the buttons as 04:C15C will read them from the auto-read
+ * unchanged since last frame and the left one not held (a left click can
+ * start a unit action, and holding it while picking a unit runs 04:C636).
+ * Those wait for frames, which native code can't. */
 bool kaw_input_frame_guard(Snes *s) {
-  uint16_t fresh = (uint16_t)(dp_get(s, DP_JOY) & ~dp_get(s, DP_JOY_HELD));
-  return wram_get(s, W_POINTER_MODE) == 0 && !(fresh & (SNES_PAD_START | SNES_PAD_B));
+  uint16_t mode = wram_get(s, W_POINTER_MODE);
+  if (mode == 0) {
+    uint16_t fresh = (uint16_t)(dp_get(s, DP_JOY) & ~dp_get(s, DP_JOY_HELD));
+    return !(fresh & (SNES_PAD_START | SNES_PAD_B));
+  }
+  if (mode != 1) return false;
+  uint32_t db = (uint32_t)s->cpu.db << 16;
+  uint8_t raw = nat_r8(s, 0x004218);
+  if ((raw & 0x0F) != 1 || !nat_r8(s, db | 0x1FB4) || (nat_r8(s, 0x004212) & 1)) return false;
+  uint8_t b = (uint8_t)(((raw >> 7) & 1) << 1 | ((raw >> 6) & 1));
+  return b == nat_r8(s, db | 0x1FBC) && !(b & 1);
 }
 
 /* 04:C22A (jsl, each gameplay frame; guarded by kaw_input_frame_guard): the
  * status bar counters (04:D0C6), then in joypad mode 04:C33F: keep only the
  * newly pressed buttons in DP_JOY (DP_JOY_HELD = those still held), and the
- * joypad routine (04:C356). php ... plp: flags as on entry. */
+ * joypad routine (04:C356); in mouse mode the mouse (04:C15C, 04:BB06).
+ * php ... plp: flags as on entry. */
 void kaw_input_frame(Snes *s) {
   Cpu *c = &s->cpu;
   uint8_t p0 = c->p;
   nat_call_long(s, 0x04D0C6);
-  nz(s, wram_get(s, W_POINTER_MODE));
+  if (nz(s, wram_get(s, W_POINTER_MODE))) {                /* the mouse (mode 1; the guard keeps mode 2 out) */
+    cmp_imm(s, 1, 0x0002);
+    nat_call_long(s, 0x04C15C);
+    nat_call_long(s, 0x04BB06);
+    c->p = p0;                                             /* plp */
+    nat_rtl(s);
+    return;
+  }
   uint16_t held = nz(s, (uint16_t)(dp_get(s, DP_JOY_HELD) & dp_get(s, DP_JOY)));
   dp_set(s, DP_JOY_HELD, held);
   dp_set(s, DP_JOY, nz(s, (uint16_t)(dp_get(s, DP_JOY) ^ held)));
