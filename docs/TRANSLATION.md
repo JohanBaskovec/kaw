@@ -153,7 +153,7 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0E:890B` | `kaw_fall` | ~35,000 | falling / thrown objects (gravity, landing); rare blocks stay original |
 | `0E:BD56` | `kaw_spawn` | ~15,000 | create an object from a template (`04:9EA6`, 24 words) |
 | `0F:EB37` | `kaw_camera_follow` | ~15,000 | camera follows the leader (or the marked spot), level limits; the leader marker. **Widescreen**: centring offsets `$72`/`$6A` and the limits live here |
-| `0D:F2A8` | `kaw_grid_walk` | ~25,000 (level 6) | grid walker: 2 px/frame towards an 8-aligned target; arrival stays original |
+| `0D:F2A8` | `kaw_grid_walk` | ~32,000 (levels 5-8) | grid walker: 2 px/frame towards an 8-aligned target; on arrival (clean C, `grid_arrive`: a sound every 8th frame, then on path tiles $30F-$32D the next step from two direction masks, the first in random order) the walk goes on or it steps down |
 | `0E:A257` | `kaw_follow_waypoint` | ~110,000 (4 busy levels) | unit pathfinding over the waypoint graph at `0B:E39A` |
 
 ### Toward no interpreter
@@ -215,8 +215,8 @@ whether interpreted or native code started the transfer; profiles end with
 that count) and treats the auto-read wait like the VBlank waits (idle).
 After the VBlank uploads, the loop's small callees and the joypad: whole
 session 4.9 s interpreted of 85.9 s (`-N off`), **~94.3% native**; four busy
-levels from frame 2000: 7.1 s (11.3 s before this batch). Largest left:
-`0D:F2A8`'s arrival part (grid walker), `00:801E` (VBlank entry / end), the
+levels from frame 2000: 7.1 s (11.3 s before this batch), 6.2 s with the
+grid walker's arrival. Largest left: `00:801E` (VBlank entry / end), the
 gameplay loop itself (`0E:8219`, listed under `0E:81B4`), `0E:B3EC`, level
 loading (`04:B6C0`, `0D:F781`), `0E:9014`. Also a routine that waits
 for frames (the pause, the menus) can't be called from native code, as VBlank

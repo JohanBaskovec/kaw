@@ -45,7 +45,7 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0DE858, kaw_find_tile_pairs, "find_tile_pairs", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EBD56, kaw_spawn, "spawn", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0FEB37, kaw_camera_follow, "camera_follow", SNES_NATIVE_RTS);
-  snes_set_native(s, 0x0DF2A8, kaw_grid_walk, "grid_walk", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0DF2A8, kaw_grid_walk, "grid_walk", SNES_NATIVE_RTL | SNES_NATIVE_FLAGS_DEAD);
   snes_set_native(s, 0x0E9379, kaw_random, "random", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EC107, kaw_collide, "collide", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0EC22F, kaw_pair_handler, "pair_handler", SNES_NATIVE_RTS);

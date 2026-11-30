@@ -635,6 +635,79 @@ void kaw_spawn(Snes *s) {
  * $36 down (at 0: $32 = $30); then steps 2 pixels a frame towards the
  * target ($0A/$0C, aligned to 8), x first, facing the way it goes ($22,
  * direction 1-4 in $1E). Arrived: the original takes over (0D:F2C7). */
+/* ---- the grid walker's arrival (0D:F2C7-F546), as plain C ---- */
+
+/* 0D:F532: a tile number in $30F-$32D (a path tile) gives 0, others 1 */
+static bool off_path(uint16_t tile) { tile &= 0x03FF; return tile < 0x030F || tile >= 0x032E; }
+
+/* 0D:F4B7 / F4D3 / F4EF / F50B: if the map word at DB:(base + Y) is a path
+ * tile, the next goal is 8 pixels that way (right, left, down, up): true */
+static bool try_dir(Snes *s, uint16_t o, int dir) {
+  static const uint16_t base[4] = { 0x0202, 0x01FE, 0x0400, 0x0000 };
+  static const int dx[4] = { 8, -8, 0, 0 }, dy[4] = { 0, 0, 8, -8 };
+  uint32_t db = (uint32_t)s->cpu.db << 16;
+  if (off_path(nat_r16(s, db + base[dir] + s->cpu.y))) return false;
+  obj_set(s, o, OBJ_GOAL_Y, (uint16_t)(obj_get(s, o, OBJ_Y) + dy[dir]));
+  obj_set(s, o, OBJ_GOAL_X, (uint16_t)(obj_get(s, o, OBJ_X) + dx[dir]));
+  return true;
+}
+
+/* 0D:F527: false one time in 4 (random & 3 = 2) */
+static bool coin(Snes *s) { nat_call_long(s, 0x0E9375); return (s->cpu.a & 3) != 2; }
+
+/* 0D:F42F (random: each direction may be skipped) / 0D:F47D: try the
+ * directions in the mask (bits 1, 2, 4, 8 = right, left, down, up), in that
+ * order; true when one was open */
+static bool try_dirs(Snes *s, uint16_t o, uint16_t mask, bool random) {
+  dp_set(s, 0x45, mask);
+  for (int d = 0; d < 4; d++) {
+    if (random && !coin(s)) continue;
+    if ((mask & (1 << d)) && try_dir(s, o, d)) return true;
+  }
+  return false;
+}
+
+/* 0D:F2C7: the walker reached its goal (X = it). Every 8th frame a sound.
+ * On a path tile (under the walker, row below its position) it looks for
+ * the next step: two direction masks by its direction (OBJ_COUNTER: 1 right,
+ * 2 left, 3 down, else up), the first tried in random order, then both in
+ * order; if one is open the walk goes on (true: 0D:F2DD) with OBJ_LAYER bit
+ * 1 set. Otherwise it steps a pixel down (y and goal y + 1). */
+static bool grid_arrive(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x;
+  if (!(wram_get(s, W7F(0x655D)) & 0x0008)) { c->a = 0x00A6; nat_call_long(s, 0x0EC001); }
+  c->x = o;
+  uint16_t x = obj_get(s, o, OBJ_X), y = obj_get(s, o, OBJ_Y);
+  dp_set(s, 0x08, x);
+  dp_set(s, 0x0A, y);
+  uint32_t db = (uint32_t)c->db << 16;
+  nat_w16(s, db | 0x1C7D, 0);
+  nat_w16(s, db | 0x1C7E, (uint16_t)((y >> 2) & 0x00FE));
+  c->y = (uint16_t)((((x >> 2) & 0x01FE) | nat_r16(s, db | 0x1C7D)) + 0x1E00);
+  if (!off_path(nat_r16(s, db + 0x0200u + c->y))) {
+    obj_set(s, o, OBJ_GOAL_X, 0);
+    obj_set(s, o, OBJ_GOAL_Y, 0);
+    static const uint16_t masks[5][2] = { { 0x0B, 0x04 }, { 0x0D, 0x02 }, { 0x0E, 0x01 }, { 0x07, 0x08 }, { 0x0B, 0x04 } };
+    uint16_t dir = obj_get(s, o, OBJ_COUNTER);
+    const uint16_t *m = masks[dir >= 1 && dir <= 3 ? dir : 0];
+    dp_set(s, 0x08, m[0]);
+    dp_set(s, 0x0A, m[1]);
+    if (try_dirs(s, o, m[0], true) || try_dirs(s, o, dp_get(s, 0x08), false) || try_dirs(s, o, dp_get(s, 0x0A), false)) {
+      obj_set(s, o, OBJ_LAYER, (uint16_t)(obj_get(s, o, OBJ_LAYER) | 0x0002));
+      c->x = o;
+      return true;
+    }
+  }
+  c->x = o;
+  c->a = obj_get(s, o, OBJ_LAYER) & 0x0002;
+  if (c->a) { c->pc = 0xF413; return false; }       /* (never seen: original) */
+  obj_set(s, o, OBJ_Y, (uint16_t)(obj_get(s, o, OBJ_Y) + 1));
+  obj_set(s, o, OBJ_GOAL_Y, (uint16_t)(obj_get(s, o, OBJ_GOAL_Y) + 1));
+  nat_rtl(s);
+  return false;
+}
+
 void kaw_grid_walk(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   lda_f(r, OBJ_RECOVER);
@@ -647,7 +720,11 @@ void kaw_grid_walk(Snes *s) {
   lda_f(r, OBJ_GOAL_X); op_cmp(r, rd_f(r, r->x, OBJ_X));               /* F2BB */
   if (f_z(r)) {
     lda_f(r, OBJ_GOAL_Y); op_cmp(r, rd_f(r, r->x, OBJ_Y));
-    if (f_z(r)) { regs_leave(r); nat_cpu(s)->pc = 0xF2C7; return; }   /* arrived */
+    if (f_z(r)) {                                                     /* arrived */
+      regs_leave(r);
+      if (!grid_arrive(s)) return;                                    /* (it returned) */
+      rr = regs_enter(s);
+    }
   }
   and_f(r, OBJ_GOAL_X, 0xFFF8);                                       /* F2DD */
   and_f(r, OBJ_GOAL_Y, 0xFFF8);
