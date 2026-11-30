@@ -57,16 +57,19 @@ for level in 1 25; do
   if [ -z "$a" ] || [ "$a" != "$b" ]; then echo "level $level: widescreen changed the game state ($a / $b)"; fail=1; fi
 done
 [ $fail = 0 ] && echo "widescreen leaves the game unchanged: OK"
-# 5. in-game menus (pointer moves and presses as in docs/MENUS.md)
+# 5. in-game menus (pointer moves and presses as in docs/MENUS.md); Start
+# presses up to 1260 (the one at 1300 lands in the level and opens the pause menu)
+mstart=""
+for f in $(seq 700 40 1260); do mstart="$mstart -i $f:S -i $((f+3)):-"; done
 r=$("$bin" "$rom" -O -n 1900 -i 1160:S -i 1164:- -i 1360:D -i 1500:- -i 1510:A -i 1514:- -i 1800:A -i 1804:-)
 echo "$r" | grep -q "^option 0 = 0" || { echo "menus: Options > Widescreen didn't change the setting"; fail=1; }
-r=$("$bin" "$rom" -O -n 2400 $start -i 2000:S -i 2004:- -n 2120)
+r=$("$bin" "$rom" -O -n 2400 $mstart -i 2000:S -i 2004:- -n 2120)
 echo "$r" | grep -q "screen 61952" || { echo "menus: Start in a level didn't open the pause menu ($r)"; fail=1; }
-r=$("$bin" "$rom" -O -n 2400 $start -i 2000:S -i 2004:- -i 2150:A -i 2154:-)
+r=$("$bin" "$rom" -O -n 2400 $mstart -i 2000:S -i 2004:- -i 2150:A -i 2154:-)
 echo "$r" | grep -q "screen -1, in a level 1" || { echo "menus: Resume didn't go back to the level ($r)"; fail=1; }
-r=$("$bin" "$rom" -O -n 2450 $start -i 2000:S -i 2004:- -i 2100:D -i 2200:- -i 2210:A -i 2214:-)
+r=$("$bin" "$rom" -O -n 2450 $mstart -i 2000:S -i 2004:- -i 2100:D -i 2200:- -i 2210:A -i 2214:-)
 echo "$r" | grep -q "screen 0," || { echo "menus: Main menu didn't go back to the main menu ($r)"; fail=1; }
-r=$("$bin" "$rom" -O -n 3000 $start -i 2000:S -i 2004:- -i 2100:D -i 2200:- -i 2210:A -i 2214:- -i 2500:S -i 2504:- -i 2700:S -i 2704:- -i 2740:S -i 2744:-)
+r=$("$bin" "$rom" -O -n 3000 $mstart -i 2000:S -i 2004:- -i 2100:D -i 2200:- -i 2210:A -i 2214:- -i 2500:S -i 2504:- -i 2700:S -i 2704:- -i 2740:S -i 2744:-)
 echo "$r" | grep -q "in a level 1" || { echo "menus: no new game after Main menu ($r)"; fail=1; }
 for level in 1 14; do
   rc=0; timeout 600 "$bin" "$rom" -O -l $level -n 7000 -R $((level + 100)) $start > "$out/busy_menus_$level.log" 2>&1 || rc=$?

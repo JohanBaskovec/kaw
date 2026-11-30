@@ -424,6 +424,7 @@ static void pause_done(Snes *s) {
     return;
   }
   snes_load_state(s, M.saved);
+  M.menu_frame = 0;                              /* (the frame count went back too) */
   /* back from 0E:93A6 through the end of the game's pause routine: brighten
    * the screen again (0E:93DF), rts, rtl */
   nat_set_dp16(s, 0x96, 0);
