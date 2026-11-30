@@ -47,6 +47,8 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0DE473, kaw_level_load_end, "level_load_end", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DEF17, kaw_panel_blank_pictures, "panel_blank_pictures", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DEF4B, kaw_panel_boxes, "panel_boxes", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0DE752, kaw_level_spawn_points, "level_spawn_points", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x04D3C6, kaw_level_units, "level_units", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DEECA, kaw_panel_rebuild, "panel_rebuild", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DEC3C, kaw_text_upload, "text_upload", SNES_NATIVE_RTL);
   static const uint32_t before_eb5c[] = { 0x0DEC2E };

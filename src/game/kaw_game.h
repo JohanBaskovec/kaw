@@ -145,6 +145,8 @@ void kaw_level_load_start(Snes *s);   /* 0D:E35F */
 void kaw_level_load_end(Snes *s);     /* 0D:E473 */
 void kaw_panel_blank_pictures(Snes *s); /* 0D:EF17 */
 void kaw_panel_boxes(Snes *s);        /* 0D:EF4B */
+void kaw_level_spawn_points(Snes *s); /* 0D:E752 */
+void kaw_level_units(Snes *s);        /* 04:D3C6 */
 void kaw_panel_rebuild(Snes *s);      /* 0D:EECA */
 void kaw_text_upload(Snes *s);        /* 0D:EC3C */
 void kaw_scene_setup_grid(Snes *s);   /* 0D:EC1B */

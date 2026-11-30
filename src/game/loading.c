@@ -314,3 +314,158 @@ void kaw_level_objects(Snes *s) {
   nat_nz16(s, 0);                                          /* (lda: 0, the end) */
   c->pc = 0xFDF8;                                          /* the rest: original */
 }
+
+/* 04:D3C6 (jsl, level start): the level's enemy waves and units.
+ * Waves: the entries of this level in 0B:AA82 (6 bytes: level, template,
+ * count; at most 20) to W_WAVE_TEMPLATE / W_WAVE_LEFT, W_WAVE_LAST = 2 x
+ * entries - 2, W_SPAWNED = 0, W_SPAWNED_MAX from 0B:A9C2[level].
+ * Unit types: 7E:F340 (template per type slot) reset to 1, 1, 1, $0304, then
+ * empty. Units: each entry of this level in 0B:B670 ($C bytes: level,
+ * x, y, goal x / y, template) is spawned (0E:BF7D, via 0E:BD56); one that
+ * walks (kind 1, state 1) counts in W_SPAWNED (up to the maximum); its
+ * template gets a type slot (new: the template's 7 words from 04:9ED6 to
+ * 7E:F228...); position, goals, type slot (OBJ_UNIT), state 1. A failed
+ * spawn and a full type table (the original's lock-up screen) were never
+ * seen and hand over. Registers and flags as the original. */
+void kaw_level_units(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint32_t db = (uint32_t)c->db << 16;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  dp_set(s, 0x08, 0);
+  wram_set(s, W_WAVE_INDEX, 0); wram_set(s, W_WAVE_LAST, 0); wram_set(s, W_SPAWNED, 0);
+  for (uint16_t x = 0;; x = (uint16_t)(x + 6)) {           /* waves */
+    dp_set(s, 0x45, x);
+    uint16_t lv = nat_r16(s, 0x0BAA82u + x);
+    if (!lv) break;
+    if (lv != dp_get(s, DP_LEVEL)) continue;
+    uint16_t n = dp_get(s, 0x08);
+    if (n == 0x28) break;
+    dp_set(s, 0x0A, nat_r16(s, 0x0BAA84u + x));
+    dp_set(s, 0x0C, nat_r16(s, 0x0BAA86u + x));
+    wram_set(s, W_WAVE_TEMPLATE + n, dp_get(s, 0x0A));
+    wram_set(s, W_WAVE_LEFT + n, dp_get(s, 0x0C));
+    dp_set(s, 0x08, (uint16_t)(n + 2));
+  }
+  wram_set(s, W_WAVE_LAST, (uint16_t)(dp_get(s, 0x08) - 2));
+  wram_set(s, W_SPAWNED_MAX, nat_r16(s, 0x0BA9C2u + (uint16_t)((dp_get(s, DP_LEVEL) - 1) << 1)));
+  wram_set(s, 0xF340, 1); wram_set(s, 0xF342, 1); wram_set(s, 0xF344, 1); wram_set(s, 0xF346, 0x0304);
+  for (uint16_t x = 8; x != 0x28; x += 2) wram_set(s, (uint32_t)(0xF340 + x), 0);
+  uint16_t x = 0;
+  for (;;) {                                               /* units */
+    c->a = nat_r16(s, 0x0BB670u + x);
+    if (!c->a) break;
+    if (c->a == dp_get(s, DP_LEVEL)) {
+      dp_set(s, DP_CUR_OBJ, x);
+      uint16_t t = nat_r16(s, 0x0BB67Au + x);
+      dp_set(s, 0x08, t);
+      c->a = c->x = t;
+      nat_call_long(s, 0x0EBF7D);
+      uint16_t o = c->x;
+      if (o == 0xFFFF) { nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_C, true); c->pc = 0xD47A; return; }   /* (never seen: original) */
+      nat_w16(s, db | 0x0114, o);
+      if (obj_get(s, o, OBJ_KIND) == 1 && obj_get(s, o, OBJ_STATE) == 1 &&
+          wram_get(s, W_SPAWNED) != wram_get(s, W_SPAWNED_MAX))
+        wram_set(s, W_SPAWNED, (uint16_t)(wram_get(s, W_SPAWNED) + 1));
+      uint16_t slot = 8;
+      while (slot != 0x28 && wram_get(s, (uint32_t)(0xF340 + slot)) != t) slot += 2;
+      dp_set(s, 0x0C, slot == 0x28 ? 0x0026 : slot);       /* (the search leaves its last slot) */
+      if (slot == 0x28) {                                  /* a new type: the first free slot */
+        for (slot = 8; slot != 0x28 && wram_get(s, (uint32_t)(0xF340 + slot)); slot += 2) {}
+        if (slot == 0x28) { c->x = slot; c->pc = 0xD4D2; return; }   /* full (never seen: original) */
+        wram_set(s, (uint32_t)(0xF340 + slot), t);
+        dp_set(s, 0x0C, slot);
+        static const uint16_t to[7] = { 0xF228, 0xF250, 0xF278, 0xF2A0, 0xF2C8, 0xF2F0, 0xF318 };
+        for (int i = 0; i < 7; i++) wram_set(s, (uint32_t)(to[i] + slot), nat_r16(s, 0x049ED6u + t + 2 * i));
+      }
+      obj_set(s, o, OBJ_X, nat_r16(s, 0x0BB672u + x));
+      obj_set(s, o, OBJ_Y, nat_r16(s, 0x0BB674u + x));
+      obj_set(s, o, OBJ_GOAL_X, nat_r16(s, 0x0BB676u + x));
+      obj_set(s, o, OBJ_GOAL_Y, nat_r16(s, 0x0BB678u + x));
+      obj_set(s, o, OBJ_UNIT, dp_get(s, 0x0C));
+      obj_set(s, o, OBJ_STATE, 1);
+      x = dp_get(s, DP_CUR_OBJ);
+    }
+    x = nat_adc16(s, x, 0x000C, false);
+  }
+  c->x = x;
+  nat_nz16(s, 0);
+  nat_setp(s, FLAG_C, true);                               /* (cmp #$0000) */
+  nat_rtl(s);
+}
+
+/* 0D:E752 (jsl, level start): the level's spawn points. W_SPAWN_CHANCE /
+ * W_SPAWN_MASK from 0B:AA02[level x 4]; 7F:6605 = the level's entry in
+ * 03:F9C8 ($C bytes an entry, $FFFF ends); the spawn points found by tile
+ * pairs (0D:E858) for each entry of this level in 03:FC26 (8 bytes: level,
+ * two tiles, x offset); W_SPAWN_COUNT; then each point takes its goal
+ * (W_SPAWN_GOAL) and units left (W_SPAWN_LEFT) from the nearest entry of
+ * this level in 0B:EADC (10 bytes: level, x, y, goal, units) closer than
+ * 100 (|dx| + |dy|, one's complement for negatives, as the original).
+ * Registers and flags as the original. */
+void kaw_level_spawn_points(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  uint16_t level = dp_get(s, DP_LEVEL), k = (uint16_t)(level << 2);
+  nat_w16(s, 0x001FAD, nat_r16(s, 0x0BAA02u + k));
+  nat_w16(s, 0x001FAF, nat_r16(s, 0x0BAA04u + k));
+  wram_set(s, W7F(0x6605), 0);
+  for (uint16_t x = 0;; x = (uint16_t)(x + 0x0C)) {
+    uint16_t v = nat_r16(s, 0x03F9C8u + x);
+    if (v == 0xFFFF) break;
+    if (v == level) { wram_set(s, W7F(0x6605), x); break; }
+  }
+  dp_set(s, 0x0C, 0);
+  dp_set(s, 0x0E, 0);
+  uint16_t x = 0;
+  for (;;) {
+    uint16_t v = nat_r16(s, 0x03FC26u + x);
+    if (!v) break;
+    if (v == level) {
+      nat_w16(s, ((uint32_t)c->db << 16) | 0x1C7D, 0);
+      dp_set(s, 0x45, nat_r16(s, 0x03FC28u + x));
+      dp_set(s, 0x49, nat_r16(s, 0x03FC2Au + x));
+      dp_set(s, 0x0E, nat_r16(s, 0x03FC2Cu + x));
+      nat_push8(s, (uint8_t)(x >> 8)); nat_push8(s, (uint8_t)x);   /* phx (the stack as the original's) */
+      nat_call_near(s, 0xE858);
+      nat_pull8(s); nat_pull8(s);
+    }
+    x = nat_adc16(s, x, 0x0008, false);
+  }
+  c->x = x;
+  uint16_t count = dp_get(s, 0x0C);
+  c->a = count;
+  wram_set(s, W_SPAWN_COUNT, count);
+  dp_set(s, 0x49, count);
+  dp_set(s, 0x08, 0);
+  nat_nz16(s, count);
+  if (!count) { nat_rtl(s); return; }
+  for (x = 0; x != count; x += 2) {
+    dp_set(s, DP_CUR_OBJ, x);
+    dp_set(s, 0x0A, wram_get(s, W_SPAWN_X + x));
+    dp_set(s, 0x0C, wram_get(s, W_SPAWN_Y + x));
+    wram_set(s, W_SPAWN_SCORE, 0x0064);
+    dp_set(s, 0x45, 0xFFFF);
+    for (uint16_t e = 0;; e = nat_adc16(s, e, 0x000A, false)) {
+      c->a = nat_r16(s, 0x0BEADCu + e);
+      if (!c->a) break;
+      if (c->a != level) continue;
+      uint16_t dx = nat_adc16(s, nat_r16(s, 0x0BEADEu + e), (uint16_t)~dp_get(s, 0x0A), true);
+      if (dx & 0x8000) dx ^= 0xFFFF;
+      dp_set(s, 0x0E, dx);
+      uint16_t dy = nat_adc16(s, nat_r16(s, 0x0BEAE0u + e), (uint16_t)~dp_get(s, 0x0C), true);
+      if (dy & 0x8000) dy ^= 0xFFFF;
+      uint16_t d = nat_adc16(s, dy, dx, false);
+      if (d < wram_get(s, W_SPAWN_SCORE)) { wram_set(s, W_SPAWN_SCORE, d); dp_set(s, 0x45, e); }
+    }
+    uint16_t best = dp_get(s, 0x45);
+    if (best != 0xFFFF) {
+      dp_set(s, 0x0E, nat_r16(s, 0x0BEAE4u + best));
+      wram_set(s, W_SPAWN_GOAL + x, nat_r16(s, 0x0BEAE2u + best));
+      c->a = dp_get(s, 0x0E);
+      wram_set(s, W_SPAWN_LEFT + x, c->a);
+    }
+  }
+  c->x = count;
+  nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);   /* cpx $49 */
+  nat_rtl(s);
+}
