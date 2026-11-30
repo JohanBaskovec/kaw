@@ -158,6 +158,9 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0E:B948`, `0E:8F3A`, `0E:E75F`, `0E:9375` | `kaw_rise`, `kaw_spark_fall` (`effects.c`), `kaw_clear_text` (`hud.c`), `kaw_random_long` | ~1,100-3,100 / ~500-1,000 / ~6-14 / ~14,000 | a rising object; a spark then a fall; clearing the 2 KB text buffer; the random routine's `jsl` entry |
 | `0E:B637`, `0E:B65D`, `0E:B6D8`, `0E:AFFD`, `0E:99C3`, `0E:BB03`, `0E:BB0F`, `0E:C358`, `0E:B81A` (+ `0E:B856`, `0E:B87A`), `0E:D435`, `0E:91A1`, `0E:946C`, `0E:94F9` | `kaw_drift`, `kaw_landed`, `kaw_respawn_wait`, `kaw_unit_wander`, `kaw_maybe_appear`, `kaw_bob_start`, `kaw_bob`, `kaw_countdown_parts`, `kaw_drip` (+ `kaw_drip_setup`, `kaw_drip_spawn`), `kaw_unit_throw`, `kaw_tile_watch`, `kaw_special_meets`, `kaw_special_waits` (`effects.c`) | ~70-9,400 each | more object state handlers: their frequent paths (countdowns, random checks, drifting, bobbing, drips, throws, objects appearing near the view); rarer branches not seen in testing hand over to the original at their first instruction |
 | `04:C48D`, `04:C5C7` | `kaw_joypad_actions`, `kaw_camera_pick` (`input.c`) | ~1,000-1,400 / ~600-900 | the joypad's action and camera-mode-2 checks: their usual "nothing pressed" paths and leaving mode 2 with X; B (unit actions), entering mode 2 and Left / Right in it hand over. Guarded like the joypad routine (B newly pressed: original), since verify's reference run can't pass a frame wait |
+| `0E:87F5`, `0E:8EF0`, `0E:9E73`, `0E:9E42`, `0E:9E14`, `0E:D39F`, `0E:B070`, `0E:B199` | `kaw_climb`, `kaw_spark_fall2`, `kaw_unit_recover`, `kaw_unit_pause_chance`, `kaw_unit_knocked`, `kaw_idle_anim`, `kaw_unit_action_end`, `kaw_random_spot` (`effects.c`) | ~150-3,100 | more object handlers: climbing a ladder (leaving it hands over), sparks, recovering, idle animations, end of an action, random map spots; branches not seen in testing hand over |
+| `0D:EECA`, `0D:EF17`, `0D:EF4B`, `0D:EC3C`, `0D:EC1B` | `kaw_panel_rebuild`, `kaw_panel_blank_pictures`, `kaw_panel_boxes`, `kaw_text_upload`, `kaw_scene_setup_grid` (`loading.c`) | once per level | the status bar panel's graphics and boxes rebuilt (copy loops), the text buffer to VRAM, the occupancy grid cleared (a jump native ending before `0D:EAEA`, which waits for frames, as `0D:EB5C`'s decompression does) |
+| `04:CCD8`, `04:CD68`, `00:802E`, `00:8344` | `kaw_table_idle`, `kaw_nmi_end`, `kaw_vblank_job` | each frame | single instructions run every frame: the per-frame tables' idle state (`rtl`), the VBlank end's `rep #$30` and its job dispatch (`jmp ($0090)`) |
 | `04:B6C0` | `kaw_script_vram_copy` (`loading.c`) | level loads | screen-script VRAM copy |
 | `0D:F782` | `kaw_copy_to_buffer` (`loading.c`) | level loads | copy into the streaming buffer; jump native ending at `0D:F724`, which streams over frames and stays original |
 | `0E:EE7B` | `kaw_scene_setup` (`loading.c`) | level loads | scene setup before a level |
@@ -249,9 +252,10 @@ bar panel, the NMI handler's fixed parts and more object handlers, 2.4 s
 with the gameplay loop's natives, 2.1 s with blinking tiles, positional
 sound and a few more, 1.3 s with level loading's upload loops, the block
 drawer and more handlers, 0.9 s with the frequent paths of thirteen more
-object handlers and the joypad's action checks. Left: once-per-level map
-setup (`0D:EB5C`, `0D:EF4B`, `0D:EECA`, `0D:EF17`, `04:D3C6`, ~4-6% each),
-then object handlers at 1.5-3.5%.
+object handlers and the joypad's action checks, 0.6 s with the panel
+rebuild loops and eight more handlers (~99.3% native). Left: once-per-level
+setup (`04:D3C6`, `0D:E1C9`, ~4-6% each), then object handlers and small
+pieces at 1-3.5%.
 
 **Coverage runs must enter the level properly**: use the regression test's
 inputs (Start presses from frame 700, as `tests/regress.sh`), not `-l` with

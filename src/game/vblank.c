@@ -238,3 +238,9 @@ void kaw_nmi_exit(Snes *s) {
   c->pc = pull16(s);
   c->pb = nat_pull8(s);
 }
+
+/* 00:802E: rep #$30, then the joypad auto-read wait (00:8030, original) */
+void kaw_nmi_end(Snes *s) { set_mx(s, false, false); s->cpu.pc = 0x8030; }
+
+/* 00:8344: jmp ($0090), the VBlank job after the streaming uploads */
+void kaw_vblank_job(Snes *s) { s->cpu.pc = nat_r16(s, 0x000090); }

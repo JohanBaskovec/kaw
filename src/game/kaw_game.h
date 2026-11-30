@@ -136,8 +136,14 @@ void kaw_call_fcb5(Snes *s);          /* 0E:FCB1 */
 void kaw_camera_map_address(Snes *s); /* 0F:F3E1 */
 void kaw_scroll_values(Snes *s);      /* 0E:9360 */
 void kaw_leader_panel(Snes *s);       /* 0E:830B */
+void kaw_table_idle(Snes *s);         /* 04:CCD8, 04:CD68 */
 void kaw_level_load_start(Snes *s);   /* 0D:E35F */
 void kaw_level_load_end(Snes *s);     /* 0D:E473 */
+void kaw_panel_blank_pictures(Snes *s); /* 0D:EF17 */
+void kaw_panel_boxes(Snes *s);        /* 0D:EF4B */
+void kaw_panel_rebuild(Snes *s);      /* 0D:EECA */
+void kaw_text_upload(Snes *s);        /* 0D:EC3C */
+void kaw_scene_setup_grid(Snes *s);   /* 0D:EC1B */
 void kaw_camera_offset(Snes *s);      /* 0E:FCB5 */
 void kaw_unit_group_action(Snes *s);  /* 0E:932E */
 void kaw_run_handler2(Snes *s);       /* 0E:8778 */
@@ -149,6 +155,8 @@ void kaw_vblank_hud(Snes *s);         /* 00:83A9, VBlank */
 void kaw_nmi_entry(Snes *s);          /* 00:801E, NMI vector */
 void kaw_nmi_level(Snes *s);          /* 00:8045, VBlank */
 void kaw_nmi_exit(Snes *s);           /* 00:8038, VBlank end */
+void kaw_nmi_end(Snes *s);            /* 00:802E */
+void kaw_vblank_job(Snes *s);         /* 00:8344 */
 void kaw_vblank_upload03(Snes *s);    /* 00:8347, VBlank */
 void kaw_vblank_upload6000(Snes *s);  /* 00:8377, VBlank */
 void kaw_status_counts_setup(Snes *s); /* 04:D0C6 */
@@ -164,7 +172,15 @@ void kaw_random_long(Snes *s);        /* 0E:9375 */
 void kaw_sound_at(Snes *s);           /* 0E:C005 */
 void kaw_roll(Snes *s);               /* 0E:BB2F, object state handler */
 void kaw_spark_fall(Snes *s);         /* 0E:8F3A, object state handler */
+void kaw_spark_fall2(Snes *s);        /* 0E:8EF0, object state handler */
+void kaw_unit_recover(Snes *s);       /* 0E:9E73, object state handler */
+void kaw_unit_pause_chance(Snes *s);  /* 0E:9E42, secondary handler */
+void kaw_unit_knocked(Snes *s);       /* 0E:9E14 */
 void kaw_clear_text(Snes *s);         /* 0E:E75F */
+void kaw_climb(Snes *s);              /* 0E:87F5, object state handler */
+void kaw_idle_anim(Snes *s);          /* 0E:D39F, secondary handler */
+void kaw_unit_action_end(Snes *s);    /* 0E:B070, object state handler */
+void kaw_random_spot(Snes *s);        /* 0E:B199, object state handler */
 void kaw_drift(Snes *s);              /* 0E:B637, object state handler */
 void kaw_landed(Snes *s);             /* 0E:B65D */
 void kaw_respawn_wait(Snes *s);       /* 0E:B6D8, object state handler */

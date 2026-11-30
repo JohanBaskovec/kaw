@@ -156,3 +156,96 @@ void kaw_level_load_end(Snes *s) {
   nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);
   nat_rtl(s);
 }
+
+/* copy n bytes (words) from a ROM / WRAM address to WRAM, as an indexed
+ * lda long ; sta long loop; returns the last word */
+static uint16_t copy_words(Snes *s, uint32_t from, uint32_t to, uint16_t n) {
+  uint16_t v = 0;
+  for (uint16_t i = 0; i != n; i += 2) { v = nat_r16(s, (from + i) & 0xFFFFFF); nat_w16(s, (to + i) & 0xFFFFFF, v); }
+  return v;
+}
+
+/* 0D:EF17 (jsl): for each of the 10 unit types with no army (7F:FF21[type]
+ * = 0), the blank picture (02:FEB9, $120 bytes) over its panel graphics at
+ * 7F:EF0B + 00:F586[type]. Registers and flags as the original. */
+void kaw_panel_blank_pictures(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  for (uint16_t x = 0; x != 0x14; x += 2) {
+    c->a = wram_get(s, W7F(0xFF21) + x);
+    if (c->a) continue;
+    uint16_t at = nat_r16(s, 0x00F586 + x);
+    c->a = copy_words(s, 0x02FEB9, 0x7FEF0B + at, 0x0120);
+    c->y = 0x0120;
+  }
+  c->x = 0x0014;
+  nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);
+  nat_rtl(s);
+}
+
+/* 0D:EF4B (jsl): the 7 unit counters' boxes in the text buffer: blank (02:FEB9)
+ * where 7F:FF0D[i] = 0, else the box from 04:96C6; $120 bytes at
+ * W_TEXT_BUFFER + 00:F59A[i]. Registers and flags as the original. */
+void kaw_panel_boxes(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  for (uint16_t x = 0; x != 0x0E; x += 2) {
+    dp_set(s, 0x2B, x);
+    uint16_t at = nat_r16(s, 0x00F59A + x);
+    if (!wram_get(s, W7F(0xFF0D) + x)) c->a = copy_words(s, 0x02FEB9, 0x7EF368 + at, 0x0120);
+    else c->a = copy_words(s, 0x0496C6 + at, 0x7EF368 + at, 0x0120);
+    c->y = 0x0120;
+  }
+  c->x = 0x000E;
+  nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);
+  nat_rtl(s);
+}
+
+/* 0D:EECA (jsl): the status bar panel's graphics and text from scratch: 2 KB
+ * each of 04:8706 -> 7F:E70B, 0B:9962 -> 7F:F70B, 02:F6D9 -> 7F:EF0B, 04:96C6
+ * -> W_TEXT_BUFFER; then 0D:EF17 and 0D:EF4B; the unit counters 0 (shown: 1).
+ * Registers and flags as the original. */
+void kaw_panel_rebuild(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  for (uint16_t x = 0; x != 0x0800; x += 2) {
+    nat_w16(s, 0x7FE70Bu + x, nat_r16(s, 0x048706u + x));
+    nat_w16(s, 0x7FF70Bu + x, nat_r16(s, 0x0B9962u + x));
+    nat_w16(s, 0x7FEF0Bu + x, nat_r16(s, 0x02F6D9u + x));
+    nat_w16(s, 0x7EF368u + x, nat_r16(s, 0x0496C6u + x));
+  }
+  c->x = 0x0800;
+  nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);
+  nat_call_long(s, 0x0DEF17);
+  nat_call_long(s, 0x0DEF4B);
+  for (uint16_t x = 0; x != 0x0E; x += 2) { wram_set(s, W_UNIT_COUNTS + x, 0); wram_set(s, W_UNIT_COUNTS_SHOWN + x, 1); }
+  c->a = 1;
+  c->x = 0x000E;
+  nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);
+  nat_rtl(s);
+}
+
+/* 0D:EC3C (jsl): VRAM $7800 <- the text buffer (W_TEXT_BUFFER, 2 KB) */
+void kaw_text_upload(Snes *s) {
+  Cpu *c = &s->cpu;
+  nat_w16(s, 0x002116, 0x7800);
+  uint16_t v = 0;
+  for (uint16_t x = 0; x != 0x0800; x += 2) { v = wram_get(s, (uint32_t)(W_TEXT_BUFFER + x)); nat_w16(s, 0x002118, v); }
+  c->a = v;
+  c->x = 0x0800;
+  nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);
+  nat_rtl(s);
+}
+
+/* 0D:EC1B (in a menu / scene setup, after its fade-in wait): clear the
+ * occupancy grid (W_GRID, 16 KB). A jump native ending at the call of
+ * 0D:EAEA (0D:EC2E): it and 0D:EB5C wait for frames. */
+void kaw_scene_setup_grid(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  for (uint16_t x = 0; x != 0x4000; x += 2) wram_set(s, (uint32_t)(W_GRID + x), 0);
+  c->a = 0;
+  c->x = 0x4000;
+  nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);
+  jump_to(s, 0x0DEC2E);
+}

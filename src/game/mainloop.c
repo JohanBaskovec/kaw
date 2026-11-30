@@ -38,6 +38,8 @@ static void table_jump(Snes *s, int index_dp, uint16_t table) {
 }
 void kaw_table_jump_04(Snes *s) { table_jump(s, 0x04, 0x85A4); }
 void kaw_table_jump_06(Snes *s) { table_jump(s, 0x06, 0x85B0); }
+/* 04:CCD8 / 04:CD68: state 0 of those tables (nothing to do): rtl */
+void kaw_table_idle(Snes *s) { nat_rtl(s); }
 
 /* 0E:E258 (jsr): while dp $D2 and 7F:6477 are set, 0E:E2B0, until it
  * returns X = $FFFF. */
