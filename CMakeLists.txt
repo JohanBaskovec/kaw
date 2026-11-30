@@ -52,6 +52,7 @@ add_library(kaw_game STATIC
   src/game/timers.c
   src/game/vblank.c
   src/game/mainloop.c
+  src/game/loading.c
   src/game/camera.c
   src/game/wide.c
   src/game/menus.c

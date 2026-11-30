@@ -93,3 +93,124 @@ void kaw_scroll_values(Snes *s) {
   nat_nz16(s, c->a);
   nat_rts(s);
 }
+
+/* ---- 0E:830B: the status bar panel for the leader's unit type ---- */
+
+static uint16_t db16(Snes *s, uint16_t a) { return nat_r16(s, ((uint32_t)s->cpu.db << 16) | a); }
+static void db16_set(Snes *s, uint16_t a, uint16_t v) { nat_w16(s, ((uint32_t)s->cpu.db << 16) | a, v); }
+
+static uint16_t leader_type(Snes *s) { return obj_get(s, dp_get(s, DP_LEADER), OBJ_UNIT) & 0x00FF; }
+
+/* 0E:831C: Y = the leader's unit type, X = 2 x its group (DB:$0721[Y]),
+ * returns the panel graphics for it (7F:647B[X]) */
+static uint16_t panel_graphics(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->y = leader_type(s);
+  c->x = (uint16_t)(db16(s, (uint16_t)(0x0721 + c->y)) << 1);
+  return wram_get(s, W7F(0x647B) + c->x);
+}
+
+/* the timer: += 2 each frame; true once it reaches `n` */
+static bool panel_wait(Snes *s, uint16_t n) {
+  uint16_t t = (uint16_t)(dp_get(s, DP_PANEL_TIMER) + 2);
+  dp_set(s, DP_PANEL_TIMER, t);
+  return t >= n;
+}
+
+/* 0E:8342: start a change: new graphics (dp $1D, bank $1F), state 2, the
+ * marker object (DB $0126) animation $0158, the status bar from the type's
+ * layout (03:F7C6 -> dp $1B; $41 = 03:F7CE) uploaded next VBlank (00:83A9),
+ * the object at DB $0104 gets part list 03:F7D6 */
+static void panel_change(Snes *s) {
+  Cpu *c = &s->cpu;
+  dp_set(s, 0x1D, panel_graphics(s));
+  dp_set(s, 0x1F, wram_get(s, W7F(0x649F) + c->x));
+  dp_set(s, DP_PANEL_STATE, 2);
+  obj_set(s, db16(s, 0x0126), OBJ_PARTS, 0x0158);
+  dp_set(s, DP_VBLANK_JOB, 0x83A9);
+  uint16_t t = leader_type(s);
+  dp_set(s, 0x1B, nat_r16(s, 0x03F7C6 + t));
+  dp_set(s, 0x41, nat_r16(s, 0x03F7CE + t));
+  obj_set(s, db16(s, 0x0104), OBJ_PARTS, nat_r16(s, 0x03F7D6 + t));
+}
+
+/* 0E:830B (jsr, each gameplay frame; DB = 00): a random number, then the
+ * state in DP_PANEL_STATE (table 00:8580). When the leader's unit type
+ * changes, the panel graphics (2 KB to VRAM $6000 by 00:8377) and the
+ * status bar layout (00:83A9) are swapped in timed steps, with the marker
+ * object's animation. Every state ends at 0E:84E4: the marker's x from
+ * 00:F5A8[DB $011A]. States never seen in play hand over to the original. */
+void kaw_leader_panel(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~FLAG_M;                               /* rep #$20 */
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);
+  uint16_t state = dp_get(s, DP_PANEL_STATE);
+  c->y = (uint16_t)(state << 1);
+  c->a = nat_r16(s, ((uint32_t)c->db << 16) | (uint16_t)(0x8580 + c->y));
+  dp_set(s, 0xE0, c->a);
+  bool job_free = dp_get(s, DP_VBLANK_JOB) == 0x802E;
+  switch (c->a) {
+  case 0x832E:                                            /* waiting for a change */
+    if (!job_free) break;
+    if (panel_graphics(s) != dp_get(s, 0x17)) { panel_change(s); break; }
+    /* fall through - same graphics: check the layout */
+  case 0x837F:
+    if (nat_r16(s, 0x03F7C6 + leader_type(s)) == dp_get(s, 0x1B)) break;
+    c->x = leader_type(s);                                /* (never seen: original) */
+    c->a = nat_r16(s, 0x03F7C6 + c->x);
+    c->pc = 0x8392;
+    return;
+  case 0x8342:
+    panel_change(s);
+    break;
+  case 0x83C1:                                            /* after the change: wait, */
+    if (!panel_wait(s, 0x2A)) break;
+    dp_set(s, DP_PANEL_TIMER, 0);
+    dp_set(s, DP_PANEL_STATE, 0x0C);
+    /* fall through */
+  case 0x83D6:                                            /* then the graphics upload */
+    if (dp_get(s, DP_VBLANK_JOB) != 0x802E) { c->pc = 0x83DD; return; }   /* (never seen: original) */
+    if (leader_type(s) == 6 && !db16(s, 0x011A)) db16_set(s, 0x011A, 1);
+    dp_set(s, DP_VBLANK_JOB, 0x8377);
+    dp_set(s, DP_PANEL_SRC, dp_get(s, 0x1D));
+    dp_set(s, 0x19, dp_get(s, 0x1F));
+    dp_set(s, DP_PANEL_STATE, 3);
+    dp_set(s, DP_PANEL_TIMER, 0);
+    break;
+  case 0x84BA:                                            /* graphics in: wait, back to 0 */
+    if (!panel_wait(s, 0x16)) break;
+    dp_set(s, DP_PANEL_STATE, 0);
+    if (panel_graphics(s) == dp_get(s, 0x17)) obj_set(s, db16(s, 0x0126), OBJ_PARTS, 0x0017);
+    break;
+  case 0x840E:
+    if (!panel_wait(s, 0x2A)) break;
+    dp_set(s, DP_PANEL_TIMER, 0);
+    dp_set(s, DP_PANEL_STATE, 0x0D);
+    /* fall through */
+  case 0x8423:
+    if (dp_get(s, DP_VBLANK_JOB) != 0x802E) { c->pc = 0x842A; return; }   /* (never seen: original) */
+    dp_set(s, DP_VBLANK_JOB, 0x8377);
+    dp_set(s, DP_PANEL_SRC, W_TEXT_BUFFER);
+    dp_set(s, 0x19, 0x007E);
+    dp_set(s, DP_PANEL_STATE, 6);
+    dp_set(s, DP_PANEL_TIMER, 0);
+    break;
+  case 0x849C:
+    if (!panel_wait(s, 0x16)) break;
+    dp_set(s, DP_PANEL_STATE, 7);
+    obj_set(s, db16(s, 0x0126), OBJ_PARTS, 0x0017);
+    break;
+  default:                                                /* (never seen: original) */
+    c->pc = c->a;
+    return;
+  }
+  /* 0E:84E4 */
+  uint16_t k = db16(s, 0x011A);
+  c->x = (uint16_t)(k << 1);
+  c->a = nat_r16(s, 0x00F5A8 + c->x);
+  c->x = db16(s, 0x0126);
+  obj_set(s, c->x, OBJ_X, c->a);
+  nat_setp(s, FLAG_C, k & 0x8000);
+  nat_nz16(s, c->x);
+  nat_rts(s);
+}

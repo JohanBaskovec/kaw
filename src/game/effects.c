@@ -157,6 +157,166 @@ static void tile_run(Snes *s, bool column) {
 void kaw_tile_run_anim(Snes *s) { tile_run(s, false); }
 void kaw_tile_column_anim(Snes *s) { tile_run(s, true); }
 
+/* an object freed once its part list is done (OBJ_PARTS = 0; 0E:8FF9),
+ * then the next object */
+static void free_when_done(Snes *s, bool load_y) {
+  Cpu *c = &s->cpu;
+  c->a = obj_get(s, c->x, OBJ_PARTS);
+  if (!c->a) {
+    if (load_y) c->y = nat_r16(s, ((uint32_t)c->db << 16) | 0x0114);
+    nat_call_near(s, 0x8FF9);
+  }
+  jump_to(s, 0x0E877D);
+}
+/* 0E:95E3: with Y = DB:$0114 for the free; 0E:9698: Y as it is */
+void kaw_free_when_done(Snes *s) { free_when_done(s, true); }
+void kaw_free_when_done2(Snes *s) { free_when_done(s, false); }
+
+/* 0E:9638 (state handler, X = an object): while its countdown (OBJ_COUNTER)
+ * lasts, each frame a spark (template $05C4) somewhere in the box of size
+ * (OBJ_GOAL_X, OBJ_GOAL_Y) centred on it: x + (random & w) - w / 2, with the
+ * original's carries (adc after the random routine, sbc after lsr). Then the
+ * object is freed. Next object after. */
+void kaw_sparks(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x, n = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+  obj_set(s, o, OBJ_COUNTER, n);
+  nat_nz16(s, n);
+  if (n & 0x8000) { nat_call_near(s, 0x8FF9); jump_to(s, 0x0E877D); return; }
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);
+  dp_set(s, 0x08, obj_get(s, o, OBJ_X));
+  dp_set(s, 0x0A, obj_get(s, o, OBJ_Y));
+  dp_set(s, 0x0C, obj_get(s, o, OBJ_GOAL_X));
+  c->a = obj_get(s, o, OBJ_GOAL_Y);
+  dp_set(s, 0x0E, c->a);
+  c->x = 0x05C4;
+  nat_nz16(s, c->x);
+  nat_call_near(s, CODE_SPAWN & 0xFFFF);
+  uint16_t p = c->x;
+  nat_setp(s, FLAG_C, p == 0xFFFF); nat_nz16(s, (uint16_t)(p + 1));   /* cpx #$ffff */
+  if (p == 0xFFFF) { jump_to(s, 0x0E877D); return; }
+  for (int axis = 0; axis < 2; axis++) {
+    uint8_t pos = axis ? 0x0A : 0x08, size = axis ? 0x0E : 0x0C;
+    nat_call_near(s, CODE_RANDOM & 0xFFFF);                /* C from the last subtraction */
+    uint16_t v = nat_adc16(s, (uint16_t)(c->a & dp_get(s, size)), dp_get(s, pos), c->p & FLAG_C);
+    dp_set(s, pos, v);
+    uint16_t w = dp_get(s, size);
+    dp_set(s, size, nat_adc16(s, v, (uint16_t)~(w >> 1), true));       /* lsr ; sec ; sbc */
+  }
+  obj_set(s, p, OBJ_X, dp_get(s, 0x0C));
+  c->a = dp_get(s, 0x0E);
+  obj_set(s, p, OBJ_Y, c->a);
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:D491 (secondary handler): three chances of a sparkle (0E:9843) moving
+ * up 4 pixels a frame, then on to the object's handler (0E:8778) */
+void kaw_triple_sparkle(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = 0xFFFC;
+  nat_nz16(s, c->a);
+  dp_set(s, 0x0C, 0xFFFC);
+  dp_set(s, 0x0E, 0);
+  for (int i = 0; i < 3; i++) nat_call_near(s, 0x9843);
+  jump_to(s, 0x0E8778);
+}
+
+/* spawn template t and give it position (dp $08, $0A) and velocity ($0C,
+ * $0E), read after the spawn as the original does; the object or $FFFF.
+ * Flags as cpx #$FFFF leaves them (C = Z = failed). */
+static uint16_t spawn_moving(Snes *s, uint16_t t) {
+  Cpu *c = &s->cpu;
+  c->x = t;
+  nat_nz16(s, t);                                          /* ldx #t */
+  nat_call_near(s, CODE_SPAWN & 0xFFFF);
+  uint16_t p = c->x;
+  nat_setp(s, FLAG_C, p == 0xFFFF); nat_nz16(s, (uint16_t)(p + 1));
+  if (p == 0xFFFF) return p;
+  obj_set(s, p, OBJ_X, dp_get(s, 0x08));
+  obj_set(s, p, OBJ_Y, dp_get(s, 0x0A));
+  obj_set(s, p, OBJ_VX, dp_get(s, 0x0C));
+  c->a = dp_get(s, 0x0E);
+  obj_set(s, p, OBJ_VY, c->a);
+  return p;
+}
+
+/* 0E:B92A (jsr): a puff of smoke (template $0404) at (dp $08, $0A) moving
+ * ($0C, $0E). X kept; C = the spawn failed. */
+void kaw_spawn_puff(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x;
+  spawn_moving(s, 0x0404);
+  c->x = o;
+  nat_nz16(s, o);                                          /* plx */
+  nat_rts(s);
+}
+
+/* 0E:B896 (state handler of firing units, X = the unit): one time in 128
+ * (random & 127 = 10) the unit fires: a puff at its front (x + 11 or x - 4
+ * by facing, y - 2), then a shot (template $0584) at x - 6 / x + 16 (+1 when
+ * the puff failed: the original's adc follows the puff's cpx), y + 7, moving
+ * 4 pixels a frame forward. Then on to 0E:B309; registers and flags as the
+ * original. */
+void kaw_unit_fire(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x;
+  dp_set(s, 0x45, o);
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);
+  uint16_t r = c->a & 0x007F;
+  c->a = r;
+  nat_setp(s, FLAG_C, r >= 0x0A); nat_nz16(s, (uint16_t)(r - 0x0A));   /* cmp #$000a */
+  if (r != 0x0A) { jump_to(s, 0x0EB309); return; }
+  bool flip = obj_get(s, o, OBJ_ATTR) & 0x4000;
+  uint16_t x = obj_get(s, o, OBJ_X), y = obj_get(s, o, OBJ_Y);
+  dp_set(s, 0x08, flip ? nat_adc16(s, x, (uint16_t)~4, true) : nat_adc16(s, x, 11, false));
+  dp_set(s, 0x0A, nat_adc16(s, y, (uint16_t)~2, true));
+  dp_set(s, 0x0C, 0);
+  dp_set(s, 0x0E, 0);
+  c->x = o;
+  nat_call_near(s, 0xB92A);
+  bool carry = c->p & FLAG_C;
+  x = obj_get(s, o, OBJ_X); y = obj_get(s, o, OBJ_Y);
+  dp_set(s, 0x08, flip ? nat_adc16(s, x, 0x10, carry) : nat_adc16(s, x, (uint16_t)~6, true));
+  dp_set(s, 0x0A, nat_adc16(s, y, 7, false));
+  c->a = flip ? 0x0004 : 0xFFFC;
+  dp_set(s, 0x0C, c->a);
+  nat_nz16(s, c->a);
+  dp_set(s, 0x0E, 0);
+  spawn_moving(s, 0x0584);
+  c->x = dp_get(s, 0x45);
+  nat_nz16(s, c->x);
+  jump_to(s, 0x0EB309);
+}
+
+/* 0E:9F07 (secondary handler of shooting units, X = the unit): on the
+ * ground (OBJ_VY = 0), one time in 32 (random & 31 = 13), a walking unit
+ * (handler 0E:A1F0) stops (waiting flags) and gets ready to shoot: secondary
+ * handler 0E:9F54, part list $0A09, drawing flags $30, animation 1 / 5 from
+ * 0, countdown 50. Then on to the next object (0E:877D); A as the original. */
+void kaw_unit_ready_shoot(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x;
+  c->a = obj_get(s, o, OBJ_VY);
+  if (c->a) { jump_to(s, 0x0E877D); return; }
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);
+  c->a &= 0x001F;
+  if (c->a != 0x000D) { jump_to(s, 0x0E877D); return; }
+  c->a = obj_get(s, o, OBJ_HANDLER);
+  if (c->a == 0xA1F0) {
+    obj_set(s, o, OBJ_MOVE, (uint16_t)(obj_get(s, o, OBJ_MOVE) | MOVE_STOPPED));
+    obj_set(s, o, OBJ_TILE, (uint16_t)(obj_get(s, o, OBJ_TILE) | TILE_WAITING));
+    obj_set(s, o, OBJ_HANDLER2, 0x9F54);
+    obj_set(s, o, OBJ_PARTS, 0x0A09);
+    obj_set(s, o, OBJ_DRAW, 0x0030);
+    obj_set(s, o, OBJ_ANIM_STEP, 1);
+    obj_set(s, o, OBJ_ANIM_PERIOD, 5);
+    obj_set(s, o, OBJ_ANIM_TIME, 0);
+    obj_set(s, o, OBJ_COUNTER, 0x0032);
+    c->a = 0x0032;
+  }
+  jump_to(s, 0x0E877D);
+}
+
 /* 0E:9F54: a unit about to shoot: when its countdown (OBJ_COUNTER) passes 10
  * the animation speed is set; when it runs out, its secondary handler
  * becomes 0E:9F07, it stops waiting, and a projectile (template $0A84) is
@@ -338,5 +498,127 @@ void kaw_object_done(Snes *s) {
   nat_nz16(s, c->a);
   wram_set(s, W7F(0x6709), 0x9DF6);
   nat_call_near(s, 0x9D32);
+  jump_to(s, CODE_NEXT_OBJECT);
+}
+
+/* ---- 0E:B3EC: a unit falling to the ground ---- */
+
+static uint16_t tile_attr_of(Snes *s, uint16_t word, uint16_t *y) {   /* lda (w & $3ff) * 2 ; tay ; lda $e100,y */
+  *y = (uint16_t)((word & 0x03FF) << 1);
+  return nat_r16(s, ((uint32_t)s->cpu.db << 16) + W_TILE_ATTR + *y);
+}
+
+/* 0E:B5FD: the landing pose on a slope: OBJ_PARTS from 0E:BC00 (or 0E:BC0E
+ * when OBJ_COUNTER is set) by the slope (DB $011C / 4), and OBJ_GOAL_Y (the
+ * next OBJ_ATTR) = facing by the slope's direction (dp $BC bit 14) */
+static void slope_pose(Snes *s, uint16_t o) {
+  uint32_t db = (uint32_t)s->cpu.db << 16;
+  uint16_t k = (uint16_t)(nat_r16(s, db | 0x011C) >> 2);
+  dp_set(s, 0x45, k);
+  obj_set(s, o, OBJ_PARTS, nat_r16(s, (obj_get(s, o, OBJ_COUNTER) ? 0x0EBC0E : 0x0EBC00) + k));
+  obj_set(s, o, OBJ_GOAL_Y, (dp_get(s, 0xBC) & 0x4000) ? 0x2600 : 0x6600);
+}
+
+/* 0E:B3EC: moves (0E:8D29), then looks at the map tiles around the unit
+ * (dp $BE, $C2, $BC: three rows, the column ahead in its x direction):
+ * walls push it up 8 pixels (and look again); with nothing solid below it
+ * falls faster (vy += 1/4 pixel a frame); flat ground lands it (tile row,
+ * landing pose); slopes (tile attribute bits 4-6, heights at 7E:F100 /
+ * F180) put it on the slope's height. Special tiles ($1C9, $1CA, or bit 0
+ * of the attribute while OBJ_COUNTDOWN is 0) switch it to 0E:B637. Then
+ * the common part at 0E:B65D (original). Fields used their own way here:
+ * OBJ_GOAL_X = the next OBJ_ATTR, OBJ_GOAL_Y = the facing to take. */
+void kaw_fall_to_ground(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t o = c->x;
+  uint32_t db = (uint32_t)c->db << 16;
+  obj_set(s, o, OBJ_DRAW, 0x0030);
+  obj_set(s, o, OBJ_ATTR, obj_get(s, o, OBJ_GOAL_X));
+  if (obj_get(s, o, OBJ_COUNTDOWN)) obj_set(s, o, OBJ_COUNTDOWN, (uint16_t)(obj_get(s, o, OBJ_COUNTDOWN) - 1));
+  nat_call_near(s, 0x8D29);                               /* move */
+  c->x = o;
+  uint16_t y_reg, a, be, c2, bc;
+  for (;;) {                                              /* 0E:B3FE */
+    uint16_t x = obj_get(s, o, OBJ_X), y = obj_get(s, o, OBJ_Y);
+    uint16_t tx = (uint16_t)((((x >> 2) + ((obj_get(s, o, OBJ_VX) & 0x8000) ? -1 : 1))) & 0x01FE);
+    nat_w16(s, db | 0x1C7D, 0);
+    nat_w16(s, db | 0x1C7E, (uint16_t)((y >> 2) & 0x00FE));
+    y_reg = (uint16_t)((tx | nat_r16(s, db | 0x1C7D)) + 0x2000);
+    be = nat_r16(s, db + 0x0002u + y_reg); dp_set(s, 0xBE, be);
+    c2 = nat_r16(s, db + 0x0202u + y_reg); dp_set(s, 0xC2, c2);
+    bc = nat_r16(s, db + 0x0402u + y_reg); dp_set(s, 0xBC, bc);
+    if (!obj_get(s, o, OBJ_COUNTDOWN)) {
+      bool special = tile_attr_of(s, bc, &y_reg) & 1;
+      if (special) {                                      /* 0E:B4E6 */
+        dp_set(s, 0x08, 0x1F); dp_set(s, 0x0A, 0x1F);
+        c->a = 0x1F; c->y = y_reg;
+        nat_call_near(s, 0x95F3);
+        c->x = o;
+        goto to_b637;
+      }
+      uint16_t t = c2 & 0x03FF, u = bc & 0x03FF;
+      if (t == 0x01C9 || t == 0x01CA || u == 0x01C9 || u == 0x01CA) { c->y = y_reg; goto to_b637; }
+    }
+    if (tile_attr_of(s, be, &y_reg) & 0x8008) {           /* a wall: up 8 and look again */
+      obj_set(s, o, OBJ_Y, (uint16_t)(y - 8));
+      continue;
+    }
+    break;
+  }
+  uint16_t below = tile_attr_of(s, bc, &y_reg);           /* 0E:B4AD */
+  dp_set(s, 0x45, below);
+  if (!(below & 0x8009)) goto fall;
+  uint16_t ahead = tile_attr_of(s, c2, &y_reg);           /* 0E:B4C1 */
+  if (ahead & 0x8008) {
+    if (!(ahead & 0x0078)) { c->a = ahead; c->y = y_reg; c->pc = 0xB4DB; return; }   /* (never seen: original) */
+    /* 0E:B56C: a slope ahead */
+    uint16_t k = (uint16_t)((ahead & 0x0070) >> 1);
+    dp_set(s, 0x45, k);
+    bool facing = obj_get(s, o, OBJ_ATTR) & 0x4000, slope = c2 & 0x4000;
+    if (facing == slope) { a = (uint16_t)(c2 & 0x4000); goto stop; }
+    nat_w16(s, db | 0x011C, k);
+    y_reg = (uint16_t)((((obj_get(s, o, OBJ_X) & 7) + k)) << 1);
+    uint16_t h = nat_r16(s, db + (slope ? 0xF180u : 0xF100u) + y_reg);
+    a = (uint16_t)(((obj_get(s, o, OBJ_Y) - 8) & 0xFFF8) | h);
+    obj_set(s, o, OBJ_Y, a);
+    goto stop;
+  }
+  /* 0E:B50E: the ground below */
+  if (!(below & 0x0078)) {                                /* flat: land on the tile row */
+    obj_set(s, o, OBJ_Y, (uint16_t)(obj_get(s, o, OBJ_Y) & 0xFFF8));
+    a = obj_get(s, o, OBJ_COUNTER) ? 0x1682 : 0x15E6;
+    obj_set(s, o, OBJ_PARTS, a);
+    goto stop;
+  }
+  {                                                       /* a slope below */
+    uint16_t k = (uint16_t)((below & 0x0070) >> 1);
+    nat_w16(s, db | 0x011C, k);
+    slope_pose(s, o);
+    y_reg = (uint16_t)(((obj_get(s, o, OBJ_X) & 7) | nat_r16(s, db | 0x011C)) << 1);
+    uint16_t h = nat_r16(s, db + ((bc & 0x4000) ? 0xF180u : 0xF100u) + y_reg);
+    uint16_t yy = obj_get(s, o, OBJ_Y);
+    if (((uint16_t)((yy & 7) - h)) & 0x8000) goto fall;   /* above the slope's height: still falling */
+    a = (uint16_t)((yy & 0xFFF8) | h);
+    obj_set(s, o, OBJ_Y, a);
+    goto tail;
+  }
+stop:                                                     /* 0E:B5E1: no vertical speed */
+  obj_set(s, o, OBJ_VY, 0);
+  obj_set(s, o, OBJ_VY_FRAC, 0);
+  goto tail;
+fall: {                                                   /* 0E:B5EB: gravity */
+    uint32_t v = ((uint32_t)obj_get(s, o, OBJ_VY) << 16 | obj_get(s, o, OBJ_VY_FRAC)) + 0x4000;
+    obj_set(s, o, OBJ_VY_FRAC, (uint16_t)v);
+    a = (uint16_t)(v >> 16);
+    obj_set(s, o, OBJ_VY, a);
+  }
+tail:
+  c->a = a; c->x = o; c->y = y_reg;
+  c->pc = 0xB65D;                                         /* the common part (original) */
+  return;
+to_b637:                                                  /* 0E:B4F0 */
+  obj_set(s, o, OBJ_GOAL_Y, (obj_get(s, o, OBJ_VX) & 0x8000) ? 4 : 6);
+  obj_set(s, o, OBJ_HANDLER, 0xB637);
+  c->a = 0xB637; c->x = o;
   jump_to(s, CODE_NEXT_OBJECT);
 }

@@ -120,7 +120,15 @@ void kaw_collide(Snes *s) {
   uint16_t site = collide(r);
   if (site) {
     op_push16(r, site);                                        /* jsr $c22f */
-    tail_to_handler(r);                                        /* ... rts ; (C10A) rtl */
+    uint16_t h = pair_handler(r);
+    if (h == 0xC249) {                 /* the empty handler (the usual case): its rts, */
+      s->cpu.s += 4;                   /* jmp $c22e, rts, then C10A's rtl; no register */
+      regs_leave(r);                   /* or flag changes */
+      nat_rtl(s);
+      return;
+    }
+    regs_leave(r);
+    nat_cpu(s)->pc = h;                                        /* ... rts ; (C10A) rtl */
     return;
   }
   s->cpu.s += 2;                                               /* rts */

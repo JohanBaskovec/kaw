@@ -136,13 +136,26 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0E:D1F7`, `0E:D124` | `kaw_tile_run_anim`, `kaw_tile_column_anim` (`effects.c`) | ~50,000 / ~34,000 | objects animating a row / column of map tiles (Goblin Underworld) |
 | `0E:9F54` | `kaw_unit_shoot` (`effects.c`) | ~70,000 | a unit shooting: countdown, then a projectile |
 | `0E:D359` | `kaw_unit_idle` (`effects.c`) | ~60,000 | a unit standing still, now and then an idle animation |
+| `0E:B3EC` | `kaw_fall_to_ground` (`effects.c`) | ~20,600 (levels 5-8) | a unit dropping to the ground: walls (look 8 px higher), gravity, flat and sloped landing (slope tables `7E:F100`/`F180`), special tiles hand over to `0E:B637`; jump native, exits `0E:877D`/`0E:B65D` |
+| `0E:9014` | `kaw_spawn_units` (`units.c`) | ~2,800 per busy level | enemy waves: picks the open spawn point with the lowest score (random 0-255 + distances to the units in the first 24 group-list slots, with the original's carry quirks) and brings out the wave's next unit there (`0E:B7E5`); names `W_SPAWN_*`, `W_WAVE_*` in `kaw_mem.h`. Exits never seen in play (no open point, map tiles changed, wave exhausted) hand over to the original with its stack (php/phb) rebuilt |
+| `0E:9F07` | `kaw_unit_ready_shoot` (`effects.c`) | ~5,700 (level 24) | a walking unit, one time in 32, stops and gets ready to shoot (`0E:9F54`) |
+| `0E:B896`, `0E:B92A` | `kaw_unit_fire`, `kaw_spawn_puff` (`effects.c`) | ~14,000-19,000 / ~150-1,300 (levels 5-8) | a unit firing one time in 128: a puff of smoke and a shot moving 4 px a frame; the shot's x picks up the puff's carry, as in the original |
+| `0E:95E3` | `kaw_free_when_done` (`effects.c`) | ~5,700-12,000 | an effect object freed once its part list is done |
+| `0E:DBD8` | `kaw_map_put` (`tiles.c`) | ~4,000 per level start | put a tile into the level map and its copy (`7F:670B`); the case where the tile there is one of six kept tiles (`0E:DBEA`) was never seen and is handed to the original |
+| `0E:830B` | `kaw_leader_panel` (`mainloop.c`) | ~1,800-2,800 per level | the status bar panel for the leader's unit type: a state machine (dp `$21`, table `00:8580`) that swaps the panel graphics (2 KB to VRAM `$6000`, `00:8377`) and the status bar layout (`00:83A9`) in timed steps when the leader's type changes, through the VBlank job in dp `$90`. Three states and two tails never seen in play hand over to the original |
+| `0E:C107` (update) | `kaw_collide` | | the usual empty pair handler (`0E:C249`, an `rts`) and its return path (`rts`, `jmp $c22e`, `rts`, `rtl`) now finish natively |
+| `0E:9638`, `0E:9698`, `0E:D491` | `kaw_sparks`, `kaw_free_when_done2`, `kaw_triple_sparkle` (`effects.c`) | ~370-1,200 / ~5,000-8,800 / ~1,800-2,800 | sparks spread over a box while a countdown lasts (with the original's carries); an object freed when its parts are done; three sparkle chances per frame |
+| `00:801E`, `00:8045`, `00:8038` | `kaw_nmi_entry`, `kaw_nmi_level`, `kaw_nmi_exit` (`vblank.c`) | ~2,800 each (3,000 frames) | the NMI handler's fixed parts: save the registers and jump to the first VBlank part; in a level, streaming only when the main code is behind, else the second part; after the joypad auto-read wait (which stays original: it waits for emulated time), joypad, VBlank count, registers back, `rti`. Verified by instruction count |
+| `04:B6C0` | `kaw_script_vram_copy` (`loading.c`) | level loads | screen-script VRAM copy |
+| `0D:F782` | `kaw_copy_to_buffer` (`loading.c`) | level loads | copy into the streaming buffer; jump native ending at `0D:F724`, which streams over frames and stays original |
+| `0E:EE7B` | `kaw_scene_setup` (`loading.c`) | level loads | scene setup before a level |
 | `0E:94B1` | `kaw_near_special` (`effects.c`) | ~70,000 | is an object near the special object (dp `$E4`) |
 | `0E:9843` | `kaw_maybe_sparkle` (`effects.c`) | ~80,000 | one time in 16, a sparkle near an object |
 | `04:C111` | `kaw_input_mode` (`input.c`) | ~35,000 (incl. mouse runs) | SNES Mouse detection (5 frames of the signature) |
 | `04:C595`, `04:C564` | `kaw_find_free_entry`, `kaw_check_lists` (`units.c`) | ~62,000 / ~30,000 | search 4 unit lists for a free entry, then `0E:932E` |
 | `04:D0C6`, `04:CED4` | `kaw_status_counts_setup`, `kaw_status_icons` (`hud.c`) | ~6,700 each | status bar counters for the camera mode / leader type; leader health and state icons. Blocks never seen in play hand over to the original (`continue_original`) |
 | `0E:82CE` | `kaw_frame_timers` (`timers.c`) | ~30,000 | the gameplay loop's per-frame timers |
-| `00:80DB`, `00:82D0`, `00:83A9`, `00:8347`, `00:8377` | `kaw_vblank_*` (`vblank.c`) | ~19,000 / ~19,000 / ~6,700 / 15 / 51 | the VBlank handler's uploads: level rows (23 DMAs) and sprites, streaming, status bar; same register writes in the same order (the core charges DMA time on `$420B` from native code too); the widescreen hooks run at their points (`nat_exec_hooks`); `00:8478` (parallax scroll) folded in. The entry `00:801E` and the end `00:802E` (auto-read wait, `rti`) stay original |
+| `00:80DB`, `00:82D0`, `00:83A9`, `00:8347`, `00:8377` | `kaw_vblank_*` (`vblank.c`) | ~19,000 / ~19,000 / ~6,700 / 15 / 51 | the VBlank handler's uploads: level rows (23 DMAs) and sprites, streaming, status bar; same register writes in the same order (the core charges DMA time on `$420B` from native code too); the widescreen hooks run at their points (`nat_exec_hooks`); `00:8478` (parallax scroll) folded in. The entry and the end are listed above |
 | `0E:8778`, `0E:878A` | `kaw_run_handler2`, `kaw_object_done` (`effects.c`) | ~540,000 / ~15 | the object loop's stubs: run the secondary handler (indirect jump: verified by instruction count, `snes_set_native_steps`); object done |
 | `04:D200`, `04:CBC1`, `04:CCD9`, `0E:E258`, `0F:EB33`, `0E:FCB1`, `0F:F3E1`, `0E:9360`, `0E:84F3` | (`mainloop.c`, `timers.c`) | ~1,500 per level each | small routines the gameplay loop calls each frame (unit selection, two dispatch tables, call wrappers, the camera's map address, scroll values, counters) |
 | `04:C356` | `kaw_joypad` (`input.c`) | ~28,000 | the joypad in a level (the rest of `04:C33F` after its pause check): camera scroll with L / R, Y, A + left / right (unit type), left / right, up / down, then `04:C48D`. Guarded (`snes_set_native_guard`): when B is newly pressed it runs as original code, because `04:C48D` can then start a unit action that waits for frames |
@@ -194,10 +207,10 @@ call), so each wait becomes a resume point:
   loop (as object handlers end by jumping to `0E:877D`), so native and
   interpreted parts keep working together at every step.
 
-**VBlank handlers**: their uploads are native (`vblank.c`); the entry
-(`00:801E`, `00:8045`) and the end (`00:802E`: it waits for the joypad
-auto-read, `$4212`, which takes emulated time native code doesn't spend)
-stay original for now. The widescreen layer's hooks inside them (`00:80E2`,
+**VBlank handlers**: their uploads are native (`vblank.c`), and so are the
+entry (`00:801E`, `00:8045`) and the end after the joypad auto-read wait
+(`00:8038`); the wait itself (`00:8030`, on `$4212`) stays original, as it
+waits for emulated time native code doesn't spend. The widescreen layer's hooks inside them (`00:80E2`,
 `00:827D`) are run by the natives at the same points (`nat_exec_hooks`).
 
 **Routines that wait for frames** can't run inside native code (VBlank is
@@ -216,9 +229,20 @@ that count) and treats the auto-read wait like the VBlank waits (idle).
 After the VBlank uploads, the loop's small callees and the joypad: whole
 session 4.9 s interpreted of 85.9 s (`-N off`), **~94.3% native**; four busy
 levels from frame 2000: 7.1 s (11.3 s before this batch), 6.2 s with the
-grid walker's arrival. Largest left: `00:801E` (VBlank entry / end), the
-gameplay loop itself (`0E:8219`, listed under `0E:81B4`), `0E:B3EC`, level
-loading (`04:B6C0`, `0D:F781`), `0E:9014`. Also a routine that waits
+grid walker's arrival, 5.2 s with `0E:B3EC` and the loading routines,
+4.4 s with unit spawning, firing and the map writes, 3.0 s with the status
+bar panel, the NMI handler's fixed parts and more object handlers. Largest
+left: the gameplay loop itself (`0E:8219`, listed under `0E:81B4`, ~15%),
+level loading (`0D:E35F`, `0D:F547`, ~4% each), the joypad's pause check
+(`04:C33F`) and `04:C22A`, then many routines at 1.5-3% each.
+
+**Coverage runs must enter the level properly**: use the regression test's
+inputs (Start presses from frame 700, as `tests/regress.sh`), not `-l` with
+`-R` alone. Without them the run goes through the attract demo and warps from
+there, a path the game never takes; on level 9 that leaves fill bytes in the
+wave and unit-type tables, and the original code then spawns a unit with a
+garbage type and later jumps through a bad pointer (it hangs with natives on,
+as the original would from that state). Not a translation bug. Also a routine that waits
 for frames (the pause, the menus) can't be called from native code, as VBlank
 is held while native code runs: such calls stay original
 (`continue_original` hands the rest of a routine back to the original).
@@ -305,8 +329,7 @@ Lessons so far:
 separately: it can't be reduced. Of the rest, the NMI handler `00:801E`
 mostly waits for the joypad read.
 
-Next candidates (share of the remaining non-DMA work): `0E:B3EC` (~4%), `0E:94B1`, `04:D046`, `04:D0C6`, `0E:B948`, `04:B6C0`,
-`0E:81B4` (2-3% each).
+Next candidates: see "Toward no interpreter" above.
 
 New translated code can use the helpers in `src/game/kaw_util.h` (register
 mirror, object fields, DB-relative memory, `call_near` that hands registers to

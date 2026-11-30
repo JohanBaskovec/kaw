@@ -187,3 +187,54 @@ void kaw_vblank_upload6000(Snes *s) {
   set_mx(s, true, false);
   jump_to(s, 0x00802E);
 }
+
+/* ---- the NMI handler's fixed parts (00:801E, 00:8045, 00:8038) ---- */
+
+static void push16(Snes *s, uint16_t v) { nat_push8(s, v >> 8); nat_push8(s, v & 0xFF); }
+static uint16_t pull16(Snes *s) { uint16_t lo = nat_pull8(s); return (uint16_t)(lo | nat_pull8(s) << 8); }
+
+/* 00:801E (NMI vector): save A, X, Y, D, DB (16-bit), DB = 0, then the
+ * first VBlank part (jmp ($0000)). Verified by instruction count (11). */
+void kaw_nmi_entry(Snes *s) {
+  Cpu *c = &s->cpu;
+  set_mx(s, false, false);                                 /* rep #$30 */
+  push16(s, c->a); push16(s, c->x); push16(s, c->y); push16(s, c->d);
+  nat_push8(s, c->db);
+  set_mx(s, true, false);                                  /* sep #$20 */
+  c->a &= 0xFF00;                                          /* lda #$00 ; pha ; plb */
+  nat_push8(s, 0); nat_pull8(s);
+  c->db = 0;
+  nat_nz8(s, 0);
+  c->pc = nat_r16(s, 0x000000);                            /* jmp ($0000) */
+}
+
+/* 00:8045 (first VBlank part in a level): when the main code is behind (dp
+ * $AA not 0) only the streaming uploads (00:82D0), else the second part
+ * (jmp ($0002)). Verified by instruction count (4). */
+void kaw_nmi_level(Snes *s) {
+  Cpu *c = &s->cpu;
+  set_mx(s, true, false);                                  /* sep #$20 */
+  uint8_t v = dp8(s, DP_VBLANK_COUNT);
+  c->a = (uint16_t)((c->a & 0xFF00) | v);
+  nat_nz8(s, v);
+  c->pc = v ? 0x82D0 : nat_r16(s, 0x000002);
+}
+
+/* 00:8038 (the NMI handler's end, after the joypad auto-read wait):
+ * DP_JOY = joypad 1, DP_VBLANK_COUNT += 1, registers back, rti. Verified by
+ * instruction count (9). */
+void kaw_nmi_exit(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = nat_r16(s, 0x004218);
+  dp_set(s, DP_JOY, c->a);
+  dp_set(s, DP_VBLANK_COUNT, (uint16_t)(dp_get(s, DP_VBLANK_COUNT) + 1));
+  c->db = nat_pull8(s);
+  c->d = pull16(s);
+  c->y = pull16(s);
+  c->x = pull16(s);
+  c->a = pull16(s);
+  c->p = nat_pull8(s);                                     /* rti */
+  if (c->p & FLAG_X) { c->x &= 0xFF; c->y &= 0xFF; }
+  c->pc = pull16(s);
+  c->pb = nat_pull8(s);
+}

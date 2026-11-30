@@ -68,6 +68,8 @@ enum {
 enum {
   DP_VBLANK = 0x00,       /* VBlank handler, first part (bank 00): $8045 in a level, $806A in menus */
   DP_VBLANK2 = 0x02,      /* VBlank handler, second part: $80DB; $8074 = upload the BG text buffer once */
+  DP_PANEL_SRC = 0x17,    /* 2 KB uploaded to VRAM $6000 by 00:8377 (bank in $19) */
+  DP_PANEL_STATE = 0x21,  /* 0E:830B's state (x 2): the status bar panel changing */
   DP_GRID_PHASE = 0x23,   /* 0, 4, 8, 12 in turn each frame (occupancy grid offset) */
   DP_SPRITE_FILL = 0x4D,  /* next free byte in the sprite buffer ($1C81) */
   DP_SPRITE_FILL2 = 0x4F, /* next free entry in the sprite size / sign buffers */
@@ -76,10 +78,12 @@ enum {
   DP_CUR_OBJ = 0x59,      /* the object being updated */
   DP_FREE_INDEX = 0x5D,   /* object free list index */
   DP_ACTIVE_COUNT2 = 0x5F,/* active objects x 2 */
+  DP_PANEL_TIMER = 0x77,  /* 0E:830B: 2 x frames in the current state */
   DP_COLL_A = 0x79,       /* collision: the moving object */
   DP_COLL_B = 0x7B,       /* collision: the object in the cell */
   DP_COLL_A_LAYER = 0x7D,
   DP_COLL_B_LAYER = 0x7F,
+  DP_VBLANK_JOB = 0x90,   /* upload run at the end of VBlank: $802E none, $8377, $83A9 */
   DP_BRIGHTNESS = 0x96,   /* INIDISP shadow: 0-15 */
   DP_CAMERA_X = 0x9E,     /* top-left of the view in map pixels */
   DP_MAP_SCROLL_X = 0xA0, /* at VBlank: screen pixel (x, line) = map pixel (this - 4 + x, */
@@ -104,11 +108,14 @@ enum {
 enum {
   W_FREE_LIST = 0x05B7,
   W_ACTIVE_LIST = 0x0665,     /* object addresses, DP_ACTIVE_COUNT2 bytes */
+  W_UNIT_GROUPS = 0x0739,     /* unit group lists: object addresses (negative = empty) */
   W_LEVEL_FLAG = 0x0799,      /* 0 in menus, 1 in a level */
   W_POINTER_MODE = 0x07AB,    /* 0: menus, the pointer glides with the joypad;
                                  1: levels / mouse, it moves freely */
   W_OBJ_POOL = 0x07E7,
   W_SPRITES = 0x1C81,         /* sprite buffer: x, y, tile / attributes */
+  W_SPAWN_CHANCE = 0x1FAD,    /* 0E:9014 spawns when (random & W_SPAWN_MASK) < this */
+  W_SPAWN_MASK = 0x1FAF,
   W_MOUSE = 0x1FB1,           /* SNES Mouse driver state, to $1FC1 (docs/MOUSE.md) */
   W_LEVEL_MAP = 0x2000,       /* 128 x 128 tilemap words (to $9FFF) */
   W_GRID = 0xA000,            /* occupancy grid, object per cell (to $DFFF) */
@@ -118,15 +125,31 @@ enum {
 #define W_HUD_COUNT_TILES W7F(0x5EC3) /* status bar: two digit tiles per unit counter */
 #define W_UNIT_COUNTS W7F(0x5F03)     /* 7 unit counters (status bar), bit 15 = shown blank */
 #define W_UNIT_COUNTS_SHOWN W7F(0x5F11) /* the values the status bar shows now */
-#define W_OUTCOME W7F(0x6465)
-#define W_MAP_COPY W7F(0x670B)        /* the level map as loaded (and decompression buffer) */         /* how a level ended (index into 00:8572; 3 = quit) */
+/* spawn points (0E:9014): W_SPAWN_COUNT bytes of words per table */
+#define W_SPAWN_COUNT W7F(0x611F)     /* number of spawn points x 2 (0 = none) */
+#define W_SPAWN_X W7F(0x6121)         /* where a unit appears */
+#define W_SPAWN_Y W7F(0x6171)
+#define W_SPAWN_GOAL W7F(0x61C1)      /* its OBJ_GOAL_X */
+#define W_SPAWN_LEFT W7F(0x6211)      /* units left to come out ($FFFF = no limit, 0 = closed) */
+#define W_SPAWN_TILE_A W7F(0x6261)    /* the point is open while the map holds these two tiles */
+#define W_SPAWN_TILE_B W7F(0x62B1)
+#define W_SPAWN_MAP_POS W7F(0x6301)   /* ... at this offset in W_LEVEL_MAP */
+#define W_SPAWN_SCORE W7F(0x6351)     /* scratch: random + distance to units, the lowest wins */
+#define W_WAVE_TEMPLATE W7F(0x63B3)   /* per wave entry: the template spawned */
+#define W_WAVE_LEFT W7F(0x63E3)       /* per wave entry: how many more */
+#define W_WAVE_INDEX W7F(0x6413)      /* the wave entry tried next (x 2) */
+#define W_WAVE_LAST W7F(0x6415)       /* the last wave entry (x 2) */
+#define W_SPAWNED W7F(0x6417)         /* units out now */
+#define W_SPAWNED_MAX W7F(0x6419)
+#define W_OUTCOME W7F(0x6465)        /* how a level ended (index into 00:8572; 3 = quit) */
+#define W_MAP_COPY W7F(0x670B)        /* the level map as loaded (and decompression buffer) */
 #define W_CAMERA_MODE W7F(0x646F)
 #define W_SCRIPT_CURSOR W7F(0x6575)   /* screen script / menu item cursor */
 #define W_POINTER_START_X W7F(0x65F1) /* where the menu pointer starts (first button) */
 #define W_POINTER_START_Y W7F(0x65F3)
 #define W_FIRST_BUTTON_SET W7F(0x65F5)
-#define W_POINTER_OBJ W7F(0x65F7)
-#define W_DRAW_ORDER W7F(0x65F9)      /* the sprite pass walks objects in one of two orders */     /* the menu pointer object */
+#define W_POINTER_OBJ W7F(0x65F7)     /* the menu pointer object */
+#define W_DRAW_ORDER W7F(0x65F9)      /* the sprite pass walks objects in one of two orders */
 #define W_MENU_SCREEN W7F(0x6601)     /* menu screen: script offset at 01:F972 */
 #define W_MENU_NEXT W7F(0x6603)       /* set by a button: CODE_MENU_SHOW or CODE_MENU_LEAVE */
 

@@ -141,8 +141,8 @@ void kaw_find_animated_tiles(Snes *s) {
 
 /* 0D:E858  Level setup: find a pair of tiles (tile numbers in dp $45, $49)
  * side by side anywhere in the level map, within x = dp $55 .. $57 + 255
- * (the camera limits). Each match adds a record to the tables at 7F:6121 +
- * dp $0C (then $0C += 2): x + 4 + dp $0E, y, $FFFF, the two tile numbers,
+ * (the camera limits). Each match adds a spawn point (tables W_SPAWN_X ..., at offset
+ * dp $0C, then $0C += 2): x + 4 + dp $0E, y, $FFFF, the two tile numbers,
  * and the map offset. Called by 0D:E752 once per entry of a per-level list
  * (03:FC26), with the map offset W 1C7D = 0. Leaves A = X = $0200 and the
  * flags of the final compare, as the original. */
@@ -161,12 +161,12 @@ void kaw_find_tile_pairs(Snes *s) {
       if ((wram_get(s, (W_LEVEL_MAP + i) & 0xFFFF) & 0x03FF) == first &&
           (wram_get(s, (W_LEVEL_MAP + i + 2) & 0xFFFF) & 0x03FF) == second && x < x_end && x >= x_start) {
         uint16_t n = dp_get(s, 0x0C);
-        wram_set(s, W7F(0x6121 + n), (uint16_t)(x + 4 + add));
-        wram_set(s, W7F(0x6171 + n), y);
-        wram_set(s, W7F(0x6211 + n), 0xFFFF);
-        wram_set(s, W7F(0x6261 + n), first);
-        wram_set(s, W7F(0x62B1 + n), second);
-        wram_set(s, W7F(0x6301 + n), i);
+        wram_set(s, W_SPAWN_X + n, (uint16_t)(x + 4 + add));
+        wram_set(s, W_SPAWN_Y + n, y);
+        wram_set(s, W_SPAWN_LEFT + n, 0xFFFF);
+        wram_set(s, W_SPAWN_TILE_A + n, first);
+        wram_set(s, W_SPAWN_TILE_B + n, second);
+        wram_set(s, W_SPAWN_MAP_POS + n, i);
         dp_set(s, 0x0C, (uint16_t)(n + 2));
       }
       nat_w16(s, idx_at, (uint16_t)(i + 2));
@@ -192,4 +192,33 @@ void kaw_level_map_copy(Snes *s) {
   c->a = 0x0E8B;
   nat_setp(s, FLAG_C, true); nat_nz16(s, 0x0E8B);                     /* (cpx #$4000 ; lda) */
   nat_rtl(s);
+}
+
+/* 0E:DBD8 (jsr, A = a map tile, Y = its address in the level map, DB = 7E):
+ * when A is not negative, write it at DB:Y and into the copy of the map
+ * (0E:DF67: 7F:670B + Y - $2000); dp $08 = A. When the tile there now is one
+ * of the six at DB:$07DB-$07E5 (0E:DBEA) the original skips the first write;
+ * never seen in play, so that case is handed to it. Y += 2. A and X kept;
+ * C and V as DF67's subtraction leaves them. */
+void kaw_map_put(Snes *s) {
+  Cpu *c = &s->cpu;
+  if (!(c->p & FLAG_N)) {
+    uint32_t db = (uint32_t)c->db << 16;
+    uint16_t tile = c->a, now = nat_r16(s, db | c->y);
+    dp_set(s, 0x08, tile);
+    for (uint16_t k = 0x07DB; k <= 0x07E5; k += 2)
+      if (now == nat_r16(s, db | k)) {                     /* a kept tile (never seen: original) */
+        nat_push8(s, tile >> 8); nat_push8(s, tile & 0xFF); /* pha */
+        nat_push8(s, 0xDB); nat_push8(s, 0xDD);             /* jsr $dbea (from 0E:DBDB) */
+        nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_N, false);
+        c->pc = 0xDC10;                                    /* lda #$ffff ; rts */
+        return;
+      }
+    nat_w16(s, db | c->y, tile);
+    nat_w16(s, (0x7F670Bu + (uint16_t)(c->y - 0x2000)) & 0xFFFFFF, tile);
+    nat_adc16(s, c->y, (uint16_t)~0x2000, true);           /* sec ; sbc #$2000: C, V */
+  }
+  c->y = (uint16_t)(c->y + 2);
+  nat_nz16(s, c->y);
+  nat_rts(s);
 }
