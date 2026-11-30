@@ -10,7 +10,7 @@ Each milestone ends with something that can be checked.
 | 2 | Native boot: desktop and web builds | ✅ Done: the whole game runs natively (still by interpreting its code) |
 | 3 | Game logic translated and verified | 🚧 In progress: native-function mechanism, verify harness and profiler done; 32 routines (plus helpers) translated, ~93% of gameplay CPU work (not counting DMA) native (see `docs/TRANSLATION.md`) |
 | 4 | Mouse support | 🚧 SNES Mouse done (desktop and web, [MOUSE.md](MOUSE.md)); improved mode next |
-| 5 | Native renderer | Not started |
+| 5 | Native renderer | ✅ Done, built together with milestone 6: the play view is drawn from the game's map and object data, status bar as a separate layer, pixel-identical to faithful mode at 1× ([WIDESCREEN.md](WIDESCREEN.md)) |
 | 6 | Widescreen and smooth zoom | ✅ Done: any window shape, zoom 0.5×-4× (wheel, keys, buttons, pinch), desktop and web ([WIDESCREEN.md](WIDESCREEN.md)) |
 | 7 | Android port and touch controls | Not started |
 | 8 | Level editor | Not started |
@@ -92,6 +92,13 @@ absolute-pointer mode waits for testing feedback.
 - Keep the original PPU renderer as **faithful mode**.
 
 **Done when:** the native renderer matches faithful mode at 256×224.
+
+Status: done, as part of widescreen and zoom (milestone 6). The level comes
+from the WRAM map and the units from their object records (all of them, not
+just the ones the game draws); the status bar is an overlay; faithful mode is
+unchanged. It reuses the PPU's tile, sprite and colour code on the game's data
+rather than being written separately, which is why it matches faithful mode
+exactly: zero differing pixels at 1× over 196 frames on four levels.
 
 ## 6. Widescreen and smooth zoom
 
