@@ -2,6 +2,7 @@
 #ifndef KAW_GAME_H
 #define KAW_GAME_H
 #include "snes_native.h"
+#include "kaw_mem.h"
 
 /* Registers every translated function with the core (see snes_set_native). */
 void kaw_install_natives(Snes *s);

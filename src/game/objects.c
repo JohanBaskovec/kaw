@@ -16,23 +16,23 @@ static uint32_t db_addr(Snes *s, uint16_t a) { return ((uint32_t)s->cpu.db << 16
  * count to $A6) even though the slot was taken. */
 void kaw_obj_alloc(Snes *s) {
   Cpu *c = nat_cpu(s);
-  uint16_t free_i = nat_dp16(s, 0x5D);
+  uint16_t free_i = nat_dp16(s, DP_FREE_INDEX);
   bool full = free_i == 0x00A8;                      /* cpx #$00a8 */
   if (!full) {
     uint16_t slot = nat_r16(s, db_addr(s, (uint16_t)(0x05B7 + free_i)));
-    nat_set_dp16(s, 0x5D, (uint16_t)(free_i + 2));
-    uint16_t n = nat_dp16(s, 0x5F);
+    nat_set_dp16(s, DP_FREE_INDEX, (uint16_t)(free_i + 2));
+    uint16_t n = nat_dp16(s, DP_ACTIVE_COUNT2);
     nat_w16(s, db_addr(s, (uint16_t)(0x0665 + n)), slot);
     c->x = slot;
     n = (uint16_t)(n + 2);
-    nat_set_dp16(s, 0x5F, n);
+    nat_set_dp16(s, DP_ACTIVE_COUNT2, n);
     c->a = n;
     nat_setp(s, FLAG_C, n >= 0x00A8);                /* cmp #$00a8 */
     nat_nz16(s, (uint16_t)(n - 0x00A8));
     if (n != 0x00A8) { nat_rts(s); return; }
   }
   c->a = 0x00A6;
-  nat_set_dp16(s, 0x5F, 0x00A6);
+  nat_set_dp16(s, DP_ACTIVE_COUNT2, 0x00A6);
   if (full) nat_setp(s, FLAG_C, true);               /* from cpx #$00a8 (equal) */
   c->x = 0xFFFF;
   nat_nz16(s, 0xFFFF);                                /* ldx #$ffff */
@@ -45,11 +45,11 @@ void kaw_obj_alloc(Snes *s) {
 void kaw_obj_free(Snes *s) {
   Cpu *c = nat_cpu(s);
   uint16_t slot = c->x, idx = c->y;
-  uint16_t f = (uint16_t)(nat_dp16(s, 0x5D) - 2);
-  nat_set_dp16(s, 0x5D, f);
+  uint16_t f = (uint16_t)(nat_dp16(s, DP_FREE_INDEX) - 2);
+  nat_set_dp16(s, DP_FREE_INDEX, f);
   nat_w16(s, db_addr(s, (uint16_t)(0x05B7 + f)), slot);
-  uint16_t n = (uint16_t)(nat_dp16(s, 0x5F) - 2);
-  nat_set_dp16(s, 0x5F, n);
+  uint16_t n = (uint16_t)(nat_dp16(s, DP_ACTIVE_COUNT2) - 2);
+  nat_set_dp16(s, DP_ACTIVE_COUNT2, n);
   uint16_t last = nat_r16(s, db_addr(s, (uint16_t)(0x0665 + n)));
   nat_w16(s, db_addr(s, (uint16_t)(0x0665 + idx)), last);
   c->a = last;

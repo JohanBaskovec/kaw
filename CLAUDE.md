@@ -81,6 +81,7 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/core/sha256.c` | ROM identification (`kaw_check_rom`) |
 | `src/core/native.c`, `snes_native.h` | Native-function dispatch, verify mode, API for translated code |
 | `src/game/` | Translated game code (`kaw_game.c` registry, one file per subsystem) |
+| `src/game/kaw_mem.h` | Names for the game's memory (object fields, variables, code addresses) and accessors |
 | `src/platform/sdl/main.c` | SDL3 front end (desktop + web), SDL callback model |
 | `src/platform/web/index.html` | Web page: ROM picker, IndexedDB, canvas |
 | `src/tools/headless.c` | `kaw-headless`: screenshots, CPU traces, audio dumps |
@@ -91,7 +92,8 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `wrangler.jsonc`, `tools/cloudflare-build.sh` | Web deploy to Cloudflare (Workers static assets); `main` = production |
 
 Translation rules (details in `docs/TRANSLATION.md`): game state stays where
-the original keeps it; translate literally first; every translated function must
+the original keeps it, named in `src/game/kaw_mem.h` (use the names, add new
+ones there); translate literally first; every translated function must
 pass verify mode on all levels (`tests/regress.sh`) before it's committed.
 
 Core rules: keep `src/core` free of platform code; never add Nintendo's SPC700

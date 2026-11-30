@@ -20,11 +20,11 @@ void kaw_update_objects(Snes *s) {
   c->p &= ~(FLAG_M | FLAG_X);                   /* rep #$30 */
   r->a = 0x7E7E;                                /* lda #$7e7e ; pha ; plb ; plb */
   c->db = 0x7E;
-  r->y = (uint16_t)(rd_dp(r, 0x5F) - 2);
+  r->y = (uint16_t)(rd_dp(r, DP_ACTIVE_COUNT2) - 2);
   for (;;) {
     wr_abs(r, 0x0114, 0, r->y);
     r->x = rd_abs(r, 0x0665, r->y);
-    wr_dp(r, 0x59, r->x);
+    wr_dp(r, DP_CUR_OBJ, r->x);
     /* jmp ($0024,x): run the handler until it comes back to 877D */
     c->a = r->a; c->x = r->x; c->y = r->y;
     nat_nz16(s, r->x);

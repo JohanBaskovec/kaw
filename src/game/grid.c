@@ -36,7 +36,7 @@ static void set_abs16(Ctx *k, uint16_t a, uint16_t v) { nat_w16(k->s, dba(k, a),
 static uint16_t part16(Ctx *k, uint32_t table, uint16_t x, int off) {   /* lda $00tttt+off,x */
   return nat_r16(k->s, (table + off + x) & 0xFFFFFF);
 }
-static uint32_t part_table(Ctx *k, uint16_t obj) { return (field(k, obj, 0x22) & 0x4000) ? 0x0093B3 : 0x00BE66; }
+static uint32_t part_table(Ctx *k, uint16_t obj) { return (field(k, obj, OBJ_ATTR) & 0x4000) ? 0x0093B3 : 0x00BE66; }
 
 /* php ; phb ; rep #$30 ; set DB=$7E   /   plb ; plp ; rtl */
 typedef struct { uint8_t p, db; } Saved;
@@ -53,7 +53,7 @@ static void leave(Snes *s, Saved v) { s->cpu.db = v.db; s->cpu.p = v.p; nat_rtl(
  * the additions and shifts. `c` is the carry before the first `adc $23`. */
 static uint16_t cell_address(Ctx *k, uint16_t ysum, uint16_t xsum, bool *c) {
   set_abs16(k, 0x1C7D, 0);
-  uint16_t t = dp16(k, 0x23);
+  uint16_t t = dp16(k, DP_GRID_PHASE);
   uint32_t r = (uint32_t)ysum + t + *c;
   uint16_t a = (uint16_t)r;
   *c = (a >> 2) & 1;                          /* last bit shifted out by the 3rd lsr */
@@ -72,29 +72,29 @@ static uint16_t cell_address(Ctx *k, uint16_t ysum, uint16_t xsum, bool *c) {
 void kaw_grid_clear(Snes *s) {
   Ctx kk = { s, s->cpu.d }, *k = &kk;
   Saved sv = enter(s);
-  uint16_t a = s->cpu.a, x = s->cpu.x, y = dp16(k, 0x5F);
+  uint16_t a = s->cpu.a, x = s->cpu.x, y = dp16(k, DP_ACTIVE_COUNT2);
   set_abs16(k, 0x0114, y);
   for (;;) {
     y = (uint16_t)(abs16(k, 0x0114) - 2);
     if (y == 0) break;
     set_abs16(k, 0x0114, y);
     x = abs16(k, (uint16_t)(0x0665 + y));
-    a = field(k, x, 0x30);
+    a = field(k, x, OBJ_GRID_PARTS);
     if (a == 0) {
       /* single-cell object: clear the cell it recorded in $34 */
-      a = field(k, x, 0x12) & 0x2000;
+      a = field(k, x, OBJ_STATE) & 0x2000;
       if (a) continue;
-      a = field(k, x, 0x34);
+      a = field(k, x, OBJ_GRID_CELL);
       x = a;
       set_abs16(k, x, 0);
       continue;
     }
-    a = field(k, x, 0x32) & 0x0010;
+    a = field(k, x, OBJ_DRAW) & 0x0010;
     if (!a) continue;
-    set_dp16(k, 0x45, field(k, x, 0x00));
-    set_dp16(k, 0x47, field(k, x, 0x04));
+    set_dp16(k, 0x45, field(k, x, OBJ_X));
+    set_dp16(k, 0x47, field(k, x, OBJ_Y));
     uint32_t table = part_table(k, x);
-    x = field(k, x, 0x30);
+    x = field(k, x, OBJ_GRID_PARTS);
     for (;; x = (uint16_t)(x + 9), a = x) {
       a = part16(k, table, x, 0) & 0x001F;
       if (!a) break;
@@ -103,7 +103,7 @@ void kaw_grid_clear(Snes *s) {
       uint32_t px = (uint32_t)part16(k, table, x, 1) + dp16(k, 0x45);
       uint32_t py = (uint32_t)part16(k, table, x, 3) + dp16(k, 0x47);
       bool cx = px > 0xFFFF, cy = py > 0xFFFF;
-      uint16_t t = dp16(k, 0x23);
+      uint16_t t = dp16(k, DP_GRID_PHASE);
       uint16_t yy = (uint16_t)((uint16_t)px + t + cx);
       set_abs16(k, 0x1C7D, 0);
       uint16_t row = (uint16_t)((uint16_t)py + t + cy);
@@ -124,30 +124,30 @@ void kaw_grid_clear(Snes *s) {
 void kaw_grid_mark(Snes *s) {
   Ctx kk = { s, s->cpu.d }, *k = &kk;
   Saved sv = enter(s);
-  uint32_t r = (uint32_t)dp16(k, 0x23) + 4;
+  uint32_t r = (uint32_t)dp16(k, DP_GRID_PHASE) + 4;
   bool c = r > 0xFFFF;
-  set_dp16(k, 0x23, (uint16_t)r & 0x000C);
+  set_dp16(k, DP_GRID_PHASE, (uint16_t)r & 0x000C);
   set_dp16(k, 0x81, (uint16_t)((dp16(k, 0x81) ^ 3) & 3));
-  set_abs16(k, 0x0114, dp16(k, 0x5F));
+  set_abs16(k, 0x0114, dp16(k, DP_ACTIVE_COUNT2));
   for (;;) {
     uint16_t y = (uint16_t)(abs16(k, 0x0114) - 2);
     if (y == 0) break;
     set_abs16(k, 0x0114, y);
     uint16_t obj = abs16(k, (uint16_t)(0x0665 + y));
-    uint16_t parts = field(k, obj, 0x2E);
-    set_field(k, obj, 0x30, parts);
+    uint16_t parts = field(k, obj, OBJ_PARTS);
+    set_field(k, obj, OBJ_GRID_PARTS, parts);
     if (parts == 0) {
       /* single cell */
-      if (field(k, obj, 0x12) & 0x2000) continue;
-      uint16_t cell = cell_address(k, field(k, obj, 0x04), field(k, obj, 0x00), &c);
-      set_field(k, obj, 0x34, cell);
-      set_dp16(k, 0x79, obj);
+      if (field(k, obj, OBJ_STATE) & 0x2000) continue;
+      uint16_t cell = cell_address(k, field(k, obj, OBJ_Y), field(k, obj, OBJ_X), &c);
+      set_field(k, obj, OBJ_GRID_CELL, cell);
+      set_dp16(k, DP_COLL_A, obj);
       uint16_t other = abs16(k, cell);
       if (!other) { set_abs16(k, cell, obj); continue; }
-      set_dp16(k, 0x7B, other);
-      set_dp16(k, 0x7D, field(k, obj, 0x3C));
-      set_dp16(k, 0x2B, field(k, obj, 0x00));
-      set_dp16(k, 0x2F, field(k, obj, 0x04));
+      set_dp16(k, DP_COLL_B, other);
+      set_dp16(k, DP_COLL_A_LAYER, field(k, obj, OBJ_LAYER));
+      set_dp16(k, 0x2B, field(k, obj, OBJ_X));
+      set_dp16(k, 0x2F, field(k, obj, OBJ_Y));
       set_abs16(k, cell, obj);
       /* registers as the original has them at its jsl: A = X = object, Y = cell,
        * flags from the last load; carry/overflow clear (from adc #$a000) */
@@ -157,21 +157,21 @@ void kaw_grid_mark(Snes *s) {
       c = s->cpu.p & FLAG_C;                    /* the carry survives into the next object */
       continue;
     }
-    if (!(field(k, obj, 0x32) & 0x0010)) continue;
+    if (!(field(k, obj, OBJ_DRAW) & 0x0010)) continue;
     /* multi-part: one cell per part, part table pointer in the cell below */
-    set_dp16(k, 0xF4, obj);
+    set_dp16(k, DP_GRID_OBJ, obj);
     uint32_t table = part_table(k, obj);
-    set_dp16(k, 0x45, field(k, obj, 0x00));
-    set_dp16(k, 0x47, field(k, obj, 0x04));
+    set_dp16(k, 0x45, field(k, obj, OBJ_X));
+    set_dp16(k, 0x47, field(k, obj, OBJ_Y));
     for (uint16_t x = parts;; x = (uint16_t)(x + 9), c = false) {   /* clc ; adc #9 */
       if (!(part16(k, table, x, 0) & 0x001F)) break;
       if (part16(k, table, x, 0) & 0x0020) continue;
       set_abs16(k, 0x1C7D, 0);
-      set_dp16(k, 0x7D, part16(k, table, x, 7));
+      set_dp16(k, DP_COLL_A_LAYER, part16(k, table, x, 7));
       uint32_t py = (uint32_t)part16(k, table, x, 3) + dp16(k, 0x47);
       set_dp16(k, 0x2F, (uint16_t)py);
       bool cy = py > 0xFFFF;
-      uint16_t t = dp16(k, 0x23);
+      uint16_t t = dp16(k, DP_GRID_PHASE);
       uint16_t row = (uint16_t)((uint16_t)py + t + cy);
       set_abs16(k, 0x1C7E, (uint16_t)((row >> 3) & 0x00FE));
       uint32_t px = (uint32_t)part16(k, table, x, 1) + dp16(k, 0x45);
@@ -182,14 +182,14 @@ void kaw_grid_mark(Snes *s) {
       cell = (uint16_t)(cell + 0xA000);
       uint16_t other = abs16(k, cell);
       if (other) {
-        set_dp16(k, 0x7B, other);
-        set_dp16(k, 0x79, dp16(k, 0xF4));
+        set_dp16(k, DP_COLL_B, other);
+        set_dp16(k, DP_COLL_A, dp16(k, DP_GRID_OBJ));
         /* at the original's jsl: A = object ($F4), X = part pointer, Y = cell */
-        s->cpu.a = dp16(k, 0xF4); s->cpu.x = x; s->cpu.y = cell;
+        s->cpu.a = dp16(k, DP_GRID_OBJ); s->cpu.x = x; s->cpu.y = cell;
         nat_nz16(s, s->cpu.a); nat_setp(s, FLAG_C, false); nat_setp(s, FLAG_V, false);
         nat_call_long(s, 0x0EC107);
       }
-      set_abs16(k, cell, dp16(k, 0xF4));
+      set_abs16(k, cell, dp16(k, DP_GRID_OBJ));
       set_abs16(k, (uint16_t)(cell + 0x0100), x);
     }
   }

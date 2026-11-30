@@ -29,12 +29,12 @@ void kaw_hud_update(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   jsl_keep(r, 0x04D046);
   jsr_keep(r, 0xCED4);
-  op_ldx(r, rd_dp(r, 0xFC));
-  op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); op_cmp(r, 0x0006);
+  op_ldx(r, rd_dp(r, DP_LEADER));
+  op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_cmp(r, 0x0006);
   bool blank = f_z(r);
   if (!blank) {
-    op_ldx(r, rd_dp(r, 0xFC));
-    op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); op_tax(r);
+    op_ldx(r, rd_dp(r, DP_LEADER));
+    op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_tax(r);
     op_lda(r, rd_abs(r, 0x0729, r->x)); wr_dp(r, 0x08, r->a);
     blank = f_z(r);
     if (!blank) {
@@ -55,11 +55,11 @@ void kaw_hud_update(Snes *s) {
   uint16_t b = rd_dp(r, 0x3D);
   for (int i = 0; i < 4; i++) wr_dp(r, (uint16_t)(0x08 + 2 * i), rd_long(r, HUD_TILES + 2 * i, b));
   wr_abs(r, 0x0114, 0, rd_long(r, HUD_TILES, 0x0038));
-  op_ldx(r, rd_dp(r, 0xFC));
-  op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); op_asl(r); op_asl(r); op_tax(r);
+  op_ldx(r, rd_dp(r, DP_LEADER));
+  op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_asl(r); op_asl(r); op_tax(r);
   op_ldy(r, 0x0000);
   do {                                                         /* CE48 */
-    wr_dp(r, 0x59, r->y);
+    wr_dp(r, DP_CUR_OBJ, r->y);
     wr_dp(r, 0x45, r->x);
     op_lda(r, rd_abs(r, 0x0769, r->y));
     uint16_t pos = rd_long(r, 0x008712, r->x);
@@ -77,7 +77,7 @@ void kaw_hud_update(Snes *s) {
       put_block(r, r->x, rd_dp(r, 0x08), rd_dp(r, 0x0A), rd_dp(r, 0x0C), r->a = rd_dp(r, 0x0E));
     }
     r->x = (uint16_t)(rd_dp(r, 0x45) + 2);                     /* CEC3 */
-    r->y = (uint16_t)(rd_dp(r, 0x59) + 2);
+    r->y = (uint16_t)(rd_dp(r, DP_CUR_OBJ) + 2);
     op_cmp_v(r, r->y, 0x0008);
   } while (!f_z(r));
   regs_leave(r);

@@ -53,23 +53,23 @@ static void set_abs8(Ctx *k, uint16_t a, uint16_t idx, uint8_t v) { nat_w8(k->s,
 
 /* F6B1: the object's own sprite at ($45, $47) */
 static void emit_single(Ctx *k, uint16_t obj) {
-  uint16_t y = dp16(k, 0x4D);
+  uint16_t y = dp16(k, DP_SPRITE_FILL);
   set_abs8(k, 0x1C82, y, dp8(k, 0x47));
   set_abs8(k, 0x1C81, y, dp8(k, 0x45));
   y += 2;
-  set_abs16(k, 0x1C81, y, field(k, obj, 0x10) | field(k, obj, 0x22));
+  set_abs16(k, 0x1C81, y, field(k, obj, OBJ_TILE) | field(k, obj, OBJ_ATTR));
   y += 2;
   if (y == 0x01E0) return;
-  set_dp16(k, 0x4D, y);
-  y = dp16(k, 0x4F);
-  set_abs16(k, 0x1EA1, y, field(k, obj, 0x3C) & 1);
+  set_dp16(k, DP_SPRITE_FILL, y);
+  y = dp16(k, DP_SPRITE_FILL2);
+  set_abs16(k, 0x1EA1, y, field(k, obj, OBJ_LAYER) & 1);
   set_abs16(k, 0x1F21, y, dp16(k, 0x51));
-  set_dp16(k, 0x4F, (uint16_t)(y + 1));
+  set_dp16(k, DP_SPRITE_FILL2, (uint16_t)(y + 1));
 }
 
 /* F40F: cull and draw a single-sprite object */
 static void draw_single(Ctx *k, uint16_t obj) {
-  uint16_t a = (uint16_t)(field(k, obj, 0x00) - dp16(k, 0x9E));
+  uint16_t a = (uint16_t)(field(k, obj, OBJ_X) - dp16(k, DP_CAMERA_X));
   if (a & 0x8000) {
     set_dp16(k, 0x51, (uint16_t)(dp16(k, 0x51) + 1));
     if (a < 0xFFEE) return;
@@ -77,7 +77,7 @@ static void draw_single(Ctx *k, uint16_t obj) {
     return;
   }
   set_dp16(k, 0x45, a);
-  a = (uint16_t)(field(k, obj, 0x04) - dp16(k, 0xA2) - 1);
+  a = (uint16_t)(field(k, obj, OBJ_Y) - dp16(k, DP_CAMERA_Y) - 1);
   if (a >= 0x00AA) return;
   set_dp16(k, 0x47, a);
   emit_single(k, obj);
@@ -85,14 +85,14 @@ static void draw_single(Ctx *k, uint16_t obj) {
 
 /* F442: end of a part list (x points at the terminating record) */
 static void end_of_parts(Ctx *k, uint16_t x) {
-  uint16_t obj = dp16(k, 0x59);
+  uint16_t obj = dp16(k, DP_CUR_OBJ);
   if (abs16(k, 0x010E, 0) == 1) {
     if (!(abs16(k, 0x93B3, x) & 0x0080)) {
-      set_field(k, obj, 0x2E, (uint16_t)(x + 1));            /* continue after this record */
-    } else if (!(field(k, obj, 0x32) & 0x0020)) {
-      set_field(k, obj, 0x2E, 0);                              /* animation done */
+      set_field(k, obj, OBJ_PARTS, (uint16_t)(x + 1));            /* continue after this record */
+    } else if (!(field(k, obj, OBJ_DRAW) & 0x0020)) {
+      set_field(k, obj, OBJ_PARTS, 0);                              /* animation done */
     } else {
-      set_field(k, obj, 0x2E, abs16(k, 0x93B4, x));           /* loop to another list */
+      set_field(k, obj, OBJ_PARTS, abs16(k, 0x93B4, x));           /* loop to another list */
     }
   }
   if (abs16(k, 0x93B3, x) & 0x0040) draw_single(k, obj);
@@ -101,7 +101,7 @@ static void end_of_parts(Ctx *k, uint16_t x) {
 /* F4DF / F5D1: draw the parts of the list at x in table `base` */
 static void draw_parts(Ctx *k, uint16_t x, uint16_t base) {
   for (;; x = (uint16_t)(x + 9)) {
-    uint16_t y = dp16(k, 0x4D);
+    uint16_t y = dp16(k, DP_SPRITE_FILL);
     uint16_t a = abs16(k, base, x) & 0x001F;
     if (!a) { end_of_parts(k, x); return; }
     set_dp16(k, 0x08, a);
@@ -116,10 +116,10 @@ static void draw_parts(Ctx *k, uint16_t x, uint16_t base) {
       set_abs16(k, 0x1C81, y, abs16(k, 0xBE6B, x));
       y += 2;
       if (y == 0x01E0) continue;
-      set_dp16(k, 0x4D, y);
+      set_dp16(k, DP_SPRITE_FILL, y);
     } else {
       set_dp16(k, 0x53, 0);
-      a = (uint16_t)(abs16(k, base + 1, x) + dp16(k, 0x45) - dp16(k, 0x9E));
+      a = (uint16_t)(abs16(k, base + 1, x) + dp16(k, 0x45) - dp16(k, DP_CAMERA_X));
       if (a & 0x8000) {
         set_dp16(k, 0x53, (uint16_t)(dp16(k, 0x53) + 1));
         if (a < 0xFFEE) continue;
@@ -127,24 +127,24 @@ static void draw_parts(Ctx *k, uint16_t x, uint16_t base) {
         continue;
       }
       set_dp16(k, 0x49, a);
-      a = (uint16_t)(abs16(k, base + 3, x) + dp16(k, 0x47) - dp16(k, 0xA2) - 1);
+      a = (uint16_t)(abs16(k, base + 3, x) + dp16(k, 0x47) - dp16(k, DP_CAMERA_Y) - 1);
       if (a >= 0x00AA) continue;
       set_abs8(k, 0x1C82, y, a & 0xFF);
       set_abs8(k, 0x1C81, y, dp8(k, 0x49));
       y += 2;
       uint16_t tile = abs16(k, base + 5, x);
-      if (dp16(k, 0x08) & 0x0002) tile = (tile & 0xF1FF) | field(k, dp16(k, 0x59), 0x22);
+      if (dp16(k, 0x08) & 0x0002) tile = (tile & 0xF1FF) | field(k, dp16(k, DP_CUR_OBJ), OBJ_ATTR);
       set_abs16(k, 0x1C81, y, tile);
       y += 2;
       if (y == 0x01E0) continue;
-      set_dp16(k, 0x4D, y);
+      set_dp16(k, DP_SPRITE_FILL, y);
     }
     /* F59D / F68F: size bit and negative-x flag */
     uint16_t size = abs16(k, base + 7, x);
-    y = dp16(k, 0x4F);
+    y = dp16(k, DP_SPRITE_FILL2);
     set_abs16(k, 0x1EA1, y, size);
     set_abs16(k, 0x1F21, y, dp16(k, 0x53));
-    set_dp16(k, 0x4F, (uint16_t)(y + 1));
+    set_dp16(k, DP_SPRITE_FILL2, (uint16_t)(y + 1));
   }
 }
 
@@ -152,19 +152,19 @@ static void draw_parts(Ctx *k, uint16_t x, uint16_t base) {
 static void draw_multi(Ctx *k, uint16_t obj) {
   nat_w8(k->s, (uint16_t)(k->d + 0x08), field8(k, obj, 0x29));
   set_abs16(k, 0x010E, 0, 0);
-  uint16_t t = (uint16_t)(field(k, obj, 0x2A) + field(k, obj, 0x28));
-  if (t >= field(k, obj, 0x2C)) {
-    set_field(k, obj, 0x28, 0);
+  uint16_t t = (uint16_t)(field(k, obj, OBJ_ANIM_STEP) + field(k, obj, OBJ_ANIM_TIME));
+  if (t >= field(k, obj, OBJ_ANIM_PERIOD)) {
+    set_field(k, obj, OBJ_ANIM_TIME, 0);
     set_abs16(k, 0x010E, 0, (uint16_t)(abs16(k, 0x010E, 0) + 1));   /* timer wrapped: next frame */
   } else {
-    set_field(k, obj, 0x28, t);
+    set_field(k, obj, OBJ_ANIM_TIME, t);
   }
-  uint16_t base = (field(k, obj, 0x22) & 0x4000) ? 0x93B3 : 0xBE66;
-  set_dp16(k, 0x59, obj);
-  set_dp16(k, 0x45, field(k, obj, 0x00));
-  set_dp16(k, 0x47, field(k, obj, 0x04));
-  set_abs16(k, 0x0100, 0, field(k, obj, 0x32));
-  draw_parts(k, field(k, obj, 0x2E), base);
+  uint16_t base = (field(k, obj, OBJ_ATTR) & 0x4000) ? 0x93B3 : 0xBE66;
+  set_dp16(k, DP_CUR_OBJ, obj);
+  set_dp16(k, 0x45, field(k, obj, OBJ_X));
+  set_dp16(k, 0x47, field(k, obj, OBJ_Y));
+  set_abs16(k, 0x0100, 0, field(k, obj, OBJ_DRAW));
+  draw_parts(k, field(k, obj, OBJ_PARTS), base);
 }
 
 /* body of 0F:F400 for the active-list index y (shared with kaw_build_sprites) */
@@ -172,7 +172,7 @@ static void draw_object(Ctx *k, uint16_t y) {
   set_abs16(k, 0x0114, 0, y);
   uint16_t obj = abs16(k, 0x0665, y);
   set_dp16(k, 0x51, 0);
-  if (field(k, obj, 0x2E)) draw_multi(k, obj);
+  if (field(k, obj, OBJ_PARTS)) draw_multi(k, obj);
   else draw_single(k, obj);
 }
 
@@ -197,23 +197,23 @@ void kaw_draw_object(Snes *s) {
  */
 void kaw_build_sprites(Snes *s) {
   Ctx kk = { s, (uint32_t)s->cpu.db << 16, s->cpu.d }, *k = &kk;
-  set_dp16(k, 0x4D, 0);
-  set_dp16(k, 0x4F, 0);
+  set_dp16(k, DP_SPRITE_FILL, 0);
+  set_dp16(k, DP_SPRITE_FILL2, 0);
   uint16_t y;
   if (nat_r16(s, 0x7F65F9)) {
     y = 0x000C;
-    do { draw_object(k, y); y = (uint16_t)(abs16(k, 0x0114, 0) + 2); } while (y != dp16(k, 0x5F));
+    do { draw_object(k, y); y = (uint16_t)(abs16(k, 0x0114, 0) + 2); } while (y != dp16(k, DP_ACTIVE_COUNT2));
     y = 0x000A;
     do { draw_object(k, y); y = (uint16_t)(abs16(k, 0x0114, 0) - 2); } while (y != 0);
   } else {
     y = 0x000A;
     do { draw_object(k, y); y = (uint16_t)(abs16(k, 0x0114, 0) - 2); } while (y != 0);
-    y = (uint16_t)(dp16(k, 0x5F) - 2);
+    y = (uint16_t)(dp16(k, DP_ACTIVE_COUNT2) - 2);
     do { draw_object(k, y); y = (uint16_t)(abs16(k, 0x0114, 0) - 2); } while (y != 0x000A);
   }
 
   /* park the previous frame's extra sprites off screen */
-  uint16_t used = dp16(k, 0x4D);
+  uint16_t used = dp16(k, DP_SPRITE_FILL);
   set_abs16(k, 0x011E, 0, used);
   y = used;
   do { set_abs16(k, 0x1C81, y, 0xEFEF); y = (uint16_t)(y + 2); } while (y < abs16(k, 0x0120, 0));

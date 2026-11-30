@@ -40,20 +40,9 @@ static const char *const KEY_LABEL[KAW_KEY_COUNT] = {
   "Up", "Down", "Left", "Right", "Start", "Select", "A", "B", "X", "Y", "L", "R",
 };
 
-/* WRAM offsets */
-#define W7F(a) (0x10000u + (a))
-#define SCREEN W7F(0x6601)      /* the menu screen (script offset) */
-#define NEXT_MODE W7F(0x6603)   /* set by a button: 0E:E8A4 = next screen, 0E:E973 = leave */
-#define FIRST_BUTTON W7F(0x65F5)
-#define POINTER_X W7F(0x65F1)
-#define POINTER_Y W7F(0x65F3)
-#define BG1_BUFFER 0xF368u      /* 7E:F368, 32 x 32 tilemap words */
-
-/* code addresses */
-#define MENU_SHOW 0x0EE8A4
-#define MENU_LEAVE 0xE973
-#define NEXT_OBJECT 0x877D
-#define ACTION 0x0EFFD2         /* our buttons' action (free bytes 0E:FFD2-FFFF) */
+/* code addresses (others: kaw_mem.h) */
+#define ACTION 0x0EFFD2
+#define BUTTON_TEMPLATE 0x1238  /* object template of menu buttons (0E:EB23) */         /* our buttons' action (free bytes 0E:FFD2-FFFF) */
 #define PAUSE_FADED 0x0EFFE0    /* pause: continuations (reached by RTL) */
 #define PAUSE_DONE 0x0EFFE1
 
@@ -100,14 +89,14 @@ static void put_text(Snes *s, int col, int row, const char *t, uint16_t attr, in
   if (width < n) width = n;
   for (int i = 0; i < width && col + i < 32; i++) {
     uint8_t ch = i < n ? (uint8_t)t[i] : ' ';
-    uint16_t tile = nat_rom8(s, 0x0091C1 + (ch & 0x7F)) | attr;
-    nat_set_wram16(s, BG1_BUFFER + (uint32_t)(row * 32 + col + i) * 2, tile);
+    uint16_t tile = nat_rom8(s, CODE_CHAR_TABLE + (ch & 0x7F)) | attr;
+    wram_set(s, W_TEXT_BUFFER + (uint32_t)(row * 32 + col + i) * 2, tile);
   }
 }
 
 /* has the BG1 buffer uploaded at the next VBlank (0E:E897) */
 static void upload_text(Snes *s) {
-  if (nat_dp16(s, 0x02) == 0x80DB) nat_set_dp16(s, 0x02, 0x8074);
+  if (dp_get(s, DP_VBLANK2) == 0x80DB) dp_set(s, DP_VBLANK2, 0x8074);
 }
 
 static uint16_t grey(uint16_t c) {
@@ -129,30 +118,29 @@ static void grey_palettes(Snes *s) {
  * down arrow; `action` is a 0E address (ours: ACTION with `arg`). */
 static void button(Snes *s, int x, int y, uint16_t tile, uint16_t action, uint16_t arg, bool greyed) {
   Cpu *c = &s->cpu;
-  if (!nat_wram16(s, FIRST_BUTTON)) {            /* the pointer starts on the first one */
-    nat_set_wram16(s, POINTER_X, (uint16_t)x);
-    nat_set_wram16(s, POINTER_Y, (uint16_t)y);
-    nat_set_wram16(s, FIRST_BUTTON, 1);
+  if (!wram_get(s, W_FIRST_BUTTON_SET)) {      /* the pointer starts on the first one */
+    wram_set(s, W_POINTER_START_X, (uint16_t)x);
+    wram_set(s, W_POINTER_START_Y, (uint16_t)y);
+    wram_set(s, W_FIRST_BUTTON_SET, 1);
   }
-  c->x = 0x1238;
-  nat_call_near(s, 0xBD56);                      /* spawn the object */
-  uint16_t o = c->x;
-  if (o == 0xFFFF) return;
-  uint32_t b = (uint16_t)(c->d + o);
-  nat_w16(s, b + 0x12, 0);
-  nat_w16(s, b + 0x00, (uint16_t)x);
-  nat_w16(s, b + 0x04, (uint16_t)y);
-  nat_w16(s, b + 0x10, tile);
-  nat_w16(s, b + 0x38, arg);
-  nat_w16(s, b + 0x0A, 0);                       /* kind 0: press and release */
-  nat_w16(s, b + 0x0C, 0);
-  nat_w16(s, b + 0x1C, action);
-  nat_w16(s, b + 0x2E, 0);
-  nat_w16(s, b + 0x32, 0);
+  c->x = BUTTON_TEMPLATE;
+  nat_call_near(s, CODE_SPAWN & 0xFFFF);
+  uint16_t b = c->x;
+  if (b == 0xFFFF) return;                       /* no free object */
+  obj_set(s, b, OBJ_STATE, 0);                   /* not pressed */
+  obj_set(s, b, OBJ_X, (uint16_t)x);
+  obj_set(s, b, OBJ_Y, (uint16_t)y);
+  obj_set(s, b, OBJ_TILE, tile);
+  obj_set(s, b, OBJ_COLLIDE, arg);               /* (a button's argument) */
+  obj_set(s, b, OBJ_GOAL_X, 0);                  /* kind 0: press and release */
+  obj_set(s, b, OBJ_GOAL_Y, 0);
+  obj_set(s, b, OBJ_HANDLER2, action);
+  obj_set(s, b, OBJ_PARTS, 0);
+  obj_set(s, b, OBJ_DRAW, 0);
   if (greyed) {
-    /* another palette, and not a button the pointer can press (type $1E) */
-    nat_w16(s, b + 0x22, (uint16_t)((nat_r16(s, b + 0x22) & ~0x0E00) | (GREY_OBJ_PAL << 9)));
-    nat_w16(s, b + 0x26, 0x0020);
+    /* another palette, and not something the pointer can press */
+    obj_set(s, b, OBJ_ATTR, (uint16_t)((obj_get(s, b, OBJ_ATTR) & ~ATTR_PALETTE) | (GREY_OBJ_PAL << 9)));
+    obj_set(s, b, OBJ_KIND, 0x0020);
   }
 }
 
@@ -276,7 +264,7 @@ static void build_keys(Snes *s) {
 /* 0E:EA8D: place the screen's items (JSR from 0E:EF9A) */
 static void menu_build(Snes *s) {
   Cpu *c = &s->cpu;
-  uint16_t scr = nat_wram16(s, SCREEN);
+  uint16_t scr = wram_get(s, W_MENU_SCREEN);
   if (scr != 0 && scr < 0xF000) {
     /* the game's own screen: run the original from its first instruction
      * (lda #$0000, 16-bit) on */
@@ -285,7 +273,7 @@ static void menu_build(Snes *s) {
     c->pc = 0xEA90;
     return;
   }
-  nat_set_wram16(s, FIRST_BUTTON, 0);
+  wram_set(s, W_FIRST_BUTTON_SET, 0);
   grey_palettes(s);
   switch (scr) {
   case 0: build_main(s); break;
@@ -301,7 +289,7 @@ static void menu_build(Snes *s) {
 static void menu_frame(Snes *s, void *user) {
   (void)user;
   M.menu_frame = snes_frame_count(s);
-  uint16_t scr = nat_wram16(s, SCREEN);
+  uint16_t scr = wram_get(s, W_MENU_SCREEN);
   if (scr != 0 && scr < 0xF000) return;
   grey_palettes(s);
   if (scr == KAW_SCREEN_OPTIONS) options_values(s, false);
@@ -309,8 +297,8 @@ static void menu_frame(Snes *s, void *user) {
 }
 
 static void show(Snes *s, uint16_t screen) {
-  nat_set_wram16(s, SCREEN, screen);
-  nat_set_wram16(s, NEXT_MODE, (uint16_t)MENU_SHOW);
+  wram_set(s, W_MENU_SCREEN, screen);
+  wram_set(s, W_MENU_NEXT, (uint16_t)CODE_MENU_SHOW);
 }
 
 static const int ZOOMS[] = { 50, 75, 100, 125, 150, 200, 300, 400 };
@@ -320,11 +308,11 @@ static const int ZOOMS[] = { 50, 75, 100, 125, 150, 200, 300, 400 };
  * handler 0E:EA86 with X = the button); leaves to 0E:877D like the game's */
 static void menu_action(Snes *s) {
   Cpu *c = &s->cpu;
-  uint16_t act = nat_r16(s, (uint16_t)(c->d + c->x + 0x38));
+  uint16_t act = obj_get(s, c->x, OBJ_COLLIDE);  /* the button's argument */
   int z = opt(KAW_OPT_ZOOM);
   switch (act) {
   case ACT_OPTIONS:
-    M.options_return = nat_wram16(s, SCREEN);
+    M.options_return = wram_get(s, W_MENU_SCREEN);
     show(s, KAW_SCREEN_OPTIONS);
     break;
   case ACT_WIDE: set_opt(KAW_OPT_WIDESCREEN, !opt(KAW_OPT_WIDESCREEN)); break;
@@ -341,8 +329,8 @@ static void menu_action(Snes *s) {
   case ACT_OPTIONS_EXIT: show(s, M.options_return); break;
   case ACT_KEYS_RESET: if (M.fe.reset_keys) M.fe.reset_keys(M.fe.user); break;
   case ACT_KEYS_EXIT: show(s, KAW_SCREEN_OPTIONS); break;
-  case ACT_RESUME: M.quit = false; nat_set_wram16(s, NEXT_MODE, MENU_LEAVE); break;
-  case ACT_MAIN_MENU: M.quit = true; nat_set_wram16(s, NEXT_MODE, MENU_LEAVE); break;
+  case ACT_RESUME: M.quit = false; wram_set(s, W_MENU_NEXT, (uint16_t)CODE_MENU_LEAVE); break;
+  case ACT_MAIN_MENU: M.quit = true; wram_set(s, W_MENU_NEXT, (uint16_t)CODE_MENU_LEAVE); break;
   default:
     if (act >= ACT_KEY0 && act < ACT_KEY0 + KAW_KEY_COUNT && M.fe.capture_key)
       M.fe.capture_key(M.fe.user, act - ACT_KEY0);
@@ -351,11 +339,11 @@ static void menu_action(Snes *s) {
   if (act != ACT_OPTIONS && act != ACT_KEYS && act != ACT_OPTIONS_EXIT && act != ACT_KEYS_EXIT &&
       act != ACT_RESUME && act != ACT_MAIN_MENU) {
     /* values shown at once (the menu loop's hook would show them next frame) */
-    uint16_t scr = nat_wram16(s, SCREEN);
+    uint16_t scr = wram_get(s, W_MENU_SCREEN);
     if (scr == KAW_SCREEN_OPTIONS) options_values(s, false);
     if (scr == KAW_SCREEN_KEYS) keys_values(s, false);
   }
-  c->pc = NEXT_OBJECT;
+  jump_to(s, CODE_NEXT_OBJECT);
 }
 
 /* ---- pause ---- */
@@ -370,11 +358,11 @@ static void push_return(Snes *s, uint32_t to) {   /* as JSL does, to come back a
 /* 0E:93A6 (JSL from 04:C352 when Start is pressed in a level) */
 static void pause_begin(Snes *s) {
   Cpu *c = &s->cpu;
-  uint16_t bright = nat_dp16(s, 0x96);
+  uint16_t bright = dp_get(s, DP_BRIGHTNESS);
   if (bright != 0x0F) {
     /* the game ignores Start while the screen fades: 0E:93AA stz $aa ;
      * rep #$30 ; lda $96 ; cmp #$000f ; bne (rts) ; then rtl */
-    nat_set_dp16(s, 0xAA, 0);
+    dp_set(s, DP_VBLANK_COUNT, 0);
     c->p &= (uint8_t)~(FLAG_M | FLAG_X);
     c->a = bright;
     uint16_t d = (uint16_t)(bright - 0x0F);
@@ -394,22 +382,22 @@ static void pause_begin(Snes *s) {
   M.quit = false;
   /* fade out (04:B331), then PAUSE_FADED */
   push_return(s, PAUSE_FADED);
-  c->pb = 0x04; c->pc = 0xB331;
+  jump_to(s, CODE_FADE_OUT);
 }
 
 static void pause_faded(Snes *s) {
   Cpu *c = &s->cpu;
   nat_w8(s, 0x420C, 0);                          /* HDMA off, as the menu loop does */
-  nat_set_wram16(s, 0x07AB, 0);                  /* menu input, as at the main menu */
-  nat_set_wram16(s, 0x0799, 0);
-  nat_set_dp16(s, 0x00, 0x806A);                 /* the menus' VBlank handler */
-  nat_set_dp16(s, 0xFE, 0x18);                   /* the menu scene */
-  nat_call_long(s, 0x01FE97);
+  wram_set(s, W_POINTER_MODE, 0);                /* menu input, as at the main menu */
+  wram_set(s, W_LEVEL_FLAG, 0);
+  dp_set(s, DP_VBLANK, 0x806A);                  /* the menus' VBlank handler */
+  dp_set(s, DP_LEVEL, 0x18);                     /* the menu scene */
+  nat_call_long(s, CODE_LOAD_SCENE);
   M.options_return = KAW_SCREEN_PAUSE;
-  nat_set_wram16(s, SCREEN, KAW_SCREEN_PAUSE);
+  wram_set(s, W_MENU_SCREEN, KAW_SCREEN_PAUSE);
   push_return(s, PAUSE_DONE);
   c->p &= (uint8_t)~(FLAG_M | FLAG_X);
-  c->pb = MENU_SHOW >> 16; c->pc = MENU_SHOW & 0xFFFF;
+  jump_to(s, CODE_MENU_SHOW);
 }
 
 static void pause_done(Snes *s) {
@@ -420,15 +408,15 @@ static void pause_done(Snes *s) {
      * from the main flow's stack */
     c->s = M.boot_s; c->d = M.boot_d; c->db = M.boot_db;
     c->p = (uint8_t)(M.boot_p & ~(FLAG_M | FLAG_X));
-    c->pb = 0x0E; c->pc = 0x817F;
+    jump_to(s, CODE_QUIT_TO_MENU);
     return;
   }
   snes_load_state(s, M.saved);
   M.menu_frame = 0;                              /* (the frame count went back too) */
   /* back from 0E:93A6 through the end of the game's pause routine: brighten
    * the screen again (0E:93DF), rts, rtl */
-  nat_set_dp16(s, 0x96, 0);
-  nat_set_dp16(s, 0xAA, 0);
+  dp_set(s, DP_BRIGHTNESS, 0);
+  dp_set(s, DP_VBLANK_COUNT, 0);
   nat_push8(s, 0x93); nat_push8(s, 0xA8);
   c->pc = 0x93DF;
 }
@@ -451,7 +439,7 @@ static void boot_context(Snes *s, void *user) {
  * mouse ($07AB set) it follows the mouse: once. */
 static void pointer_move(Snes *s) {
   Cpu *c = &s->cpu;
-  int n = nat_r16(s, 0x07AB) ? 1 : POINTER_STEPS;
+  int n = wram_get(s, W_POINTER_MODE) ? 1 : POINTER_STEPS;
   uint16_t x = c->x;
   c->pc = 0xEA1A;                                /* return here (plx) */
   for (int i = 0; i < n; i++) { c->x = x; nat_call_long(s, 0x0DECE0); }
@@ -460,9 +448,9 @@ static void pointer_move(Snes *s) {
 
 /* 04:B339 dec $96 (8-bit): fading out before a menu screen changes */
 static void fade_out_step(Snes *s) {
-  uint8_t v = nat_r8(s, (uint16_t)(s->cpu.d + 0x96));
+  uint8_t v = nat_r8(s, (uint16_t)(s->cpu.d + DP_BRIGHTNESS));
   v = v > FADE_STEP ? (uint8_t)(v - FADE_STEP) : 0;
-  nat_w8(s, (uint16_t)(s->cpu.d + 0x96), v);
+  nat_w8(s, (uint16_t)(s->cpu.d + DP_BRIGHTNESS), v);
   nat_nz8(s, v);
   s->cpu.pc = 0xB33B;
 }
@@ -470,26 +458,26 @@ static void fade_out_step(Snes *s) {
 /* inc $96 (16-bit) in the menu loop (0E:E96F) and at the end of the pause
  * (0E:93EF): fading in, up to 15 (the code checks for 15 before) */
 static void fade_in_step(Snes *s) {
-  uint16_t v = (uint16_t)(nat_dp16(s, 0x96) + FADE_STEP);
+  uint16_t v = (uint16_t)(dp_get(s, DP_BRIGHTNESS) + FADE_STEP);
   if (v > 15) v = 15;
-  nat_set_dp16(s, 0x96, v);
+  dp_set(s, DP_BRIGHTNESS, v);
   nat_nz16(s, v);
   s->cpu.pc = (uint16_t)(s->cpu.pc + 2);
 }
 
 int kaw_menu_screen(Snes *s) {
   if (!M.installed || snes_frame_count(s) > M.menu_frame + 2) return -1;
-  return nat_wram16(s, SCREEN);
+  return wram_get(s, W_MENU_SCREEN);
 }
 
 bool kaw_in_level(Snes *s) {
-  return nat_dp16(s, 0x00) == 0x8045;          /* the gameplay VBlank handler */
+  return dp_get(s, DP_VBLANK) == 0x8045;        /* the gameplay VBlank handler */
 }
 
 void kaw_menu_pointer(Snes *s, int *x, int *y) {
-  uint16_t o = nat_wram16(s, W7F(0x65F7));     /* the pointer object (0E:EF5C) */
-  *x = (int16_t)nat_r16(s, (uint16_t)(s->cpu.d + o));
-  *y = (int16_t)nat_r16(s, (uint16_t)(s->cpu.d + o + 4));
+  uint16_t o = wram_get(s, W_POINTER_OBJ);      /* (made by 0E:EF5C) */
+  *x = (int16_t)obj_get(s, o, OBJ_X);
+  *y = (int16_t)obj_get(s, o, OBJ_Y);
 }
 
 void kaw_menus_install(Snes *s, const KawFrontend *fe) {
@@ -497,16 +485,16 @@ void kaw_menus_install(Snes *s, const KawFrontend *fe) {
   for (int i = 0; i < KAW_OPT_COUNT; i++) M.shown[i] = -12345;
   if (M.installed) return;
   M.installed = true;
-  snes_set_native(s, 0x0EEA8D, menu_build, "menu_build", SNES_NATIVE_RTS | SNES_NATIVE_ALWAYS);
-  static const uint32_t next_object[] = { 0x0E877D };
+  snes_set_native(s, CODE_MENU_ITEMS, menu_build, "menu_build", SNES_NATIVE_RTS | SNES_NATIVE_ALWAYS);
+  static const uint32_t next_object[] = { CODE_NEXT_OBJECT };
   snes_set_native_jump(s, ACTION, menu_action, "menu_action", SNES_NATIVE_ALWAYS, next_object, 1);
-  snes_set_native(s, 0x0E93A6, pause_begin, "pause", SNES_NATIVE_RTL | SNES_NATIVE_ALWAYS);
+  snes_set_native(s, CODE_PAUSE, pause_begin, "pause", SNES_NATIVE_RTL | SNES_NATIVE_ALWAYS);
   snes_set_native(s, PAUSE_FADED, pause_faded, "pause_faded", SNES_NATIVE_RTL | SNES_NATIVE_ALWAYS);
   snes_set_native(s, PAUSE_DONE, pause_done, "pause_done", SNES_NATIVE_RTL | SNES_NATIVE_ALWAYS);
   snes_set_native(s, 0x0EEA16, pointer_move, "menu_pointer_move", SNES_NATIVE_ALWAYS);
   snes_set_native(s, 0x04B339, fade_out_step, "menu_fade_out", SNES_NATIVE_ALWAYS);
   snes_set_native(s, 0x0EE96F, fade_in_step, "menu_fade_in", SNES_NATIVE_ALWAYS);
   snes_set_native(s, 0x0E93EF, fade_in_step, "pause_fade_in", SNES_NATIVE_ALWAYS);
-  snes_set_exec_hook(s, 0x0EE92B, menu_frame, NULL);
-  snes_set_exec_hook(s, 0x0E806A, boot_context, NULL);
+  snes_set_exec_hook(s, CODE_MENU_LOOP, menu_frame, NULL);
+  snes_set_exec_hook(s, CODE_MAIN_MENU, boot_context, NULL);
 }

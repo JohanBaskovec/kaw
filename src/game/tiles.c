@@ -92,7 +92,7 @@ void kaw_find_animated_tiles(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   Cpu *c = nat_cpu(s);
   c->p &= ~(FLAG_M | FLAG_X);                                  /* rep #$30 */
-  op_lda(r, rd_dp(r, 0xFE)); op_lda(r, (uint16_t)(r->a - 1)); op_asl(r); op_tax(r);
+  op_lda(r, rd_dp(r, DP_LEVEL)); op_lda(r, (uint16_t)(r->a - 1)); op_asl(r); op_tax(r);
   op_lda(r, rd_long(r, 0x0BD7A8, r->x)); wr_dp(r, 0x45, r->a);
   wr_abs(r, 0x07A1, 0, 0);
   op_ldx(r, 0x0200); wr_dp(r, 0x0E, r->x);

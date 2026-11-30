@@ -68,18 +68,18 @@ static uint16_t rom16(Snes *s, uint32_t a) { return (uint16_t)(snes_peek(s, a) |
 
 /* the game's VBlank handlers during gameplay (pause included): dp $00 =
  * 00:8045, dp $02 = 00:80DB (level intros, menus and map screens use others) */
-static bool in_gameplay(Snes *s) { return wr16(s, 0x00) == 0x8045 && wr16(s, 0x02) == 0x80DB; }
+static bool in_gameplay(Snes *s) { return wr16(s, DP_VBLANK) == 0x8045 && wr16(s, DP_VBLANK2) == 0x80DB; }
 
 /* ---- hooks into the game ---- */
 
 /* 00:80E2: the VBlank handler is about to upload the BG2 window */
 static void on_bg_upload(Snes *s, void *user) {
   Wide *k = user;
-  k->a0 = (int16_t)wr16(s, 0xA0);
-  k->a4 = (int16_t)wr16(s, 0xA4);
-  k->left = (int16_t)wr16(s, 0x55);
-  k->right = (int16_t)wr16(s, 0x57) + SNES_WIDTH;
-  memcpy(k->map, snes_wram(s) + 0x2000, sizeof k->map);
+  k->a0 = (int16_t)wr16(s, DP_MAP_SCROLL_X);
+  k->a4 = (int16_t)wr16(s, DP_MAP_SCROLL_Y);
+  k->left = (int16_t)wr16(s, DP_LEVEL_MIN_X);
+  k->right = (int16_t)wr16(s, DP_LEVEL_MAX_X) + SNES_WIDTH;
+  memcpy(k->map, snes_wram(s) + W_LEVEL_MAP, sizeof k->map);
   k->valid = in_gameplay(s);
 }
 
@@ -102,13 +102,13 @@ static bool game_draws(int x, int y) { return x >= -18 && x <= 253 && y >= 0 && 
  * its side effects on the animation) */
 static void collect_object(Wide *k, uint16_t obj) {
   Snes *s = k->s;
-  int camx = (int16_t)wr16(s, 0x9E), camy = (int16_t)wr16(s, 0xA2);
-  uint16_t list = wr16(s, obj + 0x2E);
-  int ox = (int16_t)wr16(s, obj + 0x00), oy = (int16_t)wr16(s, obj + 0x04);
+  int camx = (int16_t)wr16(s, DP_CAMERA_X), camy = (int16_t)wr16(s, DP_CAMERA_Y);
+  uint16_t list = wr16(s, obj + OBJ_PARTS);
+  int ox = (int16_t)wr16(s, obj + OBJ_X), oy = (int16_t)wr16(s, obj + OBJ_Y);
   bool own = !list;
   if (list) {
-    uint32_t base = (wr16(s, obj + 0x22) & 0x4000) ? 0x0093B3 : 0x00BE66;
-    bool fixed = wr16(s, obj + 0x32) & 0x0040;
+    uint32_t base = (wr16(s, obj + OBJ_ATTR) & ATTR_PART_TABLE) ? 0x0093B3 : 0x00BE66;
+    bool fixed = wr16(s, obj + OBJ_DRAW) & 0x0040;
     for (uint16_t x = list;; x = (uint16_t)(x + 9)) {
       uint16_t flags = rom16(s, base + x) & 0x1F;
       if (!flags) { own = rom16(s, 0x0093B3 + x) & 0x0040; break; }
@@ -122,14 +122,14 @@ static void collect_object(Wide *k, uint16_t obj) {
       int sx = (int16_t)(uint16_t)(rom16(s, base + 1 + x) + ox - camx);
       int sy = (int16_t)(uint16_t)(rom16(s, base + 3 + x) + oy - camy - 1);
       uint16_t tile = rom16(s, base + 5 + x);
-      if (flags & 0x0002) tile = (tile & 0xF1FF) | wr16(s, obj + 0x22);
+      if (flags & 0x0002) tile = (tile & 0xF1FF) | wr16(s, obj + OBJ_ATTR);
       add(k, sx, sy, tile, large, false, game_draws(sx, (uint16_t)sy));
     }
   }
   if (own) {
     int sx = (int16_t)(uint16_t)(ox - camx);
     int sy = (int16_t)(uint16_t)(oy - camy - 1);
-    add(k, sx, sy, wr16(s, obj + 0x10) | wr16(s, obj + 0x22), wr16(s, obj + 0x3C), false, game_draws(sx, (uint16_t)sy));
+    add(k, sx, sy, wr16(s, obj + OBJ_TILE) | wr16(s, obj + OBJ_ATTR), wr16(s, obj + OBJ_LAYER), false, game_draws(sx, (uint16_t)sy));
   }
 }
 
@@ -139,16 +139,15 @@ static void collect_object(Wide *k, uint16_t obj) {
 static void on_sprites_built(Snes *s, void *user) {
   Wide *k = user;
   k->npending = 0;
-  uint16_t end = wr16(s, 0x5F);
+  uint16_t end = wr16(s, DP_ACTIVE_COUNT2);
   if (end > 0x100) return;
-  const uint8_t *w = snes_wram(s);
-  bool alt = w[0x165F9] | w[0x165FA];                        /* 7F:65F9 */
+  bool alt = wr16(s, W_DRAW_ORDER) != 0;
   if (alt) {
-    for (uint16_t i = 0x0C; i < end; i += 2) collect_object(k, wr16(s, 0x0665 + i));
-    for (uint16_t i = 0x0A; i >= 2; i -= 2) collect_object(k, wr16(s, 0x0665 + i));
+    for (uint16_t i = 0x0C; i < end; i += 2) collect_object(k, wr16(s, W_ACTIVE_LIST + i));
+    for (uint16_t i = 0x0A; i >= 2; i -= 2) collect_object(k, wr16(s, W_ACTIVE_LIST + i));
   } else {
-    for (uint16_t i = 0x0A; i >= 2; i -= 2) collect_object(k, wr16(s, 0x0665 + i));
-    for (uint16_t i = (uint16_t)(end - 2); i >= 0x0C && i < end; i -= 2) collect_object(k, wr16(s, 0x0665 + i));
+    for (uint16_t i = 0x0A; i >= 2; i -= 2) collect_object(k, wr16(s, W_ACTIVE_LIST + i));
+    for (uint16_t i = (uint16_t)(end - 2); i >= 0x0C && i < end; i -= 2) collect_object(k, wr16(s, W_ACTIVE_LIST + i));
   }
 }
 
@@ -305,8 +304,8 @@ void kaw_zoom_view(Snes *s, double zoom, double camx, double camy, double fw, do
   /* zoom about the leader (dp $FC): the point under it stays where it is at
    * zoom 1; without one on screen, about the middle of the play area */
   double ax = camx + SNES_WIDTH / 2.0, ay = camy + 89;
-  uint16_t leader = wr16(s, 0xFC);
-  if (leader != 0xFFFF && leader >= 0x07E7 && leader < 0x2000) {
+  uint16_t leader = wr16(s, DP_LEADER);
+  if (leader != 0xFFFF && leader >= W_OBJ_POOL && leader < 0x2000) {
     double lx = (int16_t)wr16(s, leader), ly = (int16_t)wr16(s, leader + 4) - 8;
     if (lx >= camx - (fw - SNES_WIDTH) / 2 && lx < camx + SNES_WIDTH + (fw - SNES_WIDTH) / 2 &&
         ly >= camy && ly < camy + KAW_HUD_TOP - 1) { ax = lx; ay = ly; }

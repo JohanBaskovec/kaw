@@ -15,6 +15,13 @@ step, and every translated function is checked against the original.
   interpreted code call each other freely. Readability comes from names and
   comments, not from moving data around (that can come later, once a whole
   subsystem is native).
+- **Names** for the game's memory are in `src/game/kaw_mem.h`: object fields
+  (`OBJ_X`, `OBJ_HANDLER`, …), direct-page and WRAM variables (`DP_CAMERA_X`,
+  `W_ACTIVE_LIST`, …), flag bits and code addresses (`CODE_SPAWN`, …), with
+  accessors (`obj_get`, `dp_get`, `wram_get`, `jump_to`). Use them in new code
+  and when touching old code; add names there as facts are found. They're names
+  only: the state stays where the original keeps it (introducing them left the
+  translated code's machine code byte-identical).
 - **Registration** is in `src/game/kaw_game.c`; the API for translated code is
   `src/core/snes_native.h` (memory access with side effects, direct page, RTL/RTS).
 - **Enhancements** use the same mechanism with `SNES_NATIVE_ALWAYS`: they run

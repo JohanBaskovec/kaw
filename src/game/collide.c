@@ -34,13 +34,13 @@ static void swap_pair(Regs *r) {
  * address and returns straight from C10B), so the native code ends by jumping
  * to the handler, and the original code finishes the call. */
 static uint16_t pair_handler(Regs *r) {
-  op_ldx(r, rd_dp(r, 0x79));
-  op_lda(r, rd_f(r, r->x, 0x38));
+  op_ldx(r, rd_dp(r, DP_COLL_A));
+  op_lda(r, rd_f(r, r->x, OBJ_COLLIDE));
   r->a = (uint16_t)((r->a >> 8) | (r->a << 8));                /* xba */
   op_lsr(r); op_lsr(r);
   wr_dp(r, 0x08, r->a);
-  op_ldx(r, rd_dp(r, 0x7B));
-  op_lda(r, rd_f(r, r->x, 0x38));
+  op_ldx(r, rd_dp(r, DP_COLL_B));
+  op_lda(r, rd_f(r, r->x, OBJ_COLLIDE));
   op_asl(r);
   op_clc(r); op_adc(r, rd_dp(r, 0x08));
   op_tay(r);
@@ -62,30 +62,30 @@ static bool within(Regs *r, uint8_t a, uint8_t b, uint16_t add, uint16_t size) {
  * `jsr $c22f` (which test passed). */
 static uint16_t collide(Regs *r) {
   /* the other object's position and layer */
-  op_ldx(r, rd_dp(r, 0x7B));
-  op_lda(r, rd_f(r, r->x, 0x2E));
+  op_ldx(r, rd_dp(r, DP_COLL_B));
+  op_lda(r, rd_f(r, r->x, OBJ_PARTS));
   if (f_z(r)) {                                                /* C171: single-part */
-    op_lda(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x2D, r->a);
-    op_lda(r, rd_f(r, r->x, 0x04)); wr_dp(r, 0x31, r->a);
-    op_lda(r, rd_f(r, r->x, 0x3C)); wr_dp(r, 0x7F, r->a);
+    op_lda(r, rd_f(r, r->x, OBJ_X)); wr_dp(r, 0x2D, r->a);
+    op_lda(r, rd_f(r, r->x, OBJ_Y)); wr_dp(r, 0x31, r->a);
+    op_lda(r, rd_f(r, r->x, OBJ_LAYER)); wr_dp(r, DP_COLL_B_LAYER, r->a);
   } else {
     /* multi-part: the part record pointer is in the cell below; part tables
      * $93B3 (facing left, bit 14 of $22) or $BE66 (bank 00, 9-byte records) */
-    op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0x4000);
+    op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0x4000);
     bool left = !f_z(r);
     uint32_t t = left ? 0x0093B3 : 0x00BE66;
     op_lda(r, r->y); op_clc(r); op_adc(r, 0x0100); op_tay(r);   /* tya ; clc ; adc #$100 ; tay */
     op_lda(r, rd_abs(r, 0x0000, r->y)); op_tax(r);
     op_lda(r, rd_long(r, t + 3, r->x)); wr_dp(r, 0x31, r->a);
-    op_lda(r, rd_long(r, t + 7, r->x)); wr_dp(r, 0x7F, r->a);
+    op_lda(r, rd_long(r, t + 7, r->x)); wr_dp(r, DP_COLL_B_LAYER, r->a);
     op_lda(r, rd_long(r, t + 1, r->x));
     if (!left) wr_dp(r, 0x2D, r->a);                             /* (C15F: an extra sta) */
-    op_ldx(r, rd_dp(r, 0x7B));
-    op_clc(r); op_adc(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x2D, r->a);
-    op_lda(r, rd_dp(r, 0x31)); op_clc(r); op_adc(r, rd_f(r, r->x, 0x04)); wr_dp(r, 0x31, r->a);
+    op_ldx(r, rd_dp(r, DP_COLL_B));
+    op_clc(r); op_adc(r, rd_f(r, r->x, OBJ_X)); wr_dp(r, 0x2D, r->a);
+    op_lda(r, rd_dp(r, 0x31)); op_clc(r); op_adc(r, rd_f(r, r->x, OBJ_Y)); wr_dp(r, 0x31, r->a);
   }
   /* C17D */
-  op_lda(r, rd_dp(r, 0x7D)); op_cmp(r, rd_dp(r, 0x7F));
+  op_lda(r, rd_dp(r, DP_COLL_A_LAYER)); op_cmp(r, rd_dp(r, DP_COLL_B_LAYER));
   if (f_z(r)) {
     op_cmp(r, 0x0001);
     if (f_z(r)) {                                              /* both on layer 1: 24x24 */
@@ -98,7 +98,7 @@ static uint16_t collide(Regs *r) {
       return 0xC22A;
     }
   } else {                                                     /* C1C0: different layers */
-    op_lda(r, rd_dp(r, 0x7D)); op_cmp(r, 0x0001);
+    op_lda(r, rd_dp(r, DP_COLL_A_LAYER)); op_cmp(r, 0x0001);
     if (!f_z(r)) swap_pair(r);
     if (!within(r, 0x2D, 0x2B, 6, 0x16)) return 0;
     if (!within(r, 0x31, 0x2F, 6, 0x16)) return 0;
