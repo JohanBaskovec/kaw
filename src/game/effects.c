@@ -731,18 +731,58 @@ void kaw_bob(Snes *s) {
   jump_to(s, 0x0E877D);
 }
 
+/* 0E:D3B4 (in 0E:D39F): a spit (object $0B04) from its mouth (13 right
+ * when facing right), 2 pixels down, moving 2 that way, y speed random
+ * (the random number's low bits - 1, then the whole number as fraction),
+ * then it moves (0E:8D29) */
+static void idle_spit(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  jsr_keep(r, 0x9379);
+  wr_dp(r, 0x49, r->a);
+  op_and(r, 0x0003); op_sbc(r, 0x0001); wr_dp(r, 0x0E, r->a);
+  op_lda(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x2B, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); op_clc(r); op_adc(r, 0x0002); wr_dp(r, 0x2F, r->a);
+  op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0x4000);
+  if (!f_z(r)) {
+    op_lda(r, rd_dp(r, 0x2B)); op_clc(r); op_adc(r, 0x000D); wr_dp(r, 0x2B, r->a);
+    op_lda(r, 0x0002); wr_dp(r, 0x0C, r->a);
+  } else {
+    op_lda(r, 0xFFFE); wr_dp(r, 0x0C, r->a);
+  }
+  op_ldx(r, 0x0B04); jsr_keep(r, 0xBD56);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (!f_z(r)) {
+    op_lda(r, rd_dp(r, 0x2B)); wr_f(r, r->x, 0x00, r->a);
+    op_lda(r, rd_dp(r, 0x2F)); wr_f(r, r->x, 0x04, r->a);
+    op_lda(r, rd_dp(r, 0x0C)); wr_f(r, r->x, 0x14, r->a);
+    op_lda(r, rd_dp(r, 0x0E)); wr_f(r, r->x, 0x18, r->a);
+    op_lda(r, rd_dp(r, 0x49)); wr_f(r, r->x, 0x1A, r->a);
+    jsr_keep(r, 0x8D29);
+  }
+  regs_leave(r);
+  jump_to(s, 0x0E877D);
+}
+
 /* 0E:D39F (secondary handler of an idle unit's animation): when its parts
- * are done, on (original, 0E:D40D); else one time in 8 (random & 7 = 5) it
- * spits (original, 0E:D3B4). Next object. */
+ * are done, it stops turning and its secondary handler goes back to
+ * 0E:D359 (0E:D40D); else one time in 8 (random & 7 = 5) it spits
+ * (0E:D3B4, above). Next object. */
 void kaw_idle_anim(Snes *s) {
   Cpu *c = &s->cpu;
   c->a = obj_get(s, c->x, OBJ_PARTS);
   nat_nz16(s, c->a);
-  if (!c->a) { c->pc = 0xD40D; return; }
+  if (!c->a) {
+    c->a = nat_r16(s, (uint16_t)(c->d + c->x + 0x0E)) & 0xFFFD;   /* D40D */
+    nat_w16(s, (uint16_t)(c->d + c->x + 0x0E), c->a);
+    c->a = 0xD359; nat_nz16(s, c->a);
+    nat_w16(s, (uint16_t)(c->d + c->x + 0x1C), c->a);
+    jump_to(s, 0x0E877D);
+    return;
+  }
   nat_call_near(s, CODE_RANDOM & 0xFFFF);
   c->a &= 7;
   nat_setp(s, FLAG_C, c->a >= 5); nat_nz16(s, (uint16_t)(c->a - 5));
-  if (c->a == 5) { c->pc = 0xD3B4; return; }
+  if (c->a == 5) { idle_spit(s); return; }
   jump_to(s, 0x0E877D);
 }
 

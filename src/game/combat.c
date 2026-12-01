@@ -645,3 +645,29 @@ void kaw_action_done(Snes *s) {
   }
   next_object(r);
 }
+
+/* 0E:DB82 (jsr, X = an object): on even frames of its $1E, a puff (object
+ * $0404) 12 pixels below it, up to 32 pixels either side at random, still,
+ * handler 0E:DBCB. Ends with X = dp $59. */
+static void puff_below(Regs *r) {
+  op_lda(r, rd_f(r, r->x, 0x1E)); op_and(r, 0x0001);
+  if (f_z(r)) {
+    op_lda(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x08, r->a);
+    op_lda(r, rd_f(r, r->x, 0x04)); op_clc(r); op_adc(r, 0x000C); wr_dp(r, 0x0A, r->a);
+    jsr_keep(r, 0x9379);
+    op_and(r, 0x003F); op_sec(r); op_sbc(r, 0x0020); op_clc(r); op_adc(r, rd_dp(r, 0x08));
+    wr_dp(r, 0x08, r->a);
+    wr_dp(r, 0x0C, 0); wr_dp(r, 0x0E, 0);
+    op_ldx(r, 0x0404); jsr_keep(r, 0xBD56);
+    op_cmp_v(r, r->x, 0xFFFF);
+    if (!f_z(r)) {
+      op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x00, r->a);
+      op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x04, r->a);
+      op_lda(r, rd_dp(r, 0x0C)); wr_f(r, r->x, 0x14, r->a);
+      op_lda(r, rd_dp(r, 0x0E)); wr_f(r, r->x, 0x18, r->a);
+      op_lda(r, 0xDBCB); wr_f(r, r->x, 0x24, r->a);
+    }
+  }
+  op_ldx(r, rd_dp(r, 0x59));
+}
+void kaw_puff_below(Snes *s) { Regs rr = regs_enter(s), *r = &rr; puff_below(r); regs_leave(r); nat_rts(s); }

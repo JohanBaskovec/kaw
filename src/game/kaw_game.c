@@ -85,6 +85,7 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0EBA29, kaw_handler_d4ac, "handler_d4ac", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EB286, kaw_drop, "drop", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E95F3, kaw_burst_at, "burst_at", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EDB82, kaw_puff_below, "puff_below", SNES_NATIVE_RTS);
   {
     static const uint32_t next[] = { 0x0E877D };
     snes_set_native_jump(s, 0x0E85D1, kaw_action_done, "action_done", SNES_NATIVE_FLAGS_DEAD, next, 1);
