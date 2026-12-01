@@ -273,3 +273,23 @@ void kaw_text_screen_setup(Snes *s) {
   regs_leave(r);
   nat_rtl(s);
 }
+
+/* 0E:E4BA (the end of the scene driver at 0E:E446, reached by a branch;
+ * nothing pushed since its entry, so it returns with its caller's rtl):
+ * the VBlank handler dp $00 = $8051, only BG2 and OBJ on the main screen,
+ * HDMA and NMI off, the screen blanked ($2100 = $80, dp $96 = $80). */
+void kaw_scene_driver_end(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
+  op_lda(r, 0x8051); wr_dp(r, DP_VBLANK, r->a);
+  s->cpu.p |= FLAG_M;                                        /* sep #$20 */
+  nat_w8(s, 0x212C, 0x12);
+  nat_w8(s, 0x420C, 0);
+  nat_w8(s, 0x4200, 0);
+  r->a = (uint16_t)((r->a & 0xFF00) | 0x80);
+  nat_w8(s, (uint16_t)(r->d + DP_BRIGHTNESS), 0x80);
+  nat_w8(s, 0x2100, 0x80);
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
+  regs_leave(r);
+  nat_rtl(s);
+}

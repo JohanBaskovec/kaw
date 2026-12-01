@@ -194,6 +194,7 @@ void kaw_unit_slots_init(Snes *s);    /* 0D:EAC1 */
 void kaw_panel_tables_init(Snes *s);  /* 0D:E578 */
 void kaw_hdma_tables(Snes *s);        /* 0D:EC80 */
 void kaw_text_screen_setup(Snes *s);  /* 04:B588 */
+void kaw_scene_driver_end(Snes *s);  /* 0E:E4BA */
 void kaw_number_tiles(Snes *s);       /* 0D:F04D */
 void kaw_level_entry(Snes *s);        /* 0D:F0E3 */
 void kaw_level_options(Snes *s);      /* 0D:F0F5 */

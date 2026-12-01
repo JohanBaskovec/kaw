@@ -140,6 +140,7 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0DE578, kaw_panel_tables_init, "panel_tables_init", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DEC80, kaw_hdma_tables, "hdma_tables", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04B588, kaw_text_screen_setup, "text_screen_setup", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0EE4BA, kaw_scene_driver_end, "scene_driver_end", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DF04D, kaw_number_tiles, "number_tiles", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DF0E3, kaw_level_entry, "level_entry", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DF0F5, kaw_level_options, "level_options", SNES_NATIVE_RTL);
