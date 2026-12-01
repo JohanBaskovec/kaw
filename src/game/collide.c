@@ -116,6 +116,7 @@ static void tail_to_handler(Regs *r) {
 /* 0E:C107  jsr $c10b ; rtl */
 void kaw_collide(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
+  uint16_t sp0 = s->cpu.s;
   op_push16(r, 0xC109);                                        /* jsr $c10b */
   uint16_t site = collide(r);
   if (site) {
@@ -126,6 +127,13 @@ void kaw_collide(Snes *s) {
       regs_leave(r);                   /* or flag changes */
       nat_rtl(s);
       return;
+    }
+    /* translated handlers (combat.c): then the same way out (or plx ; rts ;
+     * rtl for those that drop C22F's return address), registers and flags
+     * as the handler left them */
+    switch (kaw_pair_run(r, h)) {
+      case 1: regs_leave(r); s->cpu.s = sp0; nat_rtl(s); return;
+      case 2: return;                                          /* (handed over: PC set) */
     }
     regs_leave(r);
     nat_cpu(s)->pc = h;                                        /* ... rts ; (C10A) rtl */

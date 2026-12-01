@@ -1,0 +1,311 @@
+/*
+ * Combat (bank 0E): what happens when two objects collide (the pair
+ * handlers that 0E:C22F jumps to, see collide.c) and the helpers they share:
+ * damage, knocking a unit back, sparks. Written with the register mirror of
+ * kaw_util.h, so registers and flags come out as the original's.
+ *
+ * Object fields used here (see kaw_mem.h for the common ones): $0E / $10 /
+ * $12 state flags, $14 / $16 x speed, $18 / $1A y speed, $1C timer, $20 unit
+ * type (low byte), $22 attributes (bit 14: facing), $24 state handler, $26
+ * kind, $28 / $2A / $2C / $2E / $32 animation, $36 health, $38 collision
+ * type, $3A strength.
+ */
+#include "kaw_util.h"
+
+/* ---- helpers (each a native of its own: RTS) ---- */
+
+/* 0E:CB44: face the way the object moves: bit 14 of $22 set when $14 >= 0 */
+static void face_by_speed(Regs *r) {
+  op_lda(r, rd_f(r, r->x, 0x14));
+  bool back = f_n(r);
+  op_lda(r, rd_f(r, r->x, 0x22));
+  if (back) op_and(r, 0xBFFF); else op_ora(r, 0x4000);
+  wr_f(r, r->x, 0x22, r->a);
+}
+void kaw_face_by_speed(Snes *s) { Regs rr = regs_enter(s), *r = &rr; face_by_speed(r); regs_leave(r); nat_rts(s); }
+
+/* phx ; tax (A = an index) ; lda table,x (7E:xxxx) ; plx ; cmp #$0000 */
+static void type_table(Regs *r, uint32_t table) {
+  op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF);
+  op_push16(r, r->x);
+  op_tax(r);
+  op_lda(r, rd_long(r, table, r->x));
+  op_ldx(r, op_pull16(r));
+  op_cmp(r, 0x0000);
+}
+
+/* 0E:CB58: X = an object, A = how it was hit (0 / 1 / 2 / other): it's
+ * knocked out of what it was doing (collision type 0, flags, animation),
+ * then stunned for a while ($1C) or, if its unit type has a "hit"
+ * animation for that kind of hit (tables 7E:F228 / F2C8 / F278), shown
+ * with it; its state handler becomes 0E:CA8A (recovering). Unit type
+ * whose 7E:F340 entry is $07C4, with bit 7 of $0E: only turned to face its
+ * way. */
+static void knock(Regs *r) {
+  wr_dp(r, 0x2F, r->a);
+  wr_dp(r, 0x59, r->x);
+  op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); op_tax(r);
+  op_lda(r, rd_long(r, 0x7EF340, r->x));
+  op_cmp(r, 0x07C4);
+  if (f_z(r)) {
+    op_ldx(r, rd_dp(r, 0x59));
+    op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0080);
+    if (!f_z(r)) { face_by_speed(r); return; }               /* (jsr $cb44 ; jmp $cc40) */
+  }
+  op_ldx(r, rd_dp(r, 0x59));                                 /* CB7D */
+  wr_f(r, r->x, 0x38, 0);
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0800);
+  bool b11 = !f_z(r);
+  op_lda(r, rd_f(r, r->x, 0x12));
+  if (b11) op_ora(r, 0x0200); else op_and(r, 0xFDFF);
+  wr_f(r, r->x, 0x12, r->a);
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0800); wr_f(r, r->x, 0x0E, r->a);
+  op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0xFEFF); wr_f(r, r->x, 0x12, r->a);
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0002);
+  if (!f_z(r)) { op_lda(r, rd_f(r, r->x, 0x12)); op_ora(r, 0x0100); wr_f(r, r->x, 0x12, r->a); }
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0002); wr_f(r, r->x, 0x0E, r->a);
+  wr_f(r, r->x, 0x1C, 0);
+  op_lda(r, 0x0003); wr_f(r, r->x, 0x2A, r->a);
+  op_lda(r, 0x000C); wr_f(r, r->x, 0x2C, r->a);
+  wr_f(r, r->x, 0x28, 0);
+  op_lda(r, rd_dp(r, 0x2F));
+  bool anim;                                                 /* a hit animation (CC37), else stunned (CBDA) */
+  if (f_z(r)) {
+    anim = false;
+  } else if (op_cmp(r, 0x0001), f_z(r)) {                    /* CBE4 */
+    jsr_keep(r, 0x9379);
+    op_and(r, 0x0003); op_clc(r); op_adc(r, 0x0002);
+    wr_f(r, r->x, 0x2A, r->a);
+    type_table(r, 0x7EF228);
+    anim = !f_z(r);
+  } else if (op_cmp(r, 0x0002), f_z(r)) {                    /* CC06 */
+    type_table(r, 0x7EF2C8);
+    anim = !f_z(r);
+  } else {                                                   /* CC1C */
+    op_lda(r, 0x0009); wr_f(r, r->x, 0x1C, r->a);
+    wr_f(r, r->x, 0x2A, 0);
+    type_table(r, 0x7EF278);
+    anim = !f_z(r);
+  }
+  if (anim) {
+    wr_f(r, r->x, 0x2E, r->a);
+    wr_f(r, r->x, 0x32, 0);
+  } else {
+    op_lda(r, 0x000A); wr_f(r, r->x, 0x1C, r->a);
+    wr_f(r, r->x, 0x2A, 0);
+  }
+  op_lda(r, 0xCA8A); wr_f(r, r->x, 0x24, r->a);              /* CC3B */
+}
+void kaw_knock(Snes *s) { Regs rr = regs_enter(s), *r = &rr; knock(r); regs_leave(r); nat_rts(s); }
+
+/* 0E:CA45: X = an object: a spark (object template $10B8) at its position
+ * + 1 (+ the carry) plus 0-7 at random each way. Keeps X. */
+static void spark_at(Regs *r) {
+  op_push16(r, r->x);
+  op_lda(r, rd_f(r, r->x, 0x00)); op_adc(r, 0x0001); wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); op_adc(r, 0x0001); wr_dp(r, 0x0A, r->a);
+  jsr_keep(r, 0x9379);
+  op_and(r, 0x0007); op_adc(r, rd_dp(r, 0x08)); wr_dp(r, 0x08, r->a);
+  jsr_keep(r, 0x9379);
+  op_and(r, 0x0007); op_adc(r, rd_dp(r, 0x0A)); wr_dp(r, 0x0A, r->a);
+  op_ldx(r, 0x10B8);
+  jsr_keep(r, 0xBD56);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (!f_z(r)) {
+    op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x00, r->a);
+    op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x04, r->a);
+  }
+  op_ldx(r, op_pull16(r));
+}
+void kaw_spark_at(Snes *s) { Regs rr = regs_enter(s), *r = &rr; spark_at(r); regs_leave(r); nat_rts(s); }
+
+/* 0E:CA1E: X = an object: a spark, then knocked (0E:CB58) with a random
+ * kind: 0, 2, 2 or 3 */
+static void spark_and_knock(Regs *r) {
+  jsr_keep(r, 0xCA45);
+  jsr_keep(r, 0x9379);
+  op_and(r, 0x0003);
+  op_cmp(r, 0x0002);
+  if (!f_z(r)) {
+    op_cmp(r, 0x0003);
+    if (!f_z(r)) {
+      op_cmp(r, 0x0001);
+      if (f_z(r)) op_lda(r, 0x0002);
+    }
+  }
+  jsr_keep(r, 0xCB58);
+}
+void kaw_spark_and_knock(Snes *s) { Regs rr = regs_enter(s), *r = &rr; spark_and_knock(r); regs_leave(r); nat_rts(s); }
+
+/* 0E:C271: X = an object, A = damage: health ($36) minus the damage (a
+ * health that reaches exactly 0 becomes -1), unless it's kind 1 with bit 2
+ * of $12 (not hurt). Returns A = the health, N set when it's below 0. */
+static void damage(Regs *r) {
+  wr_dp(r, 0x2D, r->a);
+  op_lda(r, rd_f(r, r->x, 0x26));
+  op_cmp(r, 0x0001);
+  if (f_z(r)) {
+    op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0x0004);
+    if (!f_z(r)) { op_lda(r, rd_f(r, r->x, 0x36)); return; }
+  }
+  op_lda(r, rd_f(r, r->x, 0x36)); op_sec(r); op_sbc(r, rd_dp(r, 0x2D));
+  wr_f(r, r->x, 0x36, r->a);
+  if (f_z(r)) { op_lda(r, (uint16_t)(r->a - 1)); wr_f(r, r->x, 0x36, r->a); }
+}
+void kaw_damage(Snes *s) { Regs rr = regs_enter(s), *r = &rr; damage(r); regs_leave(r); nat_rts(s); }
+
+/* 0E:C292 / 0E:C2A8: X = an object: unless bit 0 of $12, DB $0769[its unit
+ * type] = 5 / -17. Keeps X. */
+static void unit_note(Regs *r, uint16_t v) {
+  op_push16(r, r->x);
+  op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0x0001);
+  if (f_z(r)) {
+    op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); op_tax(r);
+    op_lda(r, v);
+    wr_abs(r, 0x0769, r->x, r->a);
+  }
+  op_ldx(r, op_pull16(r));
+}
+void kaw_unit_note5(Snes *s) { Regs rr = regs_enter(s), *r = &rr; unit_note(r, 0x0005); regs_leave(r); nat_rts(s); }
+void kaw_unit_note_m17(Snes *s) { Regs rr = regs_enter(s), *r = &rr; unit_note(r, 0xFFEF); regs_leave(r); nat_rts(s); }
+
+/* ---- pair handlers (entered by 0E:C22F's jmp; see kaw_pair_run) ---- */
+
+static void set_sound(Regs *r, uint16_t v) {               /* lda #v ; sta $7f6709 */
+  op_lda(r, v);
+  nat_w16(r->s, 0x7F6709, v);
+}
+
+/* hand the rest over to the original at pc */
+static bool hand_over(Regs *r, uint16_t pc) {
+  regs_leave(r);
+  r->s->cpu.pc = pc;
+  return false;
+}
+
+/* 0E:C93A: two units fight. A sound at the first; the one further left
+ * ($79 after a swap) pushes the other away (0B:ECEE scales the gap), they
+ * face each other, both are noted (0E:C292); each side's strength plus 0-7
+ * at random: the weaker one gets a spark and is knocked about (0E:CA1E),
+ * the stronger knocked with kind 1 and hurt by the weaker's strength; if
+ * that takes its health below 0, the death sound (0E:9D32). */
+static bool pair_fight(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x0004); jsr_keep(r, 0xC005);
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x00));
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_cmp(r, rd_f(r, r->x, 0x00));
+  if (!f_c(r)) {
+    op_lda(r, rd_dp(r, DP_COLL_A)); op_ldx(r, rd_dp(r, DP_COLL_B));
+    wr_dp(r, DP_COLL_A, r->x); wr_dp(r, DP_COLL_B, r->a);
+  }
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x00));          /* C954 */
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_sec(r); op_sbc(r, rd_f(r, r->x, 0x00));
+  op_sec(r); op_adc(r, 0x000A);
+  jsl_keep(r, 0x0BECEE);
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_clc(r); op_adc(r, rd_f(r, r->x, 0x00));
+  wr_f(r, r->x, 0x00, r->a);
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x00));
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_cmp(r, rd_f(r, r->x, 0x00));
+  if (f_c(r)) return hand_over(r, 0xC98A);                   /* (never seen: original) */
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x22)); op_ora(r, 0x4000); wr_f(r, r->x, 0x22, r->a);
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0xBFFF); wr_f(r, r->x, 0x22, r->a);
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0x0001);   /* C99C */
+  if (f_z(r)) jsr_keep(r, 0xC292);
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0x0001);
+  if (f_z(r)) jsr_keep(r, 0xC292);
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x3A)); wr_dp(r, 0x08, r->a);
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x3A)); wr_dp(r, 0x0A, r->a);
+  jsr_keep(r, 0x9379); op_and(r, 0x0007); op_clc(r); op_adc(r, rd_dp(r, 0x08)); wr_dp(r, 0x08, r->a);
+  jsr_keep(r, 0x9379); op_and(r, 0x0007); op_clc(r); op_adc(r, rd_dp(r, 0x0A)); wr_dp(r, 0x0A, r->a);
+  op_cmp(r, rd_dp(r, 0x08));
+  uint8_t weak = f_c(r) ? DP_COLL_A : DP_COLL_B, strong = f_c(r) ? DP_COLL_B : DP_COLL_A;
+  op_ldx(r, rd_dp(r, weak)); jsr_keep(r, 0xCA1E);
+  op_ldx(r, rd_dp(r, strong)); op_lda(r, 0x0001); jsr_keep(r, 0xCB58);
+  op_lda(r, rd_f(r, r->x, 0x3A));
+  op_ldx(r, rd_dp(r, weak)); jsr_keep(r, 0xC271);
+  if (f_n(r)) { set_sound(r, 0x9DF6); jsr_keep(r, 0x9D32); }
+  return true;
+}
+
+/* 0E:C702: a unit runs into something that hurts it by the other's
+ * strength. Still alive: it's thrown back (state 0E:D345, its animation),
+ * the death sound for the other (0E:9D32), and a puff (object template
+ * $0F78) at the other's position, counted in 7F:6417, its $36 from the
+ * other's unit type (7E:F2F0, low 3 bits - 2, at least 0). Returns from
+ * 0E:C10B directly (plx ; rts drop 0E:C22F's return address). */
+static bool pair_hurt(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0x0001);
+  if (f_z(r)) jsr_keep(r, 0xC24A);
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x3A)); wr_dp(r, 0x08, r->a);   /* C70E */
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x36)); op_sec(r); op_sbc(r, rd_dp(r, 0x08));
+  wr_f(r, r->x, 0x36, r->a);
+  if (f_n(r)) return hand_over(r, 0xC71F);                   /* (dead: never seen, original) */
+  op_lda(r, 0xD345); wr_f(r, r->x, 0x24, r->a);
+  op_lda(r, 0x2481); wr_f(r, r->x, 0x2E, r->a);
+  wr_f(r, r->x, 0x32, 0);
+  op_lda(r, 0x0001); wr_f(r, r->x, 0x2A, r->a);
+  op_lda(r, 0x0006); wr_f(r, r->x, 0x2C, r->a);
+  wr_f(r, r->x, 0x28, 0);
+  op_ldx(r, rd_dp(r, DP_COLL_B));
+  set_sound(r, 0x9DF6); jsr_keep(r, 0x9D32);
+  op_ldx(r, rd_dp(r, DP_COLL_B));
+  op_lda(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x2B, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); wr_dp(r, 0x2F, r->a);
+  op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); op_tax(r);
+  op_lda(r, rd_long(r, 0x7EF2F0, r->x));
+  op_ldx(r, op_pull16(r));                                   /* plx: 0E:C22F's return address */
+  op_and(r, 0x0007);
+  op_lda(r, (uint16_t)(r->a - 1)); op_lda(r, (uint16_t)(r->a - 1));
+  if (f_n(r)) op_lda(r, 0x0000);
+  wr_dp(r, 0x0A, r->a);
+  op_ldx(r, 0x0F78); jsr_keep(r, 0xBD56);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (!f_z(r)) {
+    op_lda(r, (uint16_t)(nat_r16(r->s, 0x7F6417) + 1));
+    nat_w16(r->s, 0x7F6417, r->a);
+    op_lda(r, rd_dp(r, 0x2B)); wr_f(r, r->x, 0x00, r->a);
+    op_lda(r, rd_dp(r, 0x2F)); wr_f(r, r->x, 0x04, r->a);
+    op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x36, r->a);
+    op_lda(r, 0x0037); wr_f(r, r->x, 0x0C, r->a);
+  }
+  return true;
+}
+
+/* 0E:C3BD: something hits an object of kind $0A ($79 after a swap): the
+ * other ($7B) is hurt by its strength (0E:C271). Still alive: a spark
+ * (0E:CA45) and a sound; dead: a burst (0E:95F3, size 15) and other sounds
+ * (0E:C005, 0E:9D32). */
+static bool pair_hit(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x26)); op_cmp(r, 0x000A);
+  if (!f_z(r)) jsr_keep(r, 0xC24A);
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x3A));        /* C3C9 */
+  op_ldx(r, rd_dp(r, DP_COLL_B)); jsr_keep(r, 0xC271);
+  if (!f_n(r)) {
+    jsr_keep(r, 0xCA45);
+    op_lda(r, 0x0004); jsr_keep(r, 0xC005);
+    return true;
+  }
+  op_push16(r, r->x);                                        /* C3DE */
+  op_lda(r, 0x000F); wr_dp(r, 0x08, r->a); wr_dp(r, 0x0A, r->a);
+  jsr_keep(r, 0x95F3);
+  op_ldx(r, op_pull16(r));
+  op_lda(r, 0x009C); jsr_keep(r, 0xC005);
+  set_sound(r, 0x9E14); jsr_keep(r, 0x9D32);
+  return true;
+}
+
+/* Runs the translated pair handler at h (0E:C22F's target, with its
+ * registers in r and the original's stack: 0E:C10B's and 0E:C22F's return
+ * addresses pushed). Returns 0 if h isn't translated; 1 when it finished
+ * (the caller returns from 0E:C107: the handler's rts, then jmp $c22e ;
+ * rts ; rtl, or plx ; rts ; rtl, leave the registers and flags alone); 2
+ * when it handed over to the original (PC set). */
+int kaw_pair_run(Regs *r, uint16_t h) {
+  bool done;
+  switch (h) {
+    case 0xC93A: done = pair_fight(r); break;
+    case 0xC702: done = pair_hurt(r); break;
+    case 0xC3BD: done = pair_hit(r); break;
+    default: return 0;
+  }
+  return done ? 1 : 2;
+}

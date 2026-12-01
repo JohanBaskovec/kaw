@@ -88,4 +88,7 @@ static inline uint16_t op_pull16(Regs *r) {                           /* plx / p
   nat_nz16(r->s, v); return v;
 }
 
+/* combat.c: runs a translated collision pair handler (see collide.c) */
+int kaw_pair_run(Regs *r, uint16_t h);
+
 #endif

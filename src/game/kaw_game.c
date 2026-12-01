@@ -68,6 +68,13 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x04BCEC, kaw_mouse_clamp, "mouse_clamp", SNES_NATIVE_RTS);
   snes_set_native(s, 0x04BB06, kaw_mouse_level, "mouse_level", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04BB59, kaw_mouse_scroll, "mouse_scroll", SNES_NATIVE_RTL | SNES_NATIVE_ALWAYS);
+  snes_set_native(s, 0x0ECB44, kaw_face_by_speed, "face_by_speed", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0ECB58, kaw_knock, "knock", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0ECA45, kaw_spark_at, "spark_at", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0ECA1E, kaw_spark_and_knock, "spark_and_knock", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EC271, kaw_damage, "damage", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EC292, kaw_unit_note5, "unit_note5", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EC2A8, kaw_unit_note_m17, "unit_note_m17", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EBE11, kaw_hud_objects, "hud_objects", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0EBEE0, kaw_pointer_objects, "pointer_objects", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04C87A, kaw_picture_copy, "picture_copy", SNES_NATIVE_RTL);
