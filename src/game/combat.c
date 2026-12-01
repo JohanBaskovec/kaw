@@ -205,9 +205,9 @@ static bool pair_fight(Regs *r) {
   wr_f(r, r->x, 0x00, r->a);
   op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x00));
   op_ldx(r, rd_dp(r, DP_COLL_B)); op_cmp(r, rd_f(r, r->x, 0x00));
-  if (f_c(r)) return hand_over(r, 0xC98A);                   /* (never seen: original) */
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x22)); op_ora(r, 0x4000); wr_f(r, r->x, 0x22, r->a);
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0xBFFF); wr_f(r, r->x, 0x22, r->a);
+  uint8_t fr = f_c(r) ? DP_COLL_B : DP_COLL_A, ba = f_c(r) ? DP_COLL_A : DP_COLL_B;   /* (C98A: the other way round) */
+  op_ldx(r, rd_dp(r, fr)); op_lda(r, rd_f(r, r->x, 0x22)); op_ora(r, 0x4000); wr_f(r, r->x, 0x22, r->a);
+  op_ldx(r, rd_dp(r, ba)); op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0xBFFF); wr_f(r, r->x, 0x22, r->a);
   op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0x0001);   /* C99C */
   if (f_z(r)) jsr_keep(r, 0xC292);
   op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0x0001);
@@ -270,6 +270,17 @@ static bool pair_hurt(Regs *r) {
   return true;
 }
 
+/* phx ; a burst (0E:95F3, size 15) ; plx ; sounds (0E:C005 $9C, 0E:9D32
+ * with $9E14): X = the object that died */
+static void burst(Regs *r) {
+  op_push16(r, r->x);
+  op_lda(r, 0x000F); wr_dp(r, 0x08, r->a); wr_dp(r, 0x0A, r->a);
+  jsr_keep(r, 0x95F3);
+  op_ldx(r, op_pull16(r));
+  op_lda(r, 0x009C); jsr_keep(r, 0xC005);
+  set_sound(r, 0x9E14); jsr_keep(r, 0x9D32);
+}
+
 /* 0E:C3BD: something hits an object of kind $0A ($79 after a swap): the
  * other ($7B) is hurt by its strength (0E:C271). Still alive: a spark
  * (0E:CA45) and a sound; dead: a burst (0E:95F3, size 15) and other sounds
@@ -284,12 +295,54 @@ static bool pair_hit(Regs *r) {
     op_lda(r, 0x0004); jsr_keep(r, 0xC005);
     return true;
   }
-  op_push16(r, r->x);                                        /* C3DE */
-  op_lda(r, 0x000F); wr_dp(r, 0x08, r->a); wr_dp(r, 0x0A, r->a);
-  jsr_keep(r, 0x95F3);
-  op_ldx(r, op_pull16(r));
-  op_lda(r, 0x009C); jsr_keep(r, 0xC005);
-  set_sound(r, 0x9E14); jsr_keep(r, 0x9D32);
+  burst(r);
+  return true;
+}
+
+/* 0E:C3FB: something hits an object of kind 2 ($79 after a swap; 0E:C39B
+ * first). When the kind-2 object's $12 is 2, or equals the other's: the
+ * other's health is taken from its own (below 0: unless bit 1 of its $0E,
+ * its handler becomes 0E:8CBA); then the other is hurt by its strength as
+ * in 0E:C3BD. */
+static bool pair_hit2(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x26)); op_cmp(r, 0x0002);
+  if (!f_z(r)) jsr_keep(r, 0xC24A);
+  op_ldx(r, rd_dp(r, DP_COLL_A)); jsr_keep(r, 0xC39B);                   /* C407 */
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x12)); op_cmp(r, 0x0002);
+  if (!f_z(r)) {
+    op_ldx(r, rd_dp(r, DP_COLL_B)); op_cmp(r, rd_f(r, r->x, 0x12));
+    if (!f_z(r)) return true;
+  }
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x36)); wr_dp(r, 0x08, r->a);   /* C41C */
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x36)); op_sec(r); op_sbc(r, rd_dp(r, 0x08));
+  if (!f_n(r)) {
+    wr_f(r, r->x, 0x36, r->a);
+  } else {
+    op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0002);
+    if (f_z(r)) { op_lda(r, 0x8CBA); wr_f(r, r->x, 0x24, r->a); }
+  }
+  op_lda(r, rd_f(r, r->x, 0x3A));                            /* C43D */
+  op_ldx(r, rd_dp(r, DP_COLL_B)); jsr_keep(r, 0xC271);
+  if (!f_n(r)) {
+    jsr_keep(r, 0xCA45);
+    op_lda(r, 0x0004); jsr_keep(r, 0xC005);
+    return true;
+  }
+  burst(r);
+  return true;
+}
+
+/* 0E:C4E8: something meets an object of kind 1 ($7B after a swap): unless
+ * bit 2 of its $12, a sound (0E:C005, $20) and the death sound (0E:9D32) */
+static bool pair_touch(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x26)); op_cmp(r, 0x0001);
+  if (!f_z(r)) jsr_keep(r, 0xC24A);
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0x0004);
+  if (f_z(r)) {
+    set_sound(r, 0x9DF6);
+    op_lda(r, 0x0020); jsr_keep(r, 0xC005);
+    jsr_keep(r, 0x9D32);
+  }
   return true;
 }
 
@@ -305,6 +358,8 @@ int kaw_pair_run(Regs *r, uint16_t h) {
     case 0xC93A: done = pair_fight(r); break;
     case 0xC702: done = pair_hurt(r); break;
     case 0xC3BD: done = pair_hit(r); break;
+    case 0xC3FB: done = pair_hit2(r); break;
+    case 0xC4E8: done = pair_touch(r); break;
     default: return 0;
   }
   return done ? 1 : 2;
