@@ -846,3 +846,41 @@ static void start_dying(Regs *r) {
   jsr_keep(r, 0x86BD);
 }
 void kaw_start_dying(Snes *s) { Regs rr = regs_enter(s), *r = &rr; start_dying(r); regs_leave(r); nat_rts(s); }
+
+/* 0B:ED30: dp $08 = 0 when the map tile word A has attribute bits 0-2 or
+ * 13 (7E:E100). Keeps Y. */
+static void push_tile(Regs *r) {
+  op_push16(r, r->y);
+  op_and(r, 0x03FF); op_asl(r); op_tay(r);
+  op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x2007);
+  if (!f_z(r)) wr_dp(r, 0x08, 0);
+  op_ldy(r, op_pull16(r));
+}
+
+/* 0B:ECEE (jsl, from 0E:C93A, A = how far to push, X = the object): no push
+ * when one of the three map tiles that way (0E:E20F's address in Y: the
+ * row and the two above when pushing left, the three after it when
+ * pushing right) is solid. Returns A = the push (dp $08). */
+void kaw_push_limit(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  wr_dp(r, 0x08, r->a); wr_dp(r, 0x0A, r->x); wr_dp(r, 0x0C, r->y);
+  op_lda(r, rd_dp(r, 0x08));
+  if (!f_z(r)) {
+    bool left = f_n(r);
+    jsl_keep(r, 0x0EE20F);
+    for (int i = 0; i < 3; i++) {
+      if (left) {
+        if (i) { op_ldy(r, (uint16_t)(r->y - 1)); op_ldy(r, (uint16_t)(r->y - 1)); }
+        op_lda(r, rd_abs(r, 0x0000, r->y));
+      } else {
+        op_lda(r, rd_abs(r, (uint16_t)(2 + 2 * i), r->y));
+      }
+      op_push16(r, 0xED00);                                  /* (jsr $ed30) */
+      push_tile(r);
+      r->s->cpu.s += 2;
+    }
+  }
+  op_lda(r, rd_dp(r, 0x08));
+  regs_leave(r);
+  nat_rtl(s);
+}

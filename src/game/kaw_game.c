@@ -92,6 +92,7 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0E9B87, kaw_effect_health, "effect_health", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E9BB9, kaw_effect_strength, "effect_strength", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EA136, kaw_start_dying, "start_dying", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0BECEE, kaw_push_limit, "push_limit", SNES_NATIVE_RTL);
   {
     static const uint32_t next[] = { 0x0E877D };
     snes_set_native_jump(s, 0x0E85D1, kaw_action_done, "action_done", SNES_NATIVE_FLAGS_DEAD, next, 1);
