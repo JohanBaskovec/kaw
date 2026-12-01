@@ -326,8 +326,37 @@ void kaw_spark_fall2(Snes *s) {
   jump_to(s, 0x0E890B);
 }
 
+/* 0E:9EB1 (in 0E:9E73, at 10): a shot (object $0A44) from in front of it
+ * (16 right, or 9 left by bit 14 of $22; 2 up: sbc with the carry clear),
+ * moving 5 that way, and a sound ($08). Next object. */
+static void recover_shot(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); wr_dp(r, 0x0A, r->a);
+  op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0x4000);
+  if (!f_z(r)) {
+    op_lda(r, 0x0005); wr_dp(r, 0x45, r->a);
+    op_lda(r, rd_dp(r, 0x08)); op_clc(r); op_adc(r, 0x0010); wr_dp(r, 0x08, r->a);
+  } else {
+    op_lda(r, 0xFFFB); wr_dp(r, 0x45, r->a);
+    op_lda(r, rd_dp(r, 0x08)); op_clc(r); op_sbc(r, 0x0008); wr_dp(r, 0x08, r->a);
+  }
+  op_lda(r, rd_dp(r, 0x0A)); op_clc(r); op_sbc(r, 0x0001); wr_dp(r, 0x0A, r->a);
+  op_lda(r, 0x0008); jsr_keep(r, 0xC005);
+  op_ldx(r, 0x0A44); jsr_keep(r, 0xBD56);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (!f_z(r)) {
+    op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x00, r->a);
+    op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x04, r->a);
+    wr_f(r, r->x, 0x16, 0);
+    op_lda(r, rd_dp(r, 0x45)); wr_f(r, r->x, 0x14, r->a);
+  }
+  regs_leave(r);
+  jump_to(s, 0x0E877D);
+}
+
 /* 0E:9E73 (state handler, X = a unit recovering): OBJ_COUNTER counts down;
- * below 10 part list $0F6A; at 10 (original: not seen in testing) a shot;
+ * below 10 part list $0F6A; at 10 a shot (0E:9EB1, above);
  * when it was already negative the unit walks again (handler 0E:A1F0, part
  * list $0E8E, animation 1 / 5, secondary handler 0E:9E42). Next object. */
 void kaw_unit_recover(Snes *s) {
@@ -348,7 +377,7 @@ void kaw_unit_recover(Snes *s) {
   }
   obj_set(s, o, OBJ_COUNTER, (uint16_t)(n - 1));
   nat_setp(s, FLAG_C, n >= 0x0A); nat_nz16(s, (uint16_t)(n - 0x0A));
-  if (n == 0x0A) { c->pc = 0x9EB1; return; }               /* (not seen in testing: original) */
+  if (n == 0x0A) { recover_shot(s); return; }
   if (n < 0x0A) { c->a = 0x0F6A; obj_set(s, o, OBJ_PARTS, 0x0F6A); }
   jump_to(s, 0x0E877D);
 }
