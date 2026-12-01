@@ -120,6 +120,8 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0DE999, kaw_level_tables, "level_tables", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DEA62, kaw_level_events, "level_events", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DEAC1, kaw_unit_slots_init, "unit_slots_init", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0DE578, kaw_panel_tables_init, "panel_tables_init", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0DEC80, kaw_hdma_tables, "hdma_tables", SNES_NATIVE_RTL);
   {
     static const uint32_t next[] = { 0x0E877D };
     snes_set_native_jump(s, 0x0EB3CF, kaw_turning, "turning", SNES_NATIVE_FLAGS_DEAD, next, 1);

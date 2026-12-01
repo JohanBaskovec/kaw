@@ -139,3 +139,38 @@ void kaw_unit_slots_init(Snes *s) {
   regs_leave(r);
   nat_rtl(s);
 }
+
+/* 0D:E578 (jsl): the status bar's starting tables (7F:647B.. eight
+ * addresses, 7F:649F.. eight values) and its panel state ($21) 0 */
+void kaw_panel_tables_init(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+  static const uint16_t a[8] = { 0xE8AC, 0xEEF9, 0x8EE6, 0xE719, 0xB9BE, 0xEF0B, 0xF70B, 0xE70B };
+  static const uint16_t v[8] = { 3, 2, 4, 2, 12, 0x7F, 0x7F, 0x7F };
+  for (int i = 0; i < 8; i++) nat_w16(s, 0x7F647B + 2 * i, a[i]);
+  for (int i = 0; i < 8; i++) nat_w16(s, 0x7F649F + 2 * i, v[i]);
+  op_lda(r, 0x007F);
+  wr_dp(r, DP_PANEL_STATE, 0);
+  regs_leave(r);
+  nat_rtl(s);
+}
+
+/* 0D:EC80 (jsl): HDMA channels 4 (to $2111, indirect, table 00:8D72, data
+ * bank $7F), 1 (to $2121, table 00:8819) and 2 (to $2122, indirect, table
+ * 00:89FA, data bank $7F); and 512 bytes from 04:FDC7 into 7F:5F1F */
+void kaw_hdma_tables(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  nat_w8(s, 0x4340, 0x42); nat_w8(s, 0x4341, 0x11); nat_w16(s, 0x4342, 0x8D72);
+  nat_w8(s, 0x4344, 0x00); nat_w8(s, 0x4347, 0x7F);
+  nat_w8(s, 0x4310, 0x00); nat_w8(s, 0x4311, 0x21); nat_w16(s, 0x4312, 0x8819);
+  nat_w8(s, 0x4314, 0x00);
+  nat_w8(s, 0x4320, 0x42); nat_w8(s, 0x4321, 0x22); nat_w16(s, 0x4322, 0x89FA);
+  nat_w8(s, 0x4324, 0x00); nat_w8(s, 0x4327, 0x7F);
+  r->a = (uint16_t)((r->a & 0xFF00) | 0x7F);                 /* (lda #$7f, 8-bit) */
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
+  for (uint16_t x = 0; x < 0x200; x += 2) nat_w16(s, 0x7F5F1F + x, nat_r16(s, 0x04FDC7 + x));
+  op_lda(r, nat_r16(s, 0x04FDC7 + 0x1FE));
+  op_ldx(r, 0x0200); op_cmp_v(r, 0x0200, 0x0200);
+  regs_leave(r);
+  nat_rtl(s);
+}
