@@ -60,8 +60,21 @@ climbed past it.
 
 **Followers.** A troop's other units follow the one ahead (`$08`), walking
 towards it and setting up / down intents when it's more than 18 px above or
-below (`0E:A3B6`, code). So they should take the same ladders (unverified:
-to test).
+below (`0E:A3B6`, code). Tested: a troop of five followed its leader down
+level 1's ladder to the walkway, one after the other.
+
+**Turning (a bug in the first orders).** The walk commands (`04:C055` /
+`04:C09E`) only *start* a turn when the unit walks the other way: it stays
+halted ("turning", `$0E` bit 1) until the command comes again, which then
+completes the turn and sets it walking. The joypad repeats it while the
+direction is held; a single order didn't, so a unit walking away from the
+point just stopped. Tested: the order given twice walks it round.
+
+**Measured in step 1** (sandbox, level 1): walking off a ledge, the unit
+keeps 3 px of horizontal motion and lands in the first column past the edge
+(a 4-tile drop: the hurt pause, then it walks on); the 45° slope between
+level 1's upper and lower ground is walked down and up smoothly (slope tiles
+`$0004` on the diagonal, `$0001` under them, walls inside).
 
 ## 2. What changes the map while playing
 
@@ -145,9 +158,9 @@ route (ladders and drops included). A refused order: a red cross.
 
 ## 5. Plan of work
 
-1. **Measure what's still unverified with the sandbox:** followers on ladders
-   and drops; the landing column after walking off a ledge; slopes in both
-   directions; standing next to `$0100` (the "column to the left" rule).
+1. **Measure what's still unverified with the sandbox** (done: followers on
+   ladders, landing column, slopes; the `$0100` left-column rule is taken
+   from the code).
 2. **Planner** (`src/game/path.c`, pure C reading the map and attributes, no
    game state written) and its sandbox command (`path:OBJ:X:Y` prints the
    route), with tests on fixed situations: level 1's ladder to the
@@ -165,7 +178,6 @@ untouched (this is only in the mouse & keyboard layer).
 
 ## 6. Open questions
 
-- Followers taking ladders and drops with their leader (step 1).
 - Whether 6-tile drops should stay forbidden for all unit types (no type is
   exempt in the code; some objects are).
 - How far to avoid moving trap objects (cost vs refusal).
