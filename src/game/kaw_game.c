@@ -83,6 +83,11 @@ void kaw_install_natives(Snes *s) {
   }
   snes_set_native(s, 0x0EB9BE, kaw_shoot_chance, "shoot_chance", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EBA29, kaw_handler_d4ac, "handler_d4ac", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EB286, kaw_drop, "drop", SNES_NATIVE_RTS);
+  {
+    static const uint32_t to_edge[] = { 0x0EB309 };
+    snes_set_native_jump(s, 0x0EB969, kaw_gunner, "gunner", SNES_NATIVE_FLAGS_DEAD, to_edge, 1);
+  }
   {
   }
   snes_set_native(s, 0x04C636, kaw_assign_unit_type, "assign_unit_type", SNES_NATIVE_RTS);

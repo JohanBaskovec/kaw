@@ -533,3 +533,54 @@ void kaw_carried(Snes *s) {
   }
   next_object(r);
 }
+
+/* 0E:B969 (state handler, X = a unit with a weapon): maybe a shot
+ * (0E:B9BE); its timer ($1E) counts down; then (timer 10 again) a puff
+ * (0E:B92A) in front of it (9 right, or 1 left with bit 14 of $22; 14
+ * up) and a sound ($22). Then 0E:B309 (turning at edges). */
+void kaw_gunner(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  jsr_keep(r, 0xB9BE);
+  uint16_t t = (uint16_t)(rd_f(r, r->x, 0x1E) - 1);          /* dec $1e,x */
+  wr_f(r, r->x, 0x1E, t); nat_nz16(s, t);
+  if (f_n(r)) {
+    op_lda(r, 0x000A); wr_f(r, r->x, 0x1E, r->a);
+    op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0x4000);
+    bool left = !f_z(r);
+    op_lda(r, rd_f(r, r->x, 0x00));
+    if (!left) { op_clc(r); op_adc(r, 0x0009); } else { op_sec(r); op_sbc(r, 0x0001); }
+    wr_dp(r, 0x08, r->a);
+    op_lda(r, rd_f(r, r->x, 0x04)); op_sec(r); op_sbc(r, 0x000E); wr_dp(r, 0x0A, r->a);
+    wr_dp(r, 0x0C, 0); wr_dp(r, 0x0E, 0);
+    jsr_keep(r, 0xB92A);
+    op_lda(r, 0x0022); jsr_keep(r, 0xC005);
+  }
+  regs_leave(r);
+  jump_to(s, 0x0EB309);
+}
+
+/* 0E:B286 (jsr, X = an object): a new object (0E:8FCF) 7 pixels below it:
+ * animation $13EB / $20 / 2 / 5, kind 6, handler 0E:B2CF, no unit type,
+ * timer 75. Keeps X. */
+static void drop(Regs *r) {
+  op_push16(r, r->x);
+  op_lda(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); op_clc(r); op_adc(r, 0x0007); wr_dp(r, 0x0C, r->a);
+  jsr_keep(r, 0x8FCF);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (!f_z(r)) {
+    op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x00, r->a);
+    op_lda(r, rd_dp(r, 0x0C)); wr_f(r, r->x, 0x04, r->a);
+    op_lda(r, 0x0020); wr_f(r, r->x, 0x32, r->a);
+    op_lda(r, 0x0006); wr_f(r, r->x, 0x26, r->a);
+    op_lda(r, 0xB2CF); wr_f(r, r->x, 0x24, r->a);
+    op_lda(r, 0x13EB); wr_f(r, r->x, 0x2E, r->a);
+    op_lda(r, 0x0002); wr_f(r, r->x, 0x2A, r->a);
+    op_lda(r, 0x0005); wr_f(r, r->x, 0x2C, r->a);
+    wr_f(r, r->x, 0x28, 0);
+    op_lda(r, 0xFFFF); wr_f(r, r->x, 0x20, r->a);
+    op_lda(r, 0x004B); wr_f(r, r->x, 0x1E, r->a);
+  }
+  op_ldx(r, op_pull16(r));
+}
+void kaw_drop(Snes *s) { Regs rr = regs_enter(s), *r = &rr; drop(r); regs_leave(r); nat_rts(s); }

@@ -147,6 +147,8 @@ void kaw_shooter(Snes *s);            /* 0E:C2E1 */
 void kaw_shoot_chance(Snes *s);       /* 0E:B9BE */
 void kaw_handler_d4ac(Snes *s);       /* 0E:BA29 */
 void kaw_carried(Snes *s);            /* 0E:BA9B */
+void kaw_gunner(Snes *s);             /* 0E:B969 */
+void kaw_drop(Snes *s);               /* 0E:B286 */
 void kaw_assign_unit_type(Snes *s);   /* 04:C636 */
 void kaw_joypad_y(Snes *s);           /* 04:C4DB */
 void kaw_turn_right(Snes *s);         /* 04:C055 */
