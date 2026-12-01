@@ -251,6 +251,13 @@ void kaw_gameplay_second_half(Snes *s) {
     return;
   }
   nat_call_long(s, 0x04C22A);
+  kaw_gameplay_after_input(s);
+}
+
+/* 0E:823A: the rest of the second half after the input (a native of its
+ * own too: the original reaches it when the input was handed over) */
+void kaw_gameplay_after_input(Snes *s) {
+  Cpu *c = &s->cpu;
   nat_call_long(s, 0x04CBC1);
   nat_call_long(s, 0x04CCD9);
   nat_call_near(s, 0x830B);

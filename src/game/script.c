@@ -131,3 +131,74 @@ static void op_return(Regs *r) {
   r->s->cpu.p = p0;
 }
 RTS_NATIVE(kaw_script_return, op_return(r))
+
+/* ---- the menu engine's script (bank 01 from $F972; position 7F:6575 as
+ * above; the loop at 0E:EA9C dispatches each opcode, which jumps back) ---- */
+
+/* 0E:EAB9 / 0E:EAD2: four operands into dp $08, $0A, $0C, $0E (the input
+ * script's, bank 0A from $E7BA / the menu script's, bank 01 from $F974) */
+static void operands(Regs *r, uint32_t base) {
+  for (int i = 0; i < 4; i++) { op_lda(r, rd_long(r, base + 2 * i, r->x)); wr_dp(r, (uint16_t)(0x08 + 2 * i), r->a); }
+}
+RTS_NATIVE(kaw_script_operands, operands(r, 0x0AE7B8))
+RTS_NATIVE(kaw_menu_operands, operands(r, 0x01F974))
+
+static void menu_loop(Regs *r) { regs_leave(r); jump_to(r->s, 0x0EEA9C); }
+
+/* 0E:EAEB: text (0E:E839) with the operands; next (+10) */
+void kaw_menu_text(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  jsr_keep(r, 0xEAD2);
+  jsl_keep(r, 0x0EE839);
+  advance_by(r, 10);
+  menu_loop(r);
+}
+
+/* 0E:EAFB: a button (object template $1238) at the operands' position
+ * (dp $08 / $0A; the first one remembered in 7F:65F1 / 65F3, 7F:65F5 set),
+ * $10 = dp $0C (its bits 10-12 also into $22), action ($38) and kind ($0A)
+ * from the next two words; kind 3: $26 = $20, then (kinds 1 and 3) $0C =
+ * 1 - the option's value (7F:641B[action], a byte), and with it $10 + 2;
+ * $1C = dp $0E; next (+14) */
+void kaw_menu_button(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  jsr_keep(r, 0xEAD2);
+  op_lda(r, rd_long(r, 0x01F97C, r->x)); wr_dp(r, 0x2B, r->a);
+  op_lda(r, rd_long(r, 0x01F97E, r->x)); wr_dp(r, 0x2F, r->a);
+  op_lda(r, nat_r16(s, 0x7F65F5));
+  if (f_z(r)) {
+    op_lda(r, rd_dp(r, 0x08)); nat_w16(s, 0x7F65F1, r->a);
+    op_lda(r, rd_dp(r, 0x0A)); nat_w16(s, 0x7F65F3, r->a);
+    op_lda(r, 0x0001); nat_w16(s, 0x7F65F5, r->a);
+  }
+  op_ldx(r, 0x1238);
+  jsr_keep(r, 0xBD56);
+  wr_f(r, r->x, 0x12, 0);
+  op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x00, r->a);
+  op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x04, r->a);
+  op_lda(r, rd_dp(r, 0x0C)); wr_f(r, r->x, 0x10, r->a);
+  op_lda(r, rd_dp(r, 0x0C)); op_and(r, 0x1C00);
+  if (!f_z(r)) wr_f(r, r->x, 0x22, r->a);
+  op_lda(r, rd_dp(r, 0x2B)); wr_f(r, r->x, 0x38, r->a);
+  op_lda(r, rd_dp(r, 0x2F)); wr_f(r, r->x, 0x0A, r->a);
+  wr_f(r, r->x, 0x0C, 0);
+  op_lda(r, rd_dp(r, 0x2F)); op_cmp(r, 0x0003);
+  bool value = f_z(r);
+  if (value) { op_lda(r, 0x0020); wr_f(r, r->x, 0x26, r->a); }
+  else { op_cmp(r, 0x0001); value = f_z(r); }
+  if (value) {
+    op_push16(r, r->x);
+    op_lda(r, rd_f(r, r->x, 0x38)); op_tax(r);
+    op_lda(r, rd_long(r, 0x7F641B, r->x)); op_and(r, 0x00FF);
+    op_ldx(r, op_pull16(r));
+    op_eor(r, 0x0001); wr_f(r, r->x, 0x0C, r->a);
+    if (!f_z(r)) {
+      op_lda(r, rd_f(r, r->x, 0x10)); op_clc(r); op_adc(r, 0x0002); wr_f(r, r->x, 0x10, r->a);
+    }
+  }
+  op_lda(r, rd_dp(r, 0x0E)); wr_f(r, r->x, 0x1C, r->a);
+  wr_f(r, r->x, 0x2E, 0);
+  wr_f(r, r->x, 0x32, 0);
+  advance_by(r, 14);
+  menu_loop(r);
+}
