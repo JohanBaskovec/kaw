@@ -43,7 +43,7 @@
   .file input { display: none; }
   .msg { color: #f0a59c; min-height: 1.5em; }
   .faithful-opt { display: inline-flex; gap: 8px; align-items: center; font-size: 0.9rem; color: #c9c1b3; cursor: pointer; max-width: 30rem; }
-  body.faithful .wide-opt, body.faithful .zoom-opt { display: none; }
+  body.faithful .wide-opt, body.faithful .zoom-opt, body.faithful .rts-opt { display: none; }
 
   /* ---- toolbar: speed, music, full screen (all devices) ---- */
   .toolbar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-top: 12px; color: var(--muted); font-size: 0.93rem; }
@@ -155,7 +155,8 @@
     </span>
     <label><input type="checkbox" id="music" checked> Music at normal speed</label>
     <label class="wide-opt"><input type="checkbox" id="wide" checked> Widescreen</label>
-    <label class="mouse-opt" title="Plug the SNES Mouse in instead of the joypad. Click the game to use it; Esc releases the pointer."><input type="checkbox" id="mouse"> SNES Mouse</label>
+    <label class="mouse-opt" title="Joypad: keyboard or gamepad. SNES Mouse: the original mouse (click the game to use it; Esc releases the pointer). Mouse &amp; keyboard: like a strategy game on a computer (left click selects, right click moves, WASD scrolls).">Input
+      <select id="input"><option value="0">Joypad</option><option value="1">SNES Mouse</option><option value="2" class="rts-opt">Mouse &amp; keyboard</option></select></label>
     <span class="zoom-opt">Zoom</span>
     <span class="seg zoom-opt" id="zoom" role="group" aria-label="Zoom">
       <button data-zoom="-1" aria-label="Zoom out" aria-pressed="false">−</button>
@@ -203,7 +204,10 @@
           <kbd>Start</kbd> in a level opens the pause menu.</li>
         <li>Hold <kbd>Tab</kbd> to fast-forward · <kbd>F4</kbd> speed · <kbd>F6</kbd> widescreen · <kbd>F11</kbd> full screen</li>
         <li>Mouse wheel, <kbd>+</kbd>/<kbd>−</kbd> or pinch to zoom · <kbd>0</kbd> normal size</li>
-        <li><b>SNES Mouse</b> (toolbar or <kbd>F2</kbd>): plugs the original mouse in; click the game to use it, <kbd>Esc</kbd> releases the pointer</li>
+        <li><b>Input</b> (toolbar, Options or <kbd>F2</kbd>): <b>SNES Mouse</b> plugs the original mouse in; click the game to use it, <kbd>Esc</kbd> releases the pointer</li>
+        <li><b>Mouse &amp; keyboard</b>: left click a unit to select it (its troop follows), or the tent for more troops ·
+          right click to walk there · middle drag, the screen's edges or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> scroll ·
+          <kbd>Space</kbd> back to the selected unit · <kbd>Esc</kbd> pause · the status bar works as with the SNES Mouse</li>
         <li>Gamepads work too. On touchscreens, on-screen buttons appear.</li>
       </ul>
     </div>
@@ -320,11 +324,11 @@
 
   // ---- speed / music / full screen ----
   const speedButtons = Array.from(document.querySelectorAll("#speed button"));
-  const music = $("music"), wide = $("wide"), mouse = $("mouse");
+  const music = $("music"), wide = $("wide"), input = $("input");
   let speed = parseInt(store.get("speed", "10"), 10) || 10;
   music.checked = store.get("music", "1") === "1";
   wide.checked = store.get("wide", "1") === "1";
-  mouse.checked = store.get("mouse", "0") === "1";
+  input.value = store.get("input", store.get("mouse", "0") === "1" ? "1" : "0");   /* ("mouse": before the choice had three values) */
   function applySettings() {
     speedButtons.forEach((b) => b.setAttribute("aria-pressed", String(parseInt(b.dataset.speed, 10) === speed)));
     $("stage").classList.toggle("wide", wide.checked);   /* the game widens to the stage's shape */
@@ -332,7 +336,8 @@
     Module._kaw_web_set_speed(speed);
     Module._kaw_web_set_music_normal(music.checked ? 1 : 0);
     Module._kaw_web_set_wide(wide.checked ? 1 : 0);
-    Module._kaw_web_set_mouse(mouse.checked ? 1 : 0);
+    if (document.body.classList.contains("faithful") && input.value === "2") input.value = "1";   /* (the original game only: no mouse & keyboard) */
+    Module._kaw_web_set_input(parseInt(input.value, 10));
   }
   applySettings();
   speedButtons.forEach((b) => b.addEventListener("click", () => {
@@ -340,7 +345,7 @@
   }));
   music.addEventListener("change", () => { store.set("music", music.checked ? "1" : "0"); applySettings(); canvas.focus(); });
   wide.addEventListener("change", () => { store.set("wide", wide.checked ? "1" : "0"); applySettings(); canvas.focus(); });
-  mouse.addEventListener("change", () => { store.set("mouse", mouse.checked ? "1" : "0"); applySettings(); canvas.focus(); });
+  input.addEventListener("change", () => { store.set("input", input.value); applySettings(); canvas.focus(); });
 
   // ---- the SNES Mouse: a click on the game captures the pointer (pointer
   // lock must be asked for inside the click); while captured, motion and
@@ -360,14 +365,48 @@
   document.addEventListener("mousemove", (e) => {
     if (mouseOn() && locked()) Module._kaw_web_mouse_input(e.movementX, e.movementY, mouseButtons(e.buttons));
   });
-  canvas.addEventListener("contextmenu", (e) => { if (mouseOn()) e.preventDefault(); });
+  canvas.addEventListener("contextmenu", (e) => { if (mouseOn() || rtsOn()) e.preventDefault(); });
+
+  // ---- mouse & keyboard: the pointer where it is over the game (no capture),
+  // in canvas pixels, and its three buttons ----
+  const rtsOn = () => gameReady && Module._kaw_web_input() === 2;
+  let rtsButtons = 0, rtsInside = false, rtsX = 0, rtsY = 0;
+  function rtsSend() {
+    if (!rtsOn()) return;
+    const r = canvas.getBoundingClientRect();
+    const x = Math.round((rtsX - r.left) * canvas.width / Math.max(1, r.width));
+    const y = Math.round((rtsY - r.top) * canvas.height / Math.max(1, r.height));
+    Module._kaw_web_rts_mouse(x, y, rtsButtons, rtsInside ? 1 : 0);
+  }
+  const rtsMask = (b) => ((b & 1) ? 1 : 0) | ((b & 2) ? 2 : 0) | ((b & 4) ? 4 : 0);   /* the same bits as the game's */
+  canvas.addEventListener("mousedown", (e) => {
+    if (!rtsOn()) return;
+    e.preventDefault();                                   /* (no middle-click autoscroll) */
+    canvas.focus();
+    rtsX = e.clientX; rtsY = e.clientY; rtsButtons = rtsMask(e.buttons); rtsInside = true; rtsSend();
+  });
+  document.addEventListener("mouseup", (e) => { if (rtsOn()) { rtsButtons = rtsMask(e.buttons); rtsSend(); } });
+  document.addEventListener("mousemove", (e) => {
+    if (!rtsOn()) return;
+    rtsX = e.clientX; rtsY = e.clientY; rtsButtons = rtsMask(e.buttons);
+    const r = canvas.getBoundingClientRect();
+    rtsInside = e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
+    rtsSend();
+  });
+  document.documentElement.addEventListener("mouseleave", () => { if (rtsOn()) { rtsInside = false; rtsSend(); } });
+  window.addEventListener("blur", () => { if (rtsOn()) { rtsButtons = 0; rtsInside = false; rtsSend(); } });
+  window.addEventListener("resize", rtsSend);
+  canvas.addEventListener("auxclick", (e) => { if (rtsOn()) e.preventDefault(); });
+  window.addEventListener("keydown", (e) => {            /* W A S D, Space: the game's, not the page's */
+    if (rtsOn() && overlay.hidden && ["w", "a", "s", "d", "W", "A", "S", "D"].includes(e.key)) e.preventDefault();
+  }, { passive: false });
   document.addEventListener("pointerlockchange", () => {
     if (!locked() && gameReady && Module._kaw_web_mouse() === 1) Module._kaw_web_mouse_input(0, 0, 0);   /* buttons up */
   });
-  document.addEventListener("keyup", (e) => {          /* F2 plugs the mouse in / out inside the game */
+  document.addEventListener("keyup", (e) => {          /* F2 changes the input inside the game */
     if (e.key !== "F2" || !gameReady) return;
-    mouse.checked = Module._kaw_web_mouse() === 1;
-    store.set("mouse", mouse.checked ? "1" : "0");
+    input.value = String(Module._kaw_web_input());
+    store.set("input", input.value);
   });
 
   // ---- zoom: buttons, mouse wheel (handled by the game), pinch on the picture ----
@@ -402,7 +441,7 @@
   function kawOption(name, v) {
     if (name === "wide") { wide.checked = !!v; store.set("wide", v ? "1" : "0"); $("stage").classList.toggle("wide", !!v); }
     else if (name === "music") { music.checked = !!v; store.set("music", v ? "1" : "0"); }
-    else if (name === "mouse") { mouse.checked = !!v; store.set("mouse", v ? "1" : "0"); }
+    else if (name === "input") { input.value = String(v); store.set("input", String(v)); }
     else if (name === "fullscreen") setFullscreen(!!v);
   }
 

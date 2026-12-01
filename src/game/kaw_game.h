@@ -47,7 +47,8 @@ double kaw_mouse_view_zoom(Snes *s);
 /* Mouse & keyboard controls, like an RTS (src/game/rts.c, docs/MOUSE.md).
  * Enhanced mode with natives on only, with the SNES Mouse plugged in (the
  * front end plugs it in and sends it no motion: this layer drives it). The
- * front end calls kaw_rts_input before each frame it runs: on, the computer's
+ * front end calls kaw_rts_input before each frame it runs and on each mouse
+ * or key event (presses shorter than a frame count): on, the computer's
  * pointer in the frame (frame pixels at zoom 1 from the frame's top-left,
  * the frame fw game pixels wide at zoom 1; inside = over the window), the
  * buttons and keys held. */

@@ -1,0 +1,140 @@
+// Mouse & keyboard controls test for the web build (headless Chromium via
+// Playwright). usage: node tests/web/rts.cjs <build-web dir> <rom> <out dir>
+// Plays into Training 1 with the joypad, picks "Mouse & keyboard" in the
+// toolbar, then with the browser's own mouse and keyboard events: a click on
+// the tent (unit picking) and on the status bar's troop box (a troop comes
+// out), a click on the king (selected), a right click (he walks there and
+// halts), A held (the camera scrolls), Space (back on the leader), a middle
+// drag (the camera follows the drag), and no context menu.
+const { chromium } = require('playwright');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const [dir, rom, out] = process.argv.slice(2);
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
+const server = http.createServer((req, res) => {
+  const p = path.join(dir, decodeURIComponent(req.url.split('?')[0]) === '/' ? 'index.html' : req.url.split('?')[0]);
+  fs.readFile(p, (err, data) => {
+    if (err) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': types[path.extname(p)] || 'application/octet-stream' });
+    res.end(data);
+  });
+});
+
+const LEADER = 0xFC, CAM_X = 0x9E, CAM_MODE = 0x1646F, KING = 0x091D;
+
+(async () => {
+  await new Promise((r) => server.listen(0, r));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1000, height: 1100 } })).newPage();
+  const logs = [];
+  page.on('pageerror', (e) => logs.push('PAGEERROR ' + e.message));
+  let ok = true;
+  const fail = (m) => { console.log('FAIL: ' + m); ok = false; };
+  const peek = (a) => page.evaluate((a) => Module._kaw_web_peek16(a), a);
+  const s16 = (v) => (v & 0x8000 ? v - 0x10000 : v);
+
+  await page.goto(url);
+  await page.waitForSelector('#actions:not([hidden])', { timeout: 20000 });
+  await page.evaluate(() => localStorage.clear());
+  await page.uncheck('#wide');                 // the game's own 256 x 224 picture (positions below)
+  await page.setInputFiles('#file', rom);
+  await page.waitForSelector('#overlay[hidden]', { state: 'attached', timeout: 10000 });
+  await page.evaluate(() => Module._kaw_web_set_speed(30));
+  for (;;) {
+    const f = await page.evaluate(() => Module._kaw_web_frame_count());
+    if (f > 1600) break;
+    const press = f >= 700 && f <= 1280 && (Math.floor(f) - 700) % 40 < 3;
+    await page.evaluate((p) => Module._kaw_web_set_buttons(p ? 1 << 12 : 0), press);
+    await page.waitForTimeout(5);
+  }
+  await page.evaluate(() => { Module._kaw_web_set_buttons(0); Module._kaw_web_set_speed(10); });
+  for (let i = 0; i < 3; i++) {                // a Start press that landed in the level: resume
+    await page.waitForTimeout(1200);
+    if (await page.evaluate(() => Module._kaw_web_menu_screen()) !== 0xF200) break;
+    await page.evaluate(() => Module._kaw_web_set_buttons(1 << 7));
+    await page.waitForTimeout(120);
+    await page.evaluate(() => Module._kaw_web_set_buttons(0));
+  }
+  if (!(await page.evaluate(() => Module._kaw_web_in_level()))) fail('not in a level');
+
+  await page.selectOption('#input', '2');
+  await page.waitForTimeout(300);
+  if (await page.evaluate(() => Module._kaw_web_input()) !== 2) fail('the toolbar didn\'t choose mouse & keyboard');
+
+  // a point of the game's screen (256 x 224) -> page coordinates, as the
+  // game draws its frame in the canvas (pixels 7:6 wide, letterboxed)
+  const at = (gx, gy) => page.evaluate(([gx, gy]) => {
+    const c = document.getElementById('canvas'), r = c.getBoundingClientRect();
+    const w = c.width, h = c.height, aspect = 256 * 7 / 6 / 224;
+    let dw = w, dh = w / aspect;
+    if (dh > h) { dh = h; dw = h * aspect; }
+    const x0 = (w - dw) / 2, y0 = (h - dh) / 2;
+    const cx = x0 + (gx + 0.5) * dw / 256, cy = y0 + (gy + 0.5) * dh / 224;
+    return [r.left + cx * r.width / w, r.top + cy * r.height / h];
+  }, [gx, gy]);
+  const click = async (gx, gy, button = 'left') => {
+    const [x, y] = await at(gx, gy);
+    await page.mouse.move(x, y);
+    await page.waitForTimeout(100);
+    await page.mouse.down({ button });
+    await page.waitForTimeout(120);
+    await page.mouse.up({ button });
+  };
+
+  const king0 = s16(await peek(KING));
+  const cam0 = s16(await peek(CAM_X));
+  console.log(`king at ${king0}, camera ${cam0}`);
+  await click(195, 100);                       // the tent
+  await page.waitForTimeout(800);
+  if (await peek(CAM_MODE) !== 2) fail(`the tent didn't start unit picking (camera mode ${await peek(CAM_MODE)})`);
+  await page.waitForTimeout(800);
+  await click(128, 208);                       // the troop type's box
+  await page.waitForTimeout(2500);
+  const leader1 = await peek(LEADER);
+  if (leader1 === KING) fail('no troop came out of the tent');
+  await page.screenshot({ path: path.join(out, 'rts_troop.png') });
+  await click(222, 108);                       // the king
+  await page.waitForTimeout(400);
+  if (await peek(LEADER) !== KING) fail(`a click on the king didn't select him (leader ${(await peek(LEADER)).toString(16)})`);
+  await click(150, 108, 'right');              // walk there
+  await page.waitForTimeout(6000);
+  const king1 = s16(await peek(KING));
+  console.log(`king walked to ${king1} (point ${cam0 + 150})`);
+  if (Math.abs(king1 - (cam0 + 150)) > 6) fail(`the right click didn't walk the king to the point (at ${king1})`);
+
+  await page.mouse.move(...(await at(128, 90)));
+  await page.keyboard.down('a');
+  await page.waitForTimeout(700);
+  await page.keyboard.up('a');
+  const cam1 = s16(await peek(CAM_X));
+  if (!(cam1 < cam0 - 30) || await peek(CAM_MODE) !== 7) fail(`A didn't scroll the camera (${cam0} -> ${cam1}, mode ${await peek(CAM_MODE)})`);
+  await page.keyboard.press(' ');
+  await page.waitForTimeout(800);
+  { const m = await peek(CAM_MODE); if (m !== 1) fail(`Space didn't bring the camera back to the leader (camera mode ${m}, x ${s16(await peek(CAM_X))})`); }
+  const cam2 = s16(await peek(CAM_X));
+  const [dx0, dy0] = await at(60, 90), [dx1] = await at(160, 90);
+  await page.mouse.move(dx0, dy0);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(dx1, dy0, { steps: 10 });
+  await page.waitForTimeout(200);
+  await page.mouse.up({ button: 'middle' });
+  const cam3 = s16(await peek(CAM_X));
+  console.log(`middle drag of 100 game pixels: camera ${cam2} -> ${cam3}`);
+  if (Math.abs((cam2 - cam3) - 100) > 4) fail(`the middle drag didn't move the camera with it (${cam2} -> ${cam3})`);
+  const menu = await page.evaluate(() => {
+    const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    return document.getElementById('canvas').dispatchEvent(e);
+  });
+  if (menu) fail('the context menu isn\'t prevented');
+  await page.screenshot({ path: path.join(out, 'rts.png') });
+
+  for (const l of logs) console.log(l);
+  if (logs.length) ok = false;
+  await browser.close();
+  server.close();
+  console.log(ok ? 'RTS TEST PASSED' : 'RTS TEST FAILED');
+  process.exit(ok ? 0 : 1);
+})();

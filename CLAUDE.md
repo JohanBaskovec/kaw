@@ -19,7 +19,7 @@ SNES ports) and the N64 "recomp" projects (static recompilation). See
 ## Current status
 
 **Milestone 3 (translation) in progress; widescreen and zoom done** (`docs/WIDESCREEN.md`);
-SNES Mouse support done (`docs/MOUSE.md`), an improved mouse mode is next;
+SNES Mouse support and mouse & keyboard (RTS-style) controls done (`docs/MOUSE.md`);
 in-game Options / Keys / pause menus done (`docs/MENUS.md`), saves later.
 The whole game runs natively on desktop and web on our own SNES core. Translated C functions (`src/game/`)
 replace original routines one at a time; everything else is still interpreted.
@@ -89,7 +89,8 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/game/menus.c` | In-game menus (main menu entries, Options, Keys, pause) on the game's menu engine |
 | `src/game/pointer.c` | Menu pointer and buttons: the first clean (plain C) subsystem |
 | `src/game/mouse.c` | The SNES Mouse in levels (reading it, the pointer, the arrow) |
-| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/menus.cjs` (Playwright) |
+| `src/game/rts.c` | Mouse & keyboard controls (select, move, free camera) on top of the SNES Mouse |
+| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/menus.cjs`, `web/rts.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |
 | `wrangler.jsonc`, `tools/cloudflare-build.sh` | Web deploy to Cloudflare (Workers static assets); `main` = production |
 
@@ -120,6 +121,7 @@ node tests/web/wide.cjs build-web rom/kaw.sfc work/web
 node tests/web/zoom.cjs build-web rom/kaw.sfc work/web
 node tests/web/mouse.cjs build-web rom/kaw.sfc work/web
 node tests/web/menus.cjs build-web rom/kaw.sfc work/web
+node tests/web/rts.cjs build-web rom/kaw.sfc work/web
 ```
 
 In a fresh cloud container: SDL3 isn't packaged on Ubuntu 24.04, so either let

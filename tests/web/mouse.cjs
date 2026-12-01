@@ -74,7 +74,7 @@ async function diff(page, a, b) {
   await page.waitForTimeout(1000);
 
   // plug the SNES Mouse in
-  await page.check('#mouse');
+  await page.selectOption('#input', '1');
   await page.waitForTimeout(300);
   if (await page.evaluate(() => Module._kaw_web_mouse()) !== 1) fail('the toggle did not plug the mouse in');
   const box = await page.locator('#canvas').boundingBox();
@@ -114,14 +114,14 @@ async function diff(page, a, b) {
   // (a real browser's Esc ends pointer lock; Playwright's synthetic key doesn't)
   await page.evaluate(() => document.exitPointerLock());
   await page.waitForTimeout(300);
-  await page.uncheck('#mouse');
+  await page.selectOption('#input', '0');
   await page.waitForTimeout(300);
   if (await page.evaluate(() => Module._kaw_web_mouse()) !== 0) fail('the toggle did not unplug the mouse');
 
   // plug it in again: a click captures the pointer again, and the page's
   // own path (mousemove's movementX / Y under pointer lock) moves the game's
   // pointer (synthetic events: headless Chromium has no real relative motion)
-  await page.check('#mouse');
+  await page.selectOption('#input', '1');
   await page.waitForTimeout(300);
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 3);
   await page.waitForTimeout(500);
@@ -145,7 +145,7 @@ async function diff(page, a, b) {
   await page2.goto(url);
   await page2.waitForSelector('#actions:not([hidden])', { timeout: 20000 });
   await page2.evaluate(() => localStorage.clear());
-  await page2.check('#mouse');
+  await page2.selectOption('#input', '1');
   await page2.setInputFiles('#file', rom);
   await page2.waitForSelector('#overlay[hidden]', { state: 'attached', timeout: 10000 });
   await page2.waitForTimeout(500);

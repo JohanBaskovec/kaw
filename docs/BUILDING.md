@@ -124,15 +124,17 @@ npx wrangler deploy                # Workers (uses wrangler.jsonc)
 ./build/kaw-headless rom/kaw.sfc -O ...                     # with the in-game menus (Options, pause)
 ./build/kaw-headless rom/kaw.sfc -O -G -i 2000:S ...        # press Start until a level runs, then pause
 ./build/kaw-headless rom/kaw.sfc -D 1350:mem.bin ...        # dump WRAM, VRAM, CGRAM, OAM after a frame
+./build/kaw-headless rom/kaw.sfc -O -l 1 -G -K 1600 -k 1700:150:108:R -k 1704:150:108:- ...   # mouse & keyboard: right click
 ```
 
 ## Tests
 
 | Test | What it checks | Needs |
 |---|---|---|
-| `tests/regress.sh` | Faithful-mode frames haven't changed (hashes in `tests/regress_hashes.txt`); translated code matches the original on all 26 levels; random play doesn't hang; widescreen leaves the game unchanged; in-game menus (Options, pause / resume, back to the main menu) and the mouse's pause and pointer. Runs in parallel, ~3 min on 4 CPUs; `--quick [LEVEL...]` (~35 s): frame hashes, verify on a few levels and the menus | ROM |
+| `tests/regress.sh` | Faithful-mode frames haven't changed (hashes in `tests/regress_hashes.txt`); translated code matches the original on all 26 levels; random play doesn't hang; widescreen leaves the game unchanged; in-game menus (Options, pause / resume, back to the main menu), the mouse's pause and pointer, and the mouse & keyboard controls. Runs in parallel, ~3 min on 4 CPUs; `--quick [LEVEL...]` (~35 s): frame hashes, verify on a few levels and the menus | ROM |
 | `tests/web/menus.cjs` | In-game menus in the browser: Options changes the page's widescreen setting, Keys maps a key, pause / resume, faithful mode has no new menus | ROM, Playwright |
 | `tests/web/smoke.cjs` | Web build: pick ROM, title screen, gameplay, ROM remembered after reload, wrong file rejected | ROM, Playwright |
+| `tests/web/rts.cjs` | Mouse & keyboard in the browser: toolbar Input, the tent and a troop, select, right click walks, A / Space / middle drag move the camera, no context menu | ROM, Playwright |
 | `tests/web/mouse.cjs` | SNES Mouse in the browser: toggle plugs it in, pointer lock, moves reach the game, motion scaled to game pixels | ROM, Playwright |
 | `tests/web/zoom.cjs` | Zoom in the browser: buttons zoom out/in/back, picture at each zoom, 60 fps kept | ROM, Playwright |
 | `tests/web/wide.cjs` | Widescreen in the browser: plays into a level, side columns hold picture, 16:9 stage; off gives 4:3 again | ROM, Playwright |

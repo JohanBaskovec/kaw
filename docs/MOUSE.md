@@ -2,8 +2,10 @@
 
 King Arthur's World supports the **SNES Mouse** (it plugs into port 1, in
 place of the joypad). This port supports it the way the console did, and
-with widescreen or zoom the pointer goes anywhere in the window (below). An
-improved mouse mode (pointing directly, without pointer capture) comes later.
+with widescreen or zoom the pointer goes anywhere in the window (below).
+It also adds a third input, **mouse & keyboard**, which plays like a
+strategy game on a computer: no pointer capture, click a unit to select it,
+right click to send it somewhere (see below).
 
 ## Using it
 
@@ -33,6 +35,47 @@ own pointer (a hand in the menus, an arrow in the levels) and works by
 pointing and clicking. Keyboard and gamepad buttons don't reach the game
 while the mouse is plugged in (there's no joypad in port 1 then, as on the
 console); the front end's own keys (F-keys, zoom, speed) still work.
+
+## Mouse & keyboard (an addition)
+
+The third input (Options > Input "Mouse&KB", the web toolbar's Input
+"Mouse & keyboard", or **F2**, which cycles joypad, SNES Mouse, mouse &
+keyboard; remembered; `KAW_MOUSE=2` on the desktop). Not in faithful mode.
+
+| Control | What it does |
+|---|---|
+| **Left click** a unit | It becomes the leader: its troop follows it. A unit that follows another stands for its troop (the troop's free unit leads, as the game's own unit picking does). The camera goes back to following the leader. |
+| **Left click** the tent | Unit picking, as X on the joypad: the camera goes to the tent and the status bar shows the unit types; click one (left) and a troop of it comes out. |
+| **Right click** | The leader walks towards the point and halts when it gets there (or when it's stopped: a wall, a fight). Clearly above or below it, it also gets the up / down intent (ladders). |
+| **Middle drag**, the window's **edges**, **W A S D** | A free camera, kept where it's left (within the level's limits). |
+| **Space** | The camera follows the leader again. |
+| **Esc** / **Enter** | Pause (the status bar's pause box). |
+| The **status bar** | As with the SNES Mouse: the leader's actions, the unit types, the pause box. |
+| **Menus** | The game's hand pointer sits where the computer's pointer is; click as usual. |
+
+How it works (`src/game/rts.c`): the SNES Mouse stays plugged in, so the
+status bar and the menus run the game's own mouse code, but the front end
+sends it no motion. Instead it passes the window's pointer (in frame
+pixels at zoom 1, the same frame as the whole-window pointer above), the
+three buttons and the keys (`kaw_rts_input`), before each frame and on each
+mouse or key event, so presses shorter than a frame count. When the game
+reads the mouse in a level (`04:BB06`), the pointer is placed where the
+computer's pointer is: over the status bar the left button goes to the
+game's handling (frames with such a click run at the top level, as they
+may wait); over the play area the buttons are taken out and turned into
+the game's own routines: the unit pick of `04:BE8C` (the nearest unit,
+`|dx| + |dy| < 18`, and `04:BF59` for a troop's free unit), unit picking as
+`04:C4BF`, the leader commands `04:BFC1`..`BFFE` (walk left / right, up /
+down intent, halt) and the camera's hold mode (7F:646F = 7, the camera
+moved within `$55`..`$57` and -16..$14C). In menus the menu pointer
+(`0D:ECE0`) is placed at the computer's pointer and the SNES Mouse's buttons
+are the computer's. The game's pointer is hidden over the play area
+(`wide.c`, as for the whole-window pointer), shown over the status bar.
+Only with natives on (the hooks are in translated routines).
+
+Not done: selecting several troops at once (the game has one leader; the
+others follow their own types' leaders), and walking to a point that
+needs a ladder (a right click only gives the intent).
 
 ## How fast the pointer moves
 
@@ -141,6 +184,18 @@ as they are at every setting); the game doesn't change the setting by
 default.
 
 ## Testing
+
+- Mouse & keyboard: `tests/regress.sh` part 6 (`kaw-headless -K FRAME` and
+  `-k FRAME:X:Y:FLAGS`, frame-pixel positions and L R M / w a s d c p held):
+  on level 1 the tent and the status bar give a troop, a click on the king
+  selects him, a right click walks him to the point (x 1942 exactly) and
+  halts him, A / the window's edge / a middle drag (at zoom 2: half the
+  drag) move the camera, Space brings it back, the pause key opens the
+  pause menu, and clicks go through the title to Options.
+  `node tests/web/rts.cjs build-web rom/kaw.sfc work/web` does the same in
+  the browser with its own mouse and keyboard events (the toolbar's Input,
+  the tent, a troop, the king, a right click, A, Space, a middle drag, no
+  context menu).
 
 - `node tests/web/mouse.cjs build-web rom/kaw.sfc work/web`: plays into a
   level with the joypad, plugs the mouse in with the toggle, checks the

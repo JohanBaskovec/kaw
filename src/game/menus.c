@@ -200,10 +200,10 @@ static void options_values(Snes *s, bool force) {
     char t[16];
     switch (o) {
     case KAW_OPT_ZOOM: zoom_text(v, t); break;
-    case KAW_OPT_INPUT: strcpy(t, v ? "Mouse" : "Joypad"); break;
+    case KAW_OPT_INPUT: strcpy(t, v == 2 ? "Mouse&KB" : v ? "Mouse" : "Joypad"); break;
     default: strcpy(t, v ? "On" : "Off"); break;
     }
-    put_text(s, OPT_VALUE_COL, OPT_ROW(o), t, ATTR_TEXT, 6);
+    put_text(s, OPT_VALUE_COL, OPT_ROW(o), t, ATTR_TEXT, o == KAW_OPT_INPUT ? 8 : 6);
     if (!force) upload_text(s);
   }
 }
@@ -328,7 +328,7 @@ static void menu_action(Snes *s) {
     for (int i = 0; i < NZOOMS; i++) if (ZOOMS[i] > z + 1) { set_opt(KAW_OPT_ZOOM, ZOOMS[i]); break; }
     break;
   case ACT_FULLSCREEN: set_opt(KAW_OPT_FULLSCREEN, !opt(KAW_OPT_FULLSCREEN)); break;
-  case ACT_INPUT: set_opt(KAW_OPT_INPUT, !opt(KAW_OPT_INPUT)); break;
+  case ACT_INPUT: set_opt(KAW_OPT_INPUT, (opt(KAW_OPT_INPUT) + 1) % 3); break;   /* joypad, SNES Mouse, mouse & keyboard */
   case ACT_MUSIC: set_opt(KAW_OPT_MUSIC_SPEED, !opt(KAW_OPT_MUSIC_SPEED)); break;
   case ACT_KEYS: show(s, KAW_SCREEN_KEYS); break;
   case ACT_OPTIONS_EXIT: show(s, M.options_return); break;

@@ -230,7 +230,7 @@ int main(int argc, char **argv) {
     kaw_menus_install(s, &fe);
   }
   if (wide) kaw_wide_set(s, wide);
-  else if (nzooms || mouse_view > 0) kaw_wide_install(s);  /* zoom renders need the game layer */
+  else if (nzooms || mouse_view > 0 || rts_from) kaw_wide_install(s);  /* zoom renders need the game layer (and rts.c hides the pointer through it) */
   if (warp_level) {
     static const uint32_t after_reset[] = { 0x0E8066, 0x0E8128, 0x0E8184, 0x0EED66 };
     for (int k = 0; k < 4; k++) snes_set_exec_hook(s, after_reset[k], warp_hook, NULL);

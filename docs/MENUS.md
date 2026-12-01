@@ -7,7 +7,7 @@ pointer, background and fades):
 - **Main menu**: Start, **Load** (greyed: saves come later), Password, Army,
   Sounds, **Options**.
 - **Options**: Widescreen (on / off), Zoom (bigger / smaller arrows: 0.5× to
-  4×), Full screen (on / off), Input (Joypad / SNES Mouse), Music speeds up
+  4×), Full screen (on / off), Input (Joypad / SNES Mouse / mouse & keyboard, shown "Mouse&KB"), Music speeds up
   (on: music follows the game speed; off: normal tempo when sped up), Keys.
 - **Keys**: one row per SNES button with the computer key it's on. Press a
   row's button, then the new key (Esc cancels). A key already used by

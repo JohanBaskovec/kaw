@@ -36,7 +36,7 @@ enum {
 #define CAMERA_MODE 0x7F646F
 #define CAMERA_HOLD 0x7F6471
 #define EDGE 8                  /* frame pixels from the window's edge that scroll */
-#define SCROLL 4                /* camera pixels per frame (keys, edges) */
+#define SCROLL 6                /* camera pixels per game frame (keys, edges; the game runs every other frame) */
 #define PICK_RANGE 0x12         /* as 04:BE8C: |dx| + |dy| below this */
 #define ORDER_STUCK 90          /* a move order gives up when the leader hasn't moved for this long */
 
@@ -52,6 +52,8 @@ static struct {
   bool hud;                     /* the pointer is over the status bar */
   bool free_camera;
   uint64_t level_frame;         /* the frame kaw_rts_frame last ran (0: not in a level) */
+  uint64_t input_frame;         /* the frame count at the last kaw_rts_input */
+  int device_pressed;           /* SNES Mouse buttons pressed since the last frame ran (menus) */
   /* the move order in progress */
   uint16_t order_unit;          /* 0: none */
   int order_x, order_dir, order_last_x, order_still;
@@ -68,10 +70,17 @@ static int16_t sx16(uint16_t v) { return (int16_t)v; }
  * the pause menu) the game reads the SNES Mouse's buttons */
 static bool in_level(Snes *s) { return R.level_frame && snes_frame_count(s) <= R.level_frame + 2; }
 
+/* (front ends call it before each frame and on each mouse or key event, so
+ * presses shorter than a frame count: they're kept until a frame has run) */
 void kaw_rts_input(Snes *s, bool on, double fx, double fy, double fw, bool inside, int buttons, int keys) {
   on = on && snes_native_mode(s) == SNES_NATIVE_ON;
   if (!on) { R.on = false; R.order_unit = 0; R.free_camera = false; R.level_frame = 0; return; }
-  if (!in_level(s)) { R.pressed = R.keys_pressed = 0; R.drag_x = R.drag_y = 0; }
+  uint64_t frame = snes_frame_count(s);
+  if (frame != R.input_frame) {                             /* a frame ran since the last call */
+    R.input_frame = frame;
+    R.device_pressed = 0;
+    if (!in_level(s)) { R.pressed = R.keys_pressed = 0; R.drag_x = R.drag_y = 0; }   /* (not for a level later) */
+  }
   if (!R.on) { R.held = buttons; R.keys = keys; R.pressed = R.keys_pressed = 0; R.last_fx = fx; R.last_fy = fy; }
   R.on = true;
   R.pressed |= buttons & ~R.held;
@@ -84,8 +93,10 @@ void kaw_rts_input(Snes *s, bool on, double fx, double fy, double fw, bool insid
   R.keys = keys;
   R.fx = fx; R.fy = fy; R.fw = fw > 0 ? fw : SNES_WIDTH; R.inside = inside;
   R.last_fx = fx; R.last_fy = fy;
-  /* the SNES Mouse: no motion (the pointer is placed); its buttons in menus */
-  snes_set_mouse(s, 0, 0, 0, in_level(s) ? 0 : buttons & (KAW_RTS_LEFT | KAW_RTS_RIGHT));
+  /* the SNES Mouse: no motion (the pointer is placed); its buttons in menus,
+   * a press held until a frame has seen it */
+  R.device_pressed |= buttons & (KAW_RTS_LEFT | KAW_RTS_RIGHT);
+  snes_set_mouse(s, 0, 0, 0, in_level(s) ? 0 : (buttons & (KAW_RTS_LEFT | KAW_RTS_RIGHT)) | R.device_pressed);
 }
 
 /* in menus: the computer's pointer in the menu screen's coordinates */
@@ -182,7 +193,7 @@ static void select_at(Snes *s, int wx, int wy) {
 /* right click in the play area: the leader walks towards (wx, wy) */
 static void order_to(Snes *s, int wx, int wy) {
   uint16_t leader = dp_get(s, DP_LEADER);
-  if (leader == 0xFFFF || nat_r16(s, CAMERA_MODE) == 2 || dp_get(s, DP_PANEL_STATE)) return;
+  if (leader == 0xFFFF || nat_r16(s, CAMERA_MODE) == 2) return;   /* (not while picking a unit) */
   int lx = sx16(obj(s, leader, 0x00)), ly = sx16(obj(s, leader, 0x04));
   int dx = wx - lx, dy = wy - ly;
   int h = dx >= 8 ? 1 : dx <= -8 ? -1 : 0;
@@ -250,8 +261,8 @@ void kaw_rts_frame(Snes *s) {
   uint8_t buttons = 0, pressed = 0;
   R.level_frame = snes_frame_count(s);
   if (R.hud) {                                              /* (the left button: as the original's clicks) */
-    buttons = (uint8_t)(R.held & KAW_RTS_LEFT);
     pressed = (uint8_t)(R.pressed & KAW_RTS_LEFT);
+    buttons = (uint8_t)((R.held & KAW_RTS_LEFT) | pressed);   /* (a click shorter than a frame) */
     if (R.keys_pressed & KAW_RTS_KEY_PAUSE) { buttons |= KAW_RTS_LEFT; pressed |= KAW_RTS_LEFT; }
   } else {
     int x = sx16(m16(s, M_X)) + sx16(dp_get(s, DP_CAMERA_X));

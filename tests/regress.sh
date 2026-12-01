@@ -10,6 +10,9 @@
 #  5. in-game menus (-O): Options changes a setting, pause / resume, pause /
 #     main menu / new game, the mouse's pause and whole-window pointer, and
 #     random play with the menus (no hangs)
+#  6. mouse & keyboard controls (-K / -k, src/game/rts.c): the tent and the
+#     status bar recruit troops, a click selects, a right click walks to the
+#     point, the camera keys / edges / drag and Space, the pause key, menus
 # The runs are independent: they go through one pool, as many at a time as
 # there are CPUs, and are checked once all have finished (~3 min on 4 CPUs).
 #  --quick [LEVEL...]: only 1 and 2, on the given levels (default 1 6 14) and
@@ -77,6 +80,21 @@ if [ "$mode" != "--quick" ]; then
   # status bar too (docs/MOUSE.md)
   run mouse_pause 300 -O -l 1 -G -M 1600 -n 1900 -i 1610:DR -i 1720:- -i 1750:A -i 1752:-
   run mouse_wide 300 -O -l 1 -G -W 64 -V 0.5 -M 1600 -n 2400 -i 1610:L -i 2000:D -i 2300:- -D 2400:"$out/mouse_wide.bin"
+  # 6. level 1: the king at x 2014 by the tent (screen 222, 108), camera 1792
+  # (the level's right end); the tent at screen 195, 100; the status bar's
+  # fourth box (the troop type) at 128, 208
+  rts="-O -l 1 -G -K 1600 -k 1600:128:90:-"
+  recruit="-k 1620:195:100:L -k 1624:195:100:- -k 1680:128:208:- -k 1700:128:208:L -k 1704:128:208:-"
+  run rts_recruit 300 $rts $recruit -n 2000
+  run rts_select 300 $rts $recruit -k 2000:222:108:- -k 2010:222:108:L -k 2014:222:108:- -n 2050
+  run rts_order 300 $rts -k 1700:150:108:R -k 1704:150:108:- -n 2500
+  run rts_keys 300 $rts -k 1700:128:90:a -k 1760:128:90:- -n 1765
+  run rts_center 300 $rts -k 1700:128:90:a -k 1760:128:90:- -k 1800:128:90:c -k 1804:128:90:- -n 1900
+  run rts_edge 300 $rts -k 1700:2:90:- -n 1760
+  run rts_drag 300 $rts -V 2 -k 1700:100:90:M -k 1710:200:90:M -k 1720:200:90:- -n 1730
+  run rts_pause 300 $rts -k 1700:128:90:p -k 1704:128:90:- -n 1800
+  clicks=""; for f in $(seq 700 40 1100); do clicks="$clicks -k $f:128:112:L -k $((f+3)):128:112:-"; done
+  run rts_menu 300 -O -K 2 $clicks -k 1150:80:172:- -k 1200:80:172:L -k 1206:80:172:- -n 1400
 fi
 wait
 
@@ -125,6 +143,21 @@ if [ "$mode" != "--quick" ]; then
     if grep -q escapes "$out/busy_menus_$level.out"; then echo "level $level: natives abandoned with the menus"; fail=1; fi
   done
   [ $fail = 0 ] && echo "in-game menus: OK"
+  # 6.
+  rts_check() {   # NAME PATTERN WHAT
+    grep -Eq "$2" "$out/$1.out" || { echo "mouse & keyboard: $3 ($(grep -E '^(rts|menus)' "$out/$1.out" | tr '\n' ' '))"; fail=1; }
+  }
+  rts_check rts_recruit "^rts: leader (1[0-9A-F]{3}|0[A-F][0-9A-F]{2}) .* panel 0" "the tent and the status bar didn't give a troop"
+  grep -q "^rts: leader 091D" "$out/rts_recruit.out" && { echo "mouse & keyboard: recruiting left the king the leader"; fail=1; }
+  rts_check rts_select "^rts: leader 091D" "a click on the king didn't select him"
+  rts_check rts_order "^rts: leader 091D at 194[0-4] " "a right click didn't walk the king to the point and halt him"
+  rts_check rts_keys "camera 1[0-6][0-9][0-9] 214 mode 7" "A didn't scroll the camera"
+  rts_check rts_center "camera 1792 214 mode 1" "Space didn't bring the camera back to the leader"
+  rts_check rts_edge "camera 1[0-6][0-9][0-9] 214 mode 7" "the window's edge didn't scroll the camera"
+  rts_check rts_drag "camera 1742 214 mode 7" "a middle drag didn't move the camera by the drag over the zoom"
+  rts_check rts_pause "^menus: screen 61952" "the pause key didn't open the pause menu"
+  rts_check rts_menu "^menus: screen 61440" "clicks didn't reach Options in the main menu"
+  [ $fail = 0 ] && echo "mouse & keyboard: OK"
 fi
 if [ "$mode" = "--busy" ]; then
   for level in $levels; do run busy_verify_$level 1800 -N verify -l $level -n 7000 -R $level $start; done
