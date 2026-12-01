@@ -735,10 +735,50 @@ void kaw_unit_action_end(Snes *s) {
   jump_to(s, 0x0E877D);
 }
 
+/* 0E:B1E2 (the rest of 0E:B199): the tile one to the right must have
+ * attribute bit 0 too (and not be the tile at DB $07DB), the tiles above
+ * the spot and above-left none of bits 0-2 and 15; then the object goes
+ * there (x rounded down to 8, y rounded down to 8 and 16 higher), handler
+ * 0E:B257, timer ($1E) 50, and 0E:B286. Next object. */
+static void random_spot_place(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_ldy(r, rd_dp(r, 0x0C)); op_ldy(r, (uint16_t)(r->y + 1)); op_ldy(r, (uint16_t)(r->y + 1));
+  op_lda(r, rd_abs(r, 0x0000, r->y));
+  op_cmp(r, rd_abs(r, 0x07DB, 0));
+  bool ok = !f_z(r);
+  if (ok) {
+    op_and(r, 0x03FF); op_asl(r); op_tay(r);
+    op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x0001);
+    ok = !f_z(r);
+  }
+  if (ok) {
+    op_ldy(r, rd_dp(r, 0x0C)); op_lda(r, r->y); op_sec(r); op_sbc(r, 0x0200); op_tay(r);
+    wr_dp(r, 0x0C, r->y);
+    op_lda(r, rd_abs(r, 0x0000, r->y)); op_and(r, 0x03FF); op_asl(r); op_tay(r);
+    op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x8007);
+    ok = f_z(r);
+  }
+  if (ok) {
+    op_ldy(r, rd_dp(r, 0x0C)); op_ldy(r, (uint16_t)(r->y - 1)); op_ldy(r, (uint16_t)(r->y - 1));
+    op_lda(r, rd_abs(r, 0x0000, r->y)); op_and(r, 0x03FF); op_asl(r); op_tay(r);
+    op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x8007);
+    ok = f_z(r);
+  }
+  if (ok) {
+    op_lda(r, rd_dp(r, 0x08)); op_and(r, 0xFFF8); wr_f(r, r->x, 0x00, r->a);
+    op_lda(r, rd_dp(r, 0x0A)); op_and(r, 0xFFF8); op_sec(r); op_sbc(r, 0x0010); wr_f(r, r->x, 0x04, r->a);
+    op_lda(r, 0xB257); wr_f(r, r->x, 0x24, r->a);
+    op_lda(r, 0x0032); wr_f(r, r->x, 0x1E, r->a);
+    jsr_keep(r, 0xB286);
+  }
+  regs_leave(r);
+  jump_to(s, 0x0E877D);
+}
+
 /* 0E:B199 (state handler): each frame a random map spot (x < $800, y <
  * $200; dp $08, $0A, its address in dp $0C); when the tile there has
- * attribute bit 0 (and isn't the tile at DB $07DB), the original goes on
- * (0E:B1E2). Next object. */
+ * attribute bit 0 (and isn't the tile at DB $07DB), 0E:B1E2 (above).
+ * Next object. */
 void kaw_random_spot(Snes *s) {
   Cpu *c = &s->cpu;
   uint32_t db = (uint32_t)c->db << 16;
@@ -758,7 +798,7 @@ void kaw_random_spot(Snes *s) {
   c->y = (uint16_t)((tile & 0x03FF) << 1);
   c->a = nat_r16(s, db | (uint16_t)(W_TILE_ATTR + c->y)) & 1;
   nat_nz16(s, c->a);
-  if (c->a) { c->pc = 0xB1E2; return; }
+  if (c->a) { random_spot_place(s); return; }
   jump_to(s, 0x0E877D);
 }
 
