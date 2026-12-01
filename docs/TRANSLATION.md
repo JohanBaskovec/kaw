@@ -146,8 +146,8 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0E:C107` (update) | `kaw_collide` | | the usual empty pair handler (`0E:C249`, an `rts`) and its return path (`rts`, `jmp $c22e`, `rts`, `rtl`) now finish natively |
 | `0E:9638`, `0E:9698`, `0E:D491` | `kaw_sparks`, `kaw_free_when_done2`, `kaw_triple_sparkle` (`effects.c`) | ~370-1,200 / ~5,000-8,800 / ~1,800-2,800 | sparks spread over a box while a countdown lasts (with the original's carries); an object freed when its parts are done; three sparkle chances per frame |
 | `00:801E`, `00:8045`, `00:8038` | `kaw_nmi_entry`, `kaw_nmi_level`, `kaw_nmi_exit` (`vblank.c`) | ~2,800 each (3,000 frames) | the NMI handler's fixed parts: save the registers and jump to the first VBlank part; in a level, streaming only when the main code is behind, else the second part; after the joypad auto-read wait (which stays original: it waits for emulated time), joypad, VBlank count, registers back, `rti`. Verified by instruction count |
-| `0E:8219`, `0E:8236`, `0E:827A` | `kaw_gameplay_first_half`, `kaw_gameplay_second_half`, `kaw_gameplay_next_frame` (`mainloop.c`) | ~900 each per 3,000 frames | **the gameplay loop** between its VBlank waits: each native runs from just after one wait to the next wait loop (jump natives ending at `0E:822F`, `0E:8273`, or the fade-out `0E:828D`); the waits stay original. The second half and `04:C22A` are guarded: a frame where Start or B is newly pressed, or the mouse drives the pointer, runs as original code (the pause and unit actions wait for frames) |
-| `04:C22A` | `kaw_input_frame` (`input.c`) | ~870 per 3,000 frames | per-frame input: status bar counters, newly pressed buttons, the joypad routine (guarded, as above) |
+| `0E:8219`, `0E:8236`, `0E:827A` | `kaw_gameplay_first_half`, `kaw_gameplay_second_half`, `kaw_gameplay_next_frame` (`mainloop.c`) | ~900 each per 3,000 frames | **the gameplay loop** between its VBlank waits: each native runs from just after one wait to the next wait loop (jump natives ending at `0E:822F`, `0E:8273`, or the fade-out `0E:828D`); the waits stay original. On a frame where the input may wait for frames (Start or B newly pressed, a mouse click or the left button held: the pause, unit actions), the second half hands its call to `04:C22A` over, so the input runs at the top level, where the original can wait; the routines it calls still run natively. Verify mode runs such frames as original code (guards), as its reference run can't pass a frame wait |
+| `04:C22A` | `kaw_input_frame` (`input.c`) | ~870 per 3,000 frames | per-frame input: status bar counters, newly pressed buttons, the joypad routine. When the input may wait for frames it runs from its second instruction as original code (reached at the top level, as above) |
 | `0D:F547`, `0D:F5C4`, `0E:9211` | `kaw_blink_tiles`, `kaw_map_offset` (`tiles.c`), `kaw_blink_handler` | ~3,700-5,700 | blinking map tiles: a 2 x 2 block switching between the level as loaded and four other tiles |
 | `0E:BB2F` | `kaw_roll` (`effects.c`) | ~2,400 (level 1) | a rolling object's state handler; only standing still was seen in testing: breaking, slopes and moving hand over to the original |
 | `0E:C005` | `kaw_sound_at` (`effects.c`) | ~50-2,600 | positional sound: volume / pan entry by distance from the view's centre, sent to the sound CPU's ports |
@@ -157,7 +157,7 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0E:DA38` | `kaw_block_draw` (`tiles.c`) | 112 per block | a block of map tiles drawn row by row as its counter rises (54 tile writes a frame through `0E:DBD8`) |
 | `0E:B948`, `0E:8F3A`, `0E:E75F`, `0E:9375` | `kaw_rise`, `kaw_spark_fall` (`effects.c`), `kaw_clear_text` (`hud.c`), `kaw_random_long` | ~1,100-3,100 / ~500-1,000 / ~6-14 / ~14,000 | a rising object; a spark then a fall; clearing the 2 KB text buffer; the random routine's `jsl` entry |
 | `0E:B637`, `0E:B65D`, `0E:B6D8`, `0E:AFFD`, `0E:99C3`, `0E:BB03`, `0E:BB0F`, `0E:C358`, `0E:B81A` (+ `0E:B856`, `0E:B87A`), `0E:D435`, `0E:91A1`, `0E:946C`, `0E:94F9` | `kaw_drift`, `kaw_landed`, `kaw_respawn_wait`, `kaw_unit_wander`, `kaw_maybe_appear`, `kaw_bob_start`, `kaw_bob`, `kaw_countdown_parts`, `kaw_drip` (+ `kaw_drip_setup`, `kaw_drip_spawn`), `kaw_unit_throw`, `kaw_tile_watch`, `kaw_special_meets`, `kaw_special_waits` (`effects.c`) | ~70-9,400 each | more object state handlers: their frequent paths (countdowns, random checks, drifting, bobbing, drips, throws, objects appearing near the view); rarer branches not seen in testing hand over to the original at their first instruction |
-| `04:C48D`, `04:C5C7` | `kaw_joypad_actions`, `kaw_camera_pick` (`input.c`) | ~1,000-1,400 / ~600-900 | the joypad's action and camera-mode-2 checks: their usual "nothing pressed" paths and leaving mode 2 with X; B (unit actions), entering mode 2 and Left / Right in it hand over. Guarded like the joypad routine (B newly pressed: original), since verify's reference run can't pass a frame wait |
+| `04:C48D`, `04:C5C7` | `kaw_joypad_actions`, `kaw_camera_pick` (`input.c`) | ~1,000-1,400 / ~600-900 | the joypad's action and camera-mode-2 checks: their usual "nothing pressed" paths and leaving mode 2 with X; B (unit actions), entering mode 2 and Left / Right in it hand over. Guarded in verify mode only (B newly pressed: original), since verify's reference run can't pass a frame wait |
 | `0E:87F5`, `0E:8EF0`, `0E:9E73`, `0E:9E42`, `0E:9E14`, `0E:D39F`, `0E:B070`, `0E:B199` | `kaw_climb`, `kaw_spark_fall2`, `kaw_unit_recover`, `kaw_unit_pause_chance`, `kaw_unit_knocked`, `kaw_idle_anim`, `kaw_unit_action_end`, `kaw_random_spot` (`effects.c`) | ~150-3,100 | more object handlers: climbing a ladder (leaving it hands over), sparks, recovering, idle animations, end of an action, random map spots; branches not seen in testing hand over |
 | `0D:EECA`, `0D:EF17`, `0D:EF4B`, `0D:EC3C`, `0D:EC1B` | `kaw_panel_rebuild`, `kaw_panel_blank_pictures`, `kaw_panel_boxes`, `kaw_text_upload`, `kaw_scene_setup_grid` (`loading.c`) | once per level | the status bar panel's graphics and boxes rebuilt (copy loops), the text buffer to VRAM, the occupancy grid cleared (a jump native ending before `0D:EAEA`, which waits for frames, as `0D:EB5C`'s decompression does) |
 | `04:CCD8`, `04:CD68`, `00:802E`, `00:8344` | `kaw_table_idle`, `kaw_nmi_end`, `kaw_vblank_job` | each frame | single instructions run every frame: the per-frame tables' idle state (`rtl`), the VBlank end's `rep #$30` and its job dispatch (`jmp ($0090)`) |
@@ -181,7 +181,7 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `00:80DB`, `00:82D0`, `00:83A9`, `00:8347`, `00:8377` | `kaw_vblank_*` (`vblank.c`) | ~19,000 / ~19,000 / ~6,700 / 15 / 51 | the VBlank handler's uploads: level rows (23 DMAs) and sprites, streaming, status bar; same register writes in the same order (the core charges DMA time on `$420B` from native code too); the widescreen hooks run at their points (`nat_exec_hooks`); `00:8478` (parallax scroll) folded in. The entry and the end are listed above |
 | `0E:8778`, `0E:878A` | `kaw_run_handler2`, `kaw_object_done` (`effects.c`) | ~540,000 / ~15 | the object loop's stubs: run the secondary handler (indirect jump: verified by instruction count, `snes_set_native_steps`); object done |
 | `04:D200`, `04:CBC1`, `04:CCD9`, `0E:E258`, `0F:EB33`, `0E:FCB1`, `0F:F3E1`, `0E:9360`, `0E:84F3` | (`mainloop.c`, `timers.c`) | ~1,500 per level each | small routines the gameplay loop calls each frame (unit selection, two dispatch tables, call wrappers, the camera's map address, scroll values, counters) |
-| `04:C356` | `kaw_joypad` (`input.c`) | ~28,000 | the joypad in a level (the rest of `04:C33F` after its pause check): camera scroll with L / R, Y, A + left / right (unit type), left / right, up / down, then `04:C48D`. Guarded (`snes_set_native_guard`): when B is newly pressed it runs as original code, because `04:C48D` can then start a unit action that waits for frames |
+| `04:C356` | `kaw_joypad` (`input.c`) | ~28,000 | the joypad in a level (the rest of `04:C33F` after its pause check): camera scroll with L / R, Y, A + left / right (unit type), left / right, up / down, then `04:C48D`. When B is newly pressed, `04:C48D` (or `04:C5C7`) can start a unit action that waits for frames: the call is handed over (its return address pushed, PC set), and in verify mode the frame runs as original code (guard) |
 | `04:D046` | `kaw_hud_counts` | ~4,900 (4 busy levels) | status bar unit counters (two digit tiles each); written clean from the start (names, no flag emulation, exact A/X/Y/flags at exit for the original routine that follows); both paths shown exercised by planted bugs. The first piece of the "no interpreter" order (a per-frame callee) |
 | `0E:B309` | `kaw_turn_at_edge` | ~195,000 | handler tail: turn at walls / gaps (jump-entered) |
 | `0E:8D29`, `0E:88BA` | `kaw_move`, `kaw_fly` | ~134,000 / ~5,700 | position += velocity; flying-object handler |
@@ -248,6 +248,15 @@ native code's call to original code runs 50M instructions, the core reports
 it (it's almost always such a wait); this is how the B-button path above was
 found.
 
+A guard can be needed by verify mode only: the input routine and the
+gameplay loop hand a frame that may wait (Start, B, a mouse click) over to
+the original **at the top level** (the call's return address pushed, PC set,
+in each native from the outermost one down), so the original waits there
+and its callees still run natively; their guards decline such frames in
+verify mode alone (`snes_native_mode`). Checked: with natives on, memory
+after 5,000 frames of random play is the same as with the guards (only
+leftover bytes below the stack differ), joypad and mouse.
+
 **Measuring**: `profile.py` counts DMA time apart (the core counts it,
 whether interpreted or native code started the transfer; profiles end with
 that count) and treats the auto-read wait like the VBlank waits (idle).
@@ -271,7 +280,7 @@ there, which is dominated by a few hot routines. *Coverage by code* is
 different: `tools/analysis/coverage.py` compares profiles with natives off
 and on (same inputs) and counts the instructions the game runs that still
 run as original code. From boot through the title, menus and all 26 levels
-with random play (plus three mouse sessions): **about 61% of the
+with random play (plus three mouse sessions): **about 62% of the
 instructions used are translated** (57% in the mouse sessions). Boot, the
 title, menus, cutscenes, the mouse in levels, the pause, unit actions and
 most of level loading are still original. About 140 routines have natives,

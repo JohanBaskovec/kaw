@@ -138,6 +138,7 @@ void kaw_mouse_scroll(Snes *s);       /* 04:BB59 (an enhancement) */
 void kaw_joypad_actions(Snes *s);     /* 04:C48D */
 void kaw_camera_pick(Snes *s);        /* 04:C5C7 */
 bool kaw_input_frame_guard(Snes *s);
+bool kaw_input_may_wait(Snes *s);
 void kaw_gameplay_first_half(Snes *s);  /* 0E:8219, gameplay loop */
 void kaw_gameplay_second_half(Snes *s); /* 0E:8236 */
 void kaw_gameplay_next_frame(Snes *s);  /* 0E:827A */

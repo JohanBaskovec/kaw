@@ -57,9 +57,15 @@ static void dp_add(Snes *s, int off, uint16_t m, bool sub) {
 /* lda $f8 ; ora #bit ; sta $f8 (the button is now held) */
 static void hold(Snes *s, uint16_t bit) { s->cpu.a = nz(s, (uint16_t)(dp_get(s, DP_JOY_HELD) | bit)); dp_set(s, DP_JOY_HELD, s->cpu.a); }
 
-/* the joypad routine runs as original code when B is newly pressed: then
- * 04:C48D may start a unit action (0E:9302) that waits for frames */
-bool kaw_joypad_guard(Snes *s) { return !(dp_get(s, DP_JOY) & SNES_PAD_B); }
+/* B newly pressed: 04:C48D (or 04:C5C7) may start a unit action (0E:9302)
+ * that waits for frames. The natives hand that over to the original, at the
+ * top level (see kaw_input_may_wait); only verify mode, whose reference run
+ * can't wait for frames, runs such frames as original code. */
+bool kaw_joypad_guard(Snes *s) {
+  return snes_native_mode(s) != SNES_NATIVE_VERIFY || !(dp_get(s, DP_JOY) & SNES_PAD_B);
+}
+
+static void push16(Snes *s, uint16_t v) { nat_push8(s, (uint8_t)(v >> 8)); nat_push8(s, (uint8_t)v); }
 
 /* 04:C356: the joypad, in a level (the rest of 04:C33F, jsr, each frame).
  * 04:C33F itself (original) first keeps only newly pressed buttons in dp $F6
@@ -81,7 +87,10 @@ void kaw_joypad(Snes *s) {
   if (c->x == 0xFFFF) { c->pc = 0xC35D; return; }        /* no leader (never seen: original) */
   uint16_t mode = c->a = wram_get(s, W_CAMERA_MODE);
   cmp_imm(s, mode, 2);
-  if (mode == 2) { nat_call_near(s, 0xC5C7); nat_rts(s); return; }
+  if (mode == 2) {
+    if (dp_get(s, DP_JOY) & SNES_PAD_B) { push16(s, 0xC3C1); c->pc = 0xC5C7; return; }   /* (jsr $c5c7 at C3BF: hand over) */
+    nat_call_near(s, 0xC5C7); nat_rts(s); return;
+  }
   if (mode == 1) {                                       /* (cmp #1 matched: C=1, Z=1) */
     cmp_imm(s, mode, 1);
     c->a = nz(s, dp_get(s, DP_JOY) & 0x0030);            /* L / R */
@@ -129,29 +138,38 @@ void kaw_joypad(Snes *s) {
     if (c->a) { nat_call_long(s, 0x04BFE1); hold(s, SNES_PAD_UP); }
     else { nat_call_long(s, 0x04BFE5); hold(s, SNES_PAD_DOWN); }
   }
+  if (dp_get(s, DP_JOY) & SNES_PAD_B) { push16(s, 0xC48B); c->pc = 0xC48D; return; }     /* (jsr $c48d at C489: hand over) */
   nat_call_near(s, 0xC48D);
   nat_rts(s);
 }
 
-/* Whether a gameplay frame's input can run natively. Joypad (W_POINTER_MODE
+/* Whether a gameplay frame's input may reach code that waits for frames. Joypad (W_POINTER_MODE
  * = 0): neither Start (the pause) nor B (a unit action, 0E:9302) newly
  * pressed, as 04:C33F computes it (DP_JOY & ~DP_JOY_HELD). SNES Mouse (mode
  * 1, already seen): the buttons as 04:C15C will read them from the auto-read
  * unchanged since last frame and the left one not held (a left click can
  * start a unit action, and holding it while picking a unit runs 04:C636).
  * Those wait for frames, which native code can't. */
-bool kaw_input_frame_guard(Snes *s) {
+bool kaw_input_may_wait(Snes *s) {
   uint16_t mode = wram_get(s, W_POINTER_MODE);
   if (mode == 0) {
     uint16_t fresh = (uint16_t)(dp_get(s, DP_JOY) & ~dp_get(s, DP_JOY_HELD));
-    return !(fresh & (SNES_PAD_START | SNES_PAD_B));
+    return fresh & (SNES_PAD_START | SNES_PAD_B);
   }
-  if (mode != 1) return false;
+  if (mode != 1) return true;
   uint32_t db = (uint32_t)s->cpu.db << 16;
   uint8_t raw = nat_r8(s, 0x004218);
-  if ((raw & 0x0F) != 1 || !nat_r8(s, db | 0x1FB4) || (nat_r8(s, 0x004212) & 1)) return false;
+  if ((raw & 0x0F) != 1 || !nat_r8(s, db | 0x1FB4) || (nat_r8(s, 0x004212) & 1)) return true;
   uint8_t b = (uint8_t)(((raw >> 7) & 1) << 1 | ((raw >> 6) & 1));
-  return b == nat_r8(s, db | 0x1FBC) && !(b & 1);
+  return b != nat_r8(s, db | 0x1FBC) || (b & 1);
+}
+/* Verify mode runs such frames as original code (its reference run can't
+ * wait for frames). Otherwise the input routine and the gameplay loop hand
+ * them over to the original at the top level (kaw_input_frame,
+ * kaw_gameplay_second_half), where it can wait, and the routines it calls
+ * still run natively. */
+bool kaw_input_frame_guard(Snes *s) {
+  return snes_native_mode(s) != SNES_NATIVE_VERIFY || !kaw_input_may_wait(s);
 }
 
 /* 04:C22A (jsl, each gameplay frame; guarded by kaw_input_frame_guard): the
@@ -162,6 +180,11 @@ bool kaw_input_frame_guard(Snes *s) {
 void kaw_input_frame(Snes *s) {
   Cpu *c = &s->cpu;
   uint8_t p0 = c->p;
+  if (kaw_input_may_wait(s)) {                             /* (reached at the top level: see the guard) */
+    nat_push8(s, p0);                                      /* php, then the original goes on */
+    c->pc = 0xC22B;
+    return;
+  }
   nat_call_long(s, 0x04D0C6);
   if (nz(s, wram_get(s, W_POINTER_MODE))) {                /* the mouse (mode 1; the guard keeps mode 2 out) */
     cmp_imm(s, 1, 0x0002);

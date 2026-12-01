@@ -233,7 +233,8 @@ static void gameplay_first_half(Snes *s) {
 }
 void kaw_gameplay_first_half(Snes *s) { gameplay_first_half(s); }
 
-/* 0E:8236 (after the first VBlank; guarded like 04:C22A): input, the two
+/* 0E:8236 (after the first VBlank; guarded like 04:C22A, and handing the
+ * input over when it may wait for frames): input, the two
  * per-frame table jumps, the status bar panel and HUD, 0E:E258, the camera,
  * 0E:FCB5, all objects (0E:875F), lists, the occupancy grid; when the level
  * has ended (W_OUTCOME) on to the fade-out (0E:828D); else sprites, the
@@ -241,6 +242,14 @@ void kaw_gameplay_first_half(Snes *s) { gameplay_first_half(s); }
  * second VBlank (0E:8273). */
 void kaw_gameplay_second_half(Snes *s) {
   Cpu *c = &s->cpu;
+  if (kaw_input_may_wait(s)) {
+    /* the input may wait for frames (the pause, a unit action): its call
+     * (jsl at 0E:8236) is handed over, so it runs at the top level; the
+     * original loop goes on after it (its callees still run natively) */
+    nat_push8(s, 0x0E); nat_push8(s, 0x82); nat_push8(s, 0x39);
+    c->pb = 0x04; c->pc = 0xC22A;
+    return;
+  }
   nat_call_long(s, 0x04C22A);
   nat_call_long(s, 0x04CBC1);
   nat_call_long(s, 0x04CCD9);
