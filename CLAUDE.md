@@ -90,7 +90,7 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/game/pointer.c` | Menu pointer and buttons: the first clean (plain C) subsystem |
 | `src/game/mouse.c` | The SNES Mouse in levels (reading it, the pointer, the arrow) |
 | `src/game/rts.c` | Mouse & keyboard controls (select, move, free camera) on top of the SNES Mouse |
-| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/menus.cjs`, `web/rts.cjs` (Playwright) |
+| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/menus.cjs`, `web/rts.cjs`, `web/touch.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |
 | `wrangler.jsonc`, `tools/cloudflare-build.sh` | Web deploy to Cloudflare (Workers static assets); `main` = production |
 
@@ -122,6 +122,7 @@ node tests/web/zoom.cjs build-web rom/kaw.sfc work/web
 node tests/web/mouse.cjs build-web rom/kaw.sfc work/web
 node tests/web/menus.cjs build-web rom/kaw.sfc work/web
 node tests/web/rts.cjs build-web rom/kaw.sfc work/web
+node tests/web/touch.cjs build-web rom/kaw.sfc work/web
 ```
 
 In a fresh cloud container: SDL3 isn't packaged on Ubuntu 24.04, so either let

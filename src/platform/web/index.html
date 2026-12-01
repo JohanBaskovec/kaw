@@ -51,7 +51,17 @@
   .seg button { background: transparent; color: var(--fg); border-radius: 0; padding: 6px 12px; font-weight: 500; }
   .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
   .toolbar label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
-  body.touch .mouse-opt { display: none; }
+  /* touch controls (Input "Touch"): the on-screen pad goes; the long press shows a ring filling up */
+  body.touch-rts .pad { display: none !important; }
+  canvas { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  body.touch-rts canvas { touch-action: none; }
+  .lp { position: fixed; z-index: 6; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%;
+    border: 4px solid rgba(255, 236, 90, 0.95); box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55), inset 0 0 0 2px rgba(0, 0, 0, 0.55);
+    pointer-events: none; display: none; }
+  .lp.on { display: block; animation: lp-fill 300ms linear forwards; }
+  .lp.fire { display: block; animation: lp-fire 220ms ease-out forwards; }
+  @keyframes lp-fill { from { transform: scale(1.7); opacity: 0.3; } to { transform: scale(0.8); opacity: 1; } }
+  @keyframes lp-fire { from { transform: scale(0.8); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
   .toolbar .fs { background: transparent; color: var(--fg); border: 1px solid var(--border); padding: 6px 12px; font-weight: 500; }
 
   /* ---- on-screen pad (touch devices only) ----
@@ -133,6 +143,7 @@
 
   <div class="stage" id="stage">
     <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+    <div class="lp" id="lp"></div>
     <div class="overlay" id="overlay">
       <p id="prompt">Loading…</p>
       <div id="actions" hidden>
@@ -155,7 +166,7 @@
     </span>
     <label><input type="checkbox" id="music" checked> Music at normal speed</label>
     <label class="wide-opt"><input type="checkbox" id="wide" checked> Widescreen</label>
-    <label class="mouse-opt" title="Joypad: keyboard or gamepad. SNES Mouse: the original mouse (click the game to use it; Esc releases the pointer). Mouse &amp; keyboard: like a strategy game on a computer (left click selects, right click moves, WASD scrolls).">Input
+    <label class="mouse-opt" title="Joypad: keyboard or gamepad. SNES Mouse: the original mouse (click the game to use it; Esc releases the pointer). Mouse &amp; keyboard: like a strategy game on a computer (left click selects, right click moves, WASD scrolls). Touch (phones and tablets): tap selects, long press moves, drag scrolls, pinch zooms.">Input
       <select id="input"><option value="0">Joypad</option><option value="1">SNES Mouse</option><option value="2" class="rts-opt">Mouse &amp; keyboard</option></select></label>
     <span class="zoom-opt">Zoom</span>
     <span class="seg zoom-opt" id="zoom" role="group" aria-label="Zoom">
@@ -208,6 +219,8 @@
         <li><b>Mouse &amp; keyboard</b>: left click a unit to select it (its troop follows), or the tent for more troops ·
           right click to walk there · middle drag, the screen's edges or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> scroll ·
           <kbd>Space</kbd> back to the selected unit · <kbd>Esc</kbd> pause · the status bar works as with the SNES Mouse</li>
+        <li><b>Touch</b> (phones and tablets, Input in the toolbar): tap selects (units, the tent, the status bar) ·
+          long press walks the selected unit there · drag scrolls · pinch zooms</li>
         <li>Gamepads work too. On touchscreens, on-screen buttons appear.</li>
       </ul>
     </div>
@@ -325,10 +338,16 @@
   // ---- speed / music / full screen ----
   const speedButtons = Array.from(document.querySelectorAll("#speed button"));
   const music = $("music"), wide = $("wide"), input = $("input");
+  const isTouch = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window || navigator.maxTouchPoints > 0;
+  if (isTouch) {                    // no pointer lock on a phone: no SNES Mouse; the third input is "Touch"
+    const o = input.querySelector('option[value="1"]'); if (o) o.remove();
+    input.querySelector('option[value="2"]').textContent = "Touch";
+  }
   let speed = parseInt(store.get("speed", "10"), 10) || 10;
   music.checked = store.get("music", "1") === "1";
   wide.checked = store.get("wide", "1") === "1";
   input.value = store.get("input", store.get("mouse", "0") === "1" ? "1" : "0");   /* ("mouse": before the choice had three values) */
+  if (isTouch && input.value !== "2") input.value = "0";
   function applySettings() {
     speedButtons.forEach((b) => b.setAttribute("aria-pressed", String(parseInt(b.dataset.speed, 10) === speed)));
     $("stage").classList.toggle("wide", wide.checked);   /* the game widens to the stage's shape */
@@ -336,7 +355,9 @@
     Module._kaw_web_set_speed(speed);
     Module._kaw_web_set_music_normal(music.checked ? 1 : 0);
     Module._kaw_web_set_wide(wide.checked ? 1 : 0);
-    if (document.body.classList.contains("faithful") && input.value === "2") input.value = "1";   /* (the original game only: no mouse & keyboard) */
+    if (document.body.classList.contains("faithful") && input.value === "2") input.value = isTouch ? "0" : "1";   /* (the original game only: no mouse & keyboard) */
+    document.body.classList.toggle("touch-rts", isTouch && input.value === "2");
+    Module._kaw_web_set_touch(isTouch ? 1 : 0);
     Module._kaw_web_set_input(parseInt(input.value, 10));
   }
   applySettings();
@@ -370,6 +391,7 @@
   // ---- mouse & keyboard: the pointer where it is over the game (no capture),
   // in canvas pixels, and its three buttons ----
   const rtsOn = () => gameReady && Module._kaw_web_input() === 2;
+  let lastTouch = -1e9;                 // browsers send mouse events after a tap too: not those
   let rtsButtons = 0, rtsInside = false, rtsX = 0, rtsY = 0;
   function rtsSend() {
     if (!rtsOn()) return;
@@ -380,14 +402,14 @@
   }
   const rtsMask = (b) => ((b & 1) ? 1 : 0) | ((b & 2) ? 2 : 0) | ((b & 4) ? 4 : 0);   /* the same bits as the game's */
   canvas.addEventListener("mousedown", (e) => {
-    if (!rtsOn()) return;
+    if (!rtsOn() || performance.now() - lastTouch < 700) return;
     e.preventDefault();                                   /* (no middle-click autoscroll) */
     canvas.focus();
     rtsX = e.clientX; rtsY = e.clientY; rtsButtons = rtsMask(e.buttons); rtsInside = true; rtsSend();
   });
-  document.addEventListener("mouseup", (e) => { if (rtsOn()) { rtsButtons = rtsMask(e.buttons); rtsSend(); } });
+  document.addEventListener("mouseup", (e) => { if (rtsOn() && performance.now() - lastTouch >= 700) { rtsButtons = rtsMask(e.buttons); rtsSend(); } });
   document.addEventListener("mousemove", (e) => {
-    if (!rtsOn()) return;
+    if (!rtsOn() || performance.now() - lastTouch < 700) return;
     rtsX = e.clientX; rtsY = e.clientY; rtsButtons = rtsMask(e.buttons);
     const r = canvas.getBoundingClientRect();
     rtsInside = e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
@@ -442,12 +464,11 @@
   function kawOption(name, v) {
     if (name === "wide") { wide.checked = !!v; store.set("wide", v ? "1" : "0"); $("stage").classList.toggle("wide", !!v); }
     else if (name === "music") { music.checked = !!v; store.set("music", v ? "1" : "0"); }
-    else if (name === "input") { input.value = String(v); store.set("input", String(v)); }
+    else if (name === "input") { input.value = String(v); store.set("input", String(v)); document.body.classList.toggle("touch-rts", isTouch && v === 2); }
     else if (name === "fullscreen") setFullscreen(!!v);
   }
 
   // ---- on-screen pad ----
-  const isTouch = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window || navigator.maxTouchPoints > 0;
   if (isTouch) document.body.classList.add("touch");
   const BITS = { B: 1 << 15, Y: 1 << 14, SELECT: 1 << 13, START: 1 << 12, U: 1 << 11, D: 1 << 10, L_DIR: 1 << 9,
                  R_DIR: 1 << 8, A: 1 << 7, X: 1 << 6, L: 1 << 5, R: 1 << 4 };
@@ -513,6 +534,65 @@
   window.addEventListener("pointerup", onUp);
   window.addEventListener("pointercancel", onUp);
   pad.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  // ---- touch controls (Input "Touch"): a tap is a left click, a long press a right click, a
+  // drag a middle drag (the camera follows the finger), a second finger starts the pinch
+  // (zoom, above) and cancels all of these. There's no hover on a touchscreen, so the
+  // pointer is never "inside" the window (no edge scrolling from where a finger was). ----
+  const LONG_PRESS_MS = 450, SLOP = 10, RING_DELAY_MS = 150;
+  const lp = $("lp");
+  const fingers = new Map();            // pointerId -> { x0, y0, x, y, state: wait | pan | done, timer, ringTimer }
+  let multi = false;                    // a second finger came: nothing more until all are up
+  function touchSend(x, y, buttons) { rtsX = x; rtsY = y; rtsButtons = buttons; rtsInside = false; rtsSend(); }
+  function ringShow(x, y, cls) { lp.style.left = x + "px"; lp.style.top = y + "px"; lp.className = "lp " + cls; }
+  function ringHide() { lp.className = "lp"; }
+  function fingerEnd(f) { clearTimeout(f.timer); clearTimeout(f.ringTimer); }
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch" || !rtsOn()) return;
+    e.preventDefault();
+    lastTouch = performance.now();
+    if (fingers.size >= 1 || multi) {                      // a second finger: a pinch (or a leftover gesture)
+      multi = true;
+      fingers.forEach((f) => { fingerEnd(f); if (f.state === "pan") touchSend(f.x, f.y, 0); f.state = "done"; });
+      ringHide();
+      fingers.set(e.pointerId, { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, state: "done" });
+      return;
+    }
+    const f = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, state: "wait" };
+    f.ringTimer = setTimeout(() => { if (f.state === "wait") ringShow(f.x0, f.y0, "on"); }, RING_DELAY_MS);
+    f.timer = setTimeout(() => {                           // held still: a right click there
+      if (f.state !== "wait") return;
+      f.state = "done";
+      touchSend(f.x0, f.y0, 2); touchSend(f.x0, f.y0, 0);
+      if (navigator.vibrate) navigator.vibrate(15);
+      ringShow(f.x0, f.y0, "fire");
+    }, LONG_PRESS_MS);
+    fingers.set(e.pointerId, f);
+  }, { passive: false });
+  window.addEventListener("pointermove", (e) => {
+    const f = fingers.get(e.pointerId);
+    if (!f || e.pointerType !== "touch") return;
+    lastTouch = performance.now();
+    f.x = e.clientX; f.y = e.clientY;
+    if (f.state === "wait" && Math.hypot(f.x - f.x0, f.y - f.y0) > SLOP) {   // moved: a drag, from where it began
+      fingerEnd(f); ringHide();
+      f.state = "pan";
+      touchSend(f.x0, f.y0, 4);
+    }
+    if (f.state === "pan") touchSend(f.x, f.y, 4);
+  });
+  function touchUp(e, cancelled) {
+    const f = fingers.get(e.pointerId);
+    if (!f) return;
+    lastTouch = performance.now();
+    fingers.delete(e.pointerId);
+    fingerEnd(f);
+    if (f.state === "wait") { ringHide(); if (!cancelled) { touchSend(f.x, f.y, 1); touchSend(f.x, f.y, 0); } }   // a tap
+    else if (f.state === "pan") touchSend(f.x, f.y, 0);
+    if (fingers.size === 0) multi = false;
+  }
+  window.addEventListener("pointerup", (e) => touchUp(e, false));
+  window.addEventListener("pointercancel", (e) => touchUp(e, true));
 
   window.Module = {
     canvas: canvas,

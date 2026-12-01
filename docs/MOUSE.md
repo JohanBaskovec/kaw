@@ -79,6 +79,32 @@ crosshair has its corner at the object, so in this mode it's placed 8
 pixels up and left to be centred on the point that clicks.
 Only with natives on (the hooks are in translated routines).
 
+### Touch (phones and tablets, web)
+
+On a touch device the web page's Input has two values, Joypad (the on-screen
+pad, as before; the default) and **Touch**, the same controls with fingers
+(the SNES Mouse isn't offered: it needs the pointer captured, which a phone
+can't do). In Touch mode the on-screen pad is hidden.
+
+| Gesture | Same as |
+|---|---|
+| **Tap** | left click: a unit, the tent, the status bar |
+| **Long press** (450 ms, finger still) | right click: the leader walks there. A ring fills at the finger from 150 ms on and pops when the order is given (and the phone buzzes where it can) |
+| **One-finger drag** | middle drag: the camera follows the finger |
+| **Pinch** | the zoom (as before) |
+
+A second finger cancels the first finger's tap, long press or drag, and
+nothing happens until all fingers are up, so a pinch can't select or order.
+A finger never counts as "at the window's edge" (no hover on a touchscreen,
+so no edge scrolling from where one was). Browsers send mouse events after a
+tap too: those are ignored for 700 ms. The page does this with pointer events
+on the canvas (`index.html`) and sends them through the same
+`kaw_web_rts_mouse` as the mouse; `kaw_web_set_touch` tells the game it's a
+touch device (the hint at the start, and the in-game Input option skips the
+SNES Mouse). `node tests/web/touch.cjs` drives it with touch events on a
+phone emulation: tap on the tent, a troop, the king, a long press with the
+ring, a drag, a pinch that must not select anything.
+
 Unit picking and the leader: the game makes the status bar's unit icons
 select a unit but leaves the tent's panel open, so the bar kept showing the
 recruits for the unit just chosen. Here, a click on a unit, on the tent or
@@ -208,6 +234,7 @@ default.
 
 ## Testing
 
+- Touch: `node tests/web/touch.cjs build-web rom/kaw.sfc work/web` (above).
 - Mouse & keyboard: `tests/regress.sh` part 6 (`kaw-headless -K FRAME` and
   `-k FRAME:X:Y:FLAGS`, frame-pixel positions and L R M / w a s d c p held):
   on level 1 the tent and the status bar give a troop, a click on the king

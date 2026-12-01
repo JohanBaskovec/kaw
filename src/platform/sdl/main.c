@@ -63,6 +63,8 @@ typedef struct {
   bool running;            /* a ROM is loaded */
   bool square_pixels;
   bool mouse_mode;         /* the SNES Mouse is plugged in (port 1) */
+  bool touch;              /* a touch device (the web page says so): "Touch" instead of the keyboard hints,
+                              and no SNES Mouse (it needs the pointer captured) */
   bool rts;                /* mouse & keyboard controls (src/game/rts.c): the
                               SNES Mouse plugged in, driven by the window's pointer */
   int start_input;         /* the input chosen before the game starts (0, 1, 2) */
@@ -204,6 +206,7 @@ EMSCRIPTEN_KEEPALIVE void kaw_web_set_mouse(int on) {
 }
 /* the SNES Mouse (1) captures the pointer; mouse & keyboard (2) doesn't */
 EMSCRIPTEN_KEEPALIVE int kaw_web_mouse(void) { return app.mouse_mode && !app.rts; }
+EMSCRIPTEN_KEEPALIVE void kaw_web_set_touch(int on) { app.touch = on != 0; }
 /* the input: 0 joypad, 1 SNES Mouse, 2 mouse & keyboard. Before the game
  * starts it's only noted: start_rom applies it. */
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_input(int v) {
@@ -331,7 +334,8 @@ static void set_mouse_mode(bool on) {
 static void update_cursor(void);
 static void set_input(int v) {
   if (v < 0 || v > 2) v = 0;
-  if (v == 2 && app.faithful) v = 1;
+  if (v == 1 && app.touch) v = 2;             /* (no SNES Mouse on a touch device) */
+  if (v == 2 && app.faithful) v = app.touch ? 0 : 1;
   bool rts = v == 2;
   if (rts != app.rts) {
     app.rts = rts;
@@ -342,7 +346,8 @@ static void set_input(int v) {
     snes_set_device(app.snes, 0, SNES_DEVICE_MOUSE);
     capture_mouse(false);
     snes_set_mouse(app.snes, 0, 0, 0, 0);
-    show_message("Mouse & keyboard: left click selects, right click moves, WASD scrolls", 5);
+    show_message(app.touch ? "Touch: tap selects, long press moves, drag scrolls, pinch zooms"
+                           : "Mouse & keyboard: left click selects, right click moves, WASD scrolls", 5);
   } else if ((v == 1) != app.mouse_mode || v == 1) {
     set_mouse_mode(v == 1);
   }

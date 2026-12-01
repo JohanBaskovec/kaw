@@ -8,7 +8,8 @@ directly on modern hardware instead of through an emulator.
 > own SNES core, and most of its logic is translated to C. Widescreen works at any
 > window shape, with smooth zoom from 0.5× to 4× ([docs/WIDESCREEN.md](docs/WIDESCREEN.md)),
 > and the SNES Mouse works with your computer's mouse, or you can play with mouse and keyboard
-> like a strategy game: click to select, right click to move, WASD to scroll ([docs/MOUSE.md](docs/MOUSE.md)).
+> like a strategy game: click to select, right click to move, WASD to scroll, or on a phone
+> tap to select, long press to move, drag to scroll, pinch to zoom ([docs/MOUSE.md](docs/MOUSE.md)).
 > The game's own menus have Options (widescreen, zoom, full screen, input, keys)
 > and a pause menu ([docs/MENUS.md](docs/MENUS.md)).
 > The editor and Android come later.
