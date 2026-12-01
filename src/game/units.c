@@ -578,3 +578,43 @@ void kaw_group_alloc(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   if (group_alloc(r)) { regs_leave(r); nat_rts(s); }
 }
+
+/* ---- the unit type change's uploads (04:CBC1's states 1-5) ----
+ * Each waits for the VBlank job dp $90 to be idle ($802E), then queues an
+ * upload for the type in dp $D6 to the slot of dp $D8: source dp $25, size
+ * $27, VRAM address $29; job $8347; the next state in dp $04. The last
+ * one ends unit picking (camera mode 1, state 0). They leave through
+ * 04:CCD8 (rtl). */
+static void type_upload(Regs *r, bool by_table, uint16_t src, uint16_t size, uint16_t dst, int shifts, uint16_t next) {
+  op_lda(r, rd_dp(r, DP_VBLANK_JOB)); op_cmp(r, 0x802E);
+  if (f_z(r)) {
+    if (by_table) {
+      op_lda(r, rd_dp(r, 0xD6)); op_asl(r); op_tax(r);
+      op_lda(r, rd_abs(r, 0x85B6, r->x));
+    } else {
+      op_lda(r, rd_dp(r, 0xD6)); op_lda(r, (uint16_t)((r->a >> 8) | (r->a << 8)));   /* xba */
+      op_asl(r); op_asl(r);
+    }
+    op_clc(r); op_adc(r, src); wr_dp(r, 0x25, r->a);
+    op_lda(r, size); wr_dp(r, 0x27, r->a);
+    op_lda(r, rd_dp(r, 0xD8));
+    if (shifts == 0) {                                       /* lsr ; xba ; asl */
+      op_lsr(r); op_lda(r, (uint16_t)((r->a >> 8) | (r->a << 8))); op_asl(r);
+    } else {
+      op_tax(r); op_lda(r, rd_abs(r, 0x85B6, r->x));
+      if (shifts == 2) op_clc(r);
+      for (int i = 0; i < shifts; i++) op_lsr(r);
+    }
+    op_clc(r); op_adc(r, dst); wr_dp(r, 0x29, r->a);
+    op_lda(r, 0x8347); wr_dp(r, DP_VBLANK_JOB, r->a);
+    if (next) { op_lda(r, next); wr_dp(r, 0x04, r->a); }
+    else { wr_dp(r, 0x04, 0); op_lda(r, 0x0001); nat_w16(r->s, 0x7F646F, r->a); }
+  }
+  regs_leave(r);
+  jump_to(r->s, 0x04CCD8);
+}
+void kaw_type_upload1(Snes *s) { Regs rr = regs_enter(s); type_upload(&rr, false, 0xB4AC, 0x0400, 0x0400, 0, 2); }
+void kaw_type_upload2(Snes *s) { Regs rr = regs_enter(s); type_upload(&rr, true, 0xD0AC, 0x0080, 0x0C00, 1, 3); }
+void kaw_type_upload3(Snes *s) { Regs rr = regs_enter(s); type_upload(&rr, true, 0xD2AC, 0x0080, 0x0D00, 1, 4); }
+void kaw_type_upload4(Snes *s) { Regs rr = regs_enter(s); type_upload(&rr, false, 0x9A2C, 0x0040, 0x0200, 2, 5); }
+void kaw_type_upload5(Snes *s) { Regs rr = regs_enter(s); type_upload(&rr, false, 0x9C2C, 0x0040, 0x0300, 2, 0); }

@@ -115,6 +115,14 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0E8D67, kaw_unit_leave, "unit_leave", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EB38E, kaw_turn_round, "turn_round", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EE272, kaw_group_alloc, "group_alloc", SNES_NATIVE_RTS);
+  {
+    static const uint32_t table_end[] = { 0x04CCD8 };
+    snes_set_native_jump(s, 0x04CBCD, kaw_type_upload1, "type_upload1", 0, table_end, 1);
+    snes_set_native_jump(s, 0x04CBFF, kaw_type_upload2, "type_upload2", 0, table_end, 1);
+    snes_set_native_jump(s, 0x04CC35, kaw_type_upload3, "type_upload3", 0, table_end, 1);
+    snes_set_native_jump(s, 0x04CC6B, kaw_type_upload4, "type_upload4", 0, table_end, 1);
+    snes_set_native_jump(s, 0x04CCA1, kaw_type_upload5, "type_upload5", 0, table_end, 1);
+  }
   snes_set_native(s, 0x0EBC7B, kaw_level_kind_setup, "level_kind_setup", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DE8ED, kaw_level_camera_setup, "level_camera_setup", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DE999, kaw_level_tables, "level_tables", SNES_NATIVE_RTL);
