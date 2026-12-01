@@ -618,3 +618,31 @@ void kaw_type_upload2(Snes *s) { Regs rr = regs_enter(s); type_upload(&rr, true,
 void kaw_type_upload3(Snes *s) { Regs rr = regs_enter(s); type_upload(&rr, true, 0xD2AC, 0x0080, 0x0D00, 1, 4); }
 void kaw_type_upload4(Snes *s) { Regs rr = regs_enter(s); type_upload(&rr, false, 0x9A2C, 0x0040, 0x0200, 2, 5); }
 void kaw_type_upload5(Snes *s) { Regs rr = regs_enter(s); type_upload(&rr, false, 0x9C2C, 0x0040, 0x0300, 2, 0); }
+
+/* 04:BF5B (jsr, A = a unit type): dp $45 = the last unit of that type in the
+ * list (DB $0739, from slot $2E down) that isn't the leader, has no target
+ * ($08 = 0) and isn't busy (bit 11 of $0E); -1 when none. */
+static void find_unit_of_type(Regs *r) {
+  op_and(r, 0x00FF); wr_dp(r, 0x08, r->a);
+  op_lda(r, 0xFFFF); wr_dp(r, 0x45, r->a);
+  op_ldy(r, 0x002E);
+  do {
+    op_lda(r, rd_abs(r, 0x0739, r->y));
+    if (!f_n(r)) {
+      op_tax(r);
+      op_lda(r, rd_f(r, r->x, 0x08));
+      if (f_z(r)) {
+        op_cmp_v(r, r->x, rd_dp(r, DP_LEADER));
+        if (!f_z(r)) {
+          op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); op_cmp(r, rd_dp(r, 0x08));
+          if (f_z(r)) {
+            op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0800);
+            if (f_z(r)) wr_dp(r, 0x45, r->x);
+          }
+        }
+      }
+    }
+    op_ldy(r, (uint16_t)(r->y - 1)); op_ldy(r, (uint16_t)(r->y - 1));
+  } while (!f_n(r));
+}
+void kaw_find_unit_of_type(Snes *s) { Regs rr = regs_enter(s), *r = &rr; find_unit_of_type(r); regs_leave(r); nat_rts(s); }

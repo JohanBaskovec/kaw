@@ -180,6 +180,7 @@ void kaw_unit_leave(Snes *s);         /* 0E:8D67 */
 void kaw_turn_round(Snes *s);         /* 0E:B38E */
 void kaw_turning(Snes *s);            /* 0E:B3CF */
 void kaw_group_alloc(Snes *s);        /* 0E:E272 */
+void kaw_find_unit_of_type(Snes *s);  /* 04:BF5B */
 void kaw_type_upload1(Snes *s);      /* 04:CBCD */
 void kaw_type_upload2(Snes *s);      /* 04:CBFF */
 void kaw_type_upload3(Snes *s);      /* 04:CC35 */

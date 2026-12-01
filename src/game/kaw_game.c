@@ -123,6 +123,7 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0E8D67, kaw_unit_leave, "unit_leave", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EB38E, kaw_turn_round, "turn_round", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EE272, kaw_group_alloc, "group_alloc", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x04BF5B, kaw_find_unit_of_type, "find_unit_of_type", SNES_NATIVE_RTS);
   {
     static const uint32_t table_end[] = { 0x04CCD8 };
     snes_set_native_jump(s, 0x04CBCD, kaw_type_upload1, "type_upload1", 0, table_end, 1);
