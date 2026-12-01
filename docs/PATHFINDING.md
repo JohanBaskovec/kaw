@@ -196,18 +196,32 @@ untouched (this is only in the mouse & keyboard layer).
   map changed, halts and plans again; not moving for 3 s it plans again
   unless an enemy soldier is next to it (a fight). More than 4 re-plans, or
   none possible: halted, and the red cross.
+- **Builders with their barrels action** (the troop's class `7E:0721[g]` = 1,
+  its chosen action `7E:0719[g]` = 4, g = the unit's `$20` low byte; both
+  tested) may cross a hole: a floor gap with deadly tiles as the first ground
+  below it (`kaw_path_hole`) is a way for them (a `fill` move, cost 74 a
+  column). In the game the first builder to reach each column fills it with
+  a barrel (the tile becomes ground); that builder then leaves the troop (its
+  `$08` = `$8000`, `$0E` bit 7: it walks off and is removed) and the order
+  goes on with the nearest builder left in the troop. The troop's size isn't
+  checked: if it runs out of builders on the way, the order just ends.
 - **Drawing:** the route from the unit's feet through its turns, ladders and
   drops, the ring at the end only; a refused order: a red cross for 1.5 s.
 - **Tests** (level 1, sandbox orders = right clicks): down the ladder to the
   walkway; over the stone arch, not into the water under it; a click on the
   water and inside rock refused; a 4-tile drop taken, a 7-tile drop refused;
   a soldier walking away from the point turns round; the king fights an enemy
-  soldier in his way and goes on.
+  soldier in his way and goes on; builders with barrels fill the 2-tile hole
+  at x 1144 and the other three cross to the point, without barrels the same
+  order is refused.
 
 ## 6. Open questions
 
 - Whether 6-tile drops should stay forbidden for all unit types (no type is
   exempt in the code; some objects are).
 - How far to avoid moving trap objects (cost vs refusal).
+- Whether builders fill other holes too (a gap over a fatal drop with no
+  deadly tiles, a hole wider than the troop): only the deadly-tile case is
+  tested and planned for.
 - Unit actions that move units themselves (builders going to a pole,
   ropes in levels `$0B`-`$15`, pushing) and how they mix with routes.

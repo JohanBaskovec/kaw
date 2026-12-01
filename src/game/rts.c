@@ -55,6 +55,7 @@ enum {
 #define MAX_ROUTE 512
 typedef struct {
   uint16_t unit, type;
+  int flags;                       /* how its troop may move (kaw_path_troop_flags) */
   int gx, gc, gr;               /* where its middle stops (map x); the goal's standing place */
   KawPathNode route[MAX_ROUTE];
   int n, at;                    /* the route; the node it's at (or last passed) */
@@ -305,13 +306,35 @@ static bool enemy_near(Snes *s, int x, int y) {                   /* (fighting: 
   return false;
 }
 
-/* a route from where the unit stands to the order's goal */
+/* a route from where the unit stands to the order's goal. Builders with
+ * their barrels action may cross holes, a builder filling each column (if
+ * the troop runs out of builders on the way, so be it). */
 static bool plan(Snes *s, Order *o) {
   int c, r;
   if (!kaw_path_unit_node(s, sx16(obj(s, o->unit, OBJ_X)), sx16(obj(s, o->unit, OBJ_Y)), &c, &r)) return false;
-  o->n = kaw_path_find(s, c, r, o->gc, o->gr, o->route, MAX_ROUTE);
+  o->flags = kaw_path_troop_flags(s, o->unit);
   o->at = 0; o->check = 0;
+  o->n = kaw_path_find(s, c, r, o->gc, o->gr, o->route, MAX_ROUTE, o->flags);
   return o->n > 0;
+}
+
+/* a builder that has filled a hole's column leaves the troop (its target
+ * $08 = $8000, $0E bit 7: it walks off and is removed): the order goes on
+ * with the nearest builder left in its troop */
+static bool filled(Snes *s, uint16_t u) { return obj(s, u, 0x08) & 0x8000; }
+static bool order_pass_on(Snes *s, Order *o) {
+  uint16_t g = o->type & 0xFF, best = 0xFFFF;
+  int best_d = 1 << 30;
+  for (int y = 0; y <= 0x2E; y += 2) {
+    uint16_t u = m16(s, (uint16_t)(0x0739 + y));
+    if (u & 0x8000 || u >= 0x2000 || u == o->unit || (obj(s, u, OBJ_UNIT) & 0xFF) != g || filled(s, u)) continue;
+    int d = abs(sx16(obj(s, u, OBJ_X)) - o->last_x) + abs(sx16(obj(s, u, OBJ_Y)) - o->last_y);
+    if (d < best_d) { best_d = d; best = u; }
+  }
+  if (best == 0xFFFF) return false;
+  o->unit = best; o->type = obj(s, best, OBJ_UNIT);
+  o->last_x = -1; o->still = 0;
+  return true;
 }
 
 /* right click in the play area: the leader goes to (wx, wy) by the shortest
@@ -339,8 +362,11 @@ static void order_to(Snes *s, int wx, int wy) {
 
 /* one game step of an order; false when it's over */
 static bool order_exec(Snes *s, Order *o) {
+  if (!unit_listed(s, o->unit, o->type) || ((o->flags & KAW_PATH_FILL_HOLES) && filled(s, o->unit))) {   /* (it died, or filled a hole) */
+    if (!(o->flags & KAW_PATH_FILL_HOLES) || !order_pass_on(s, o)) return false;
+    o->at = 0;                                              /* (found again on the route below) */
+  }
   uint16_t u = o->unit;
-  if (!unit_listed(s, u, o->type)) return false;            /* (it died) */
   int x = sx16(obj(s, u, OBJ_X)), y = sx16(obj(s, u, OBJ_Y));
   uint16_t mv = obj(s, u, OBJ_MOVE);
   bool climbing = obj(s, u, OBJ_HANDLER) == 0x87F5, falling = mv & 0x3000;
@@ -364,7 +390,7 @@ static bool order_exec(Snes *s, Order *o) {
   o->at = j;
   if (++o->check >= CHECK_EVERY) {                          /* the map changes (a bridge burnt, a trapdoor open) */
     o->check = 0;
-    if (!kaw_path_still_valid(s, o->route + o->at, o->n - o->at)) {
+    if (!kaw_path_still_valid(s, o->route + o->at, o->n - o->at, o->flags)) {
       halt_unit(s, u);
       if (++o->replans > MAX_REPLANS || !plan(s, o)) { refuse(o->gx, o->gr * 8); return false; }
       return true;
@@ -516,9 +542,19 @@ int kaw_rts_orders(Snes *s, int seg[][5], int max) {
 
 /* (the sandbox's `order`, docs/SANDBOX.md) the unit becomes the leader and is
  * given a right click's order to the map point */
-bool kaw_rts_order_unit(Snes *s, uint16_t unit, int wx, int wy) {
-  if (!R.on || unit < W_OBJ_POOL || unit >= 0x1C7D) return false;
+int kaw_rts_order_unit(Snes *s, uint16_t unit, int wx, int wy) {
+  if (!R.on || unit < W_OBJ_POOL || unit >= 0x1C7D) return -1;
   dp_set(s, DP_LEADER, unit);
+  R.refused_frames = 0;
   order_to(s, wx, wy);
+  return R.refused_frames ? 0 : 1;
+}
+
+/* (the sandbox's `walk`) the game's own walk command for a unit (1 right, -1
+ * left, 0 halt), with no route */
+bool kaw_rts_walk_unit(Snes *s, uint16_t unit, int d) {
+  if (unit < W_OBJ_POOL || unit >= 0x1C7D) return false;
+  for (int i = 0; i < R.norders; i++) if (R.orders[i].unit == unit) { drop_order(i); break; }
+  if (d) walk_way(s, unit, d); else halt_unit(s, unit);
   return true;
 }

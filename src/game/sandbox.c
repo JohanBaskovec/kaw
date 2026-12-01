@@ -22,6 +22,8 @@
  *   move:OBJ:X:Y              put an object at map X, Y
  *   order:OBJ:X:Y             the unit becomes the leader and gets a right
  *                             click's order to map X, Y (mouse & keyboard on)
+ *   walk:OBJ:D                the game's own walk command, no route: D = 1
+ *                             right, -1 left, 0 halt
  *   tiles:X0:X1:Y0:Y1         the map's tiles there by attribute (ASCII)
  *   path:OBJ:X:Y              the route the planner finds for the unit to map
  *                             X, Y (docs/PATHFINDING.md), or why there's none
@@ -175,11 +177,14 @@ static void cmd_path(Snes *s, uint16_t o, int px, int py) {
     say("path: %04X isn't standing anywhere (falling, climbing?)", o); return;
   }
   if (!kaw_path_snap(s, px, py, &gc, &gr)) { say("path: nowhere to stand at %d %d: refused", px, py); return; }
-  int n = kaw_path_find(s, sc, sr, gc, gr, route, 1024);
+  int flags = kaw_path_troop_flags(s, o);
+  int n = kaw_path_find(s, sc, sr, gc, gr, route, 1024, flags);
   if (!n) { say("path: no way from (%d,%d) to (%d,%d): refused", sc, sr, gc, gr); return; }
-  static const char *const moves[] = { "walk", "drop", "up", "down" };
+  static const char *const moves[] = { "walk", "drop", "up", "down", "fill" };
   char line[200];
-  int len = snprintf(line, sizeof line, "path: %d nodes:", n);
+  char fill[40] = "";
+  if (flags & KAW_PATH_FILL_HOLES) snprintf(fill, sizeof fill, " (fills holes, troop of %d)", kaw_path_troop_size(s, o));
+  int len = snprintf(line, sizeof line, "path: %d nodes%s:", n, fill);
   int prev = -1;
   for (int i = 0; i < n; i++) {                       /* (only where the kind of move changes, and the end) */
     if (i > 0 && i < n - 1 && route[i].move == prev && route[i + 1].move == prev && route[i].move == KAW_MOVE_WALK) continue;
@@ -222,8 +227,13 @@ static void run(Snes *s, const char *cmd) {
     else say("move: %04X isn't an object", a);
   }
   else if (sscanf(cmd, "order:%x:%d:%d", &a, &x0, &y) == 3)
-    say(kaw_rts_order_unit(s, (uint16_t)a, x0, y) ? "%04X ordered to %d %d" : "order: %04X (needs mouse & keyboard on)", a, x0, y);
+  {
+    int k = kaw_rts_order_unit(s, (uint16_t)a, x0, y);
+    say(k > 0 ? "%04X ordered to %d %d" : k == 0 ? "order: %04X to %d %d refused" : "order: %04X (needs mouse & keyboard on)", a, x0, y);
+  }
   else if (sscanf(cmd, "tiles:%d:%d:%d:%d", &x0, &x1, &y, &y1) == 4) cmd_tiles(s, x0, x1, y, y1);
+  else if (sscanf(cmd, "walk:%x:%d", &a, &x0) == 2)
+    say(kaw_rts_walk_unit(s, (uint16_t)a, x0) ? "%04X walks %d" : "walk: %04X isn't an object", a, x0);
   else if (sscanf(cmd, "path:%x:%d:%d", &a, &x0, &y) == 3) cmd_path(s, (uint16_t)a, x0, y);
   else say("unknown command: %s", cmd);
 }

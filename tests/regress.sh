@@ -108,6 +108,17 @@ if [ "$mode" != "--quick" ]; then
   run pf_fatal 300 $pf -e 1610:floor:1500:1699:312 -e 1610:floor:1700:1950:368 -e 1620:move:091D:1650:296 -e 1640:order:091D:1800:350 -n 1660
   run pf_turn 300 $pf $recruit -e 1990:order:1995:1960:330 -n 2500
   run pf_enemy 300 $pf -e 1620:move:091D:1620:296 -e 1625:spawn:0504:1585:296 -e 1640:order:091D:1420:300 -n 3000 -e 1798:list
+  # builders (the status bar's second box) put by the 2-tile hole over the
+  # deadly tiles at x 1144-1159, halted; with their barrels action (the
+  # fifth box) they fill it (a builder per column) and the others cross;
+  # without it the order is refused
+  builders="-k 1620:195:100:L -k 1624:195:100:- -k 1680:64:208:- -k 1700:64:208:L -k 1704:64:208:-"
+  for u in 1995:1180 1919:1196 1A8D:1212 1ACB:1228 0ACF:1244; do
+    builders="$builders -e 1990:move:$u:344 -e 1992:walk:${u%%:*}:0"
+  done
+  barrels="-k 1995:160:208:- -k 2000:160:208:L -k 2004:160:208:-"
+  run pf_barrels 300 $pf $builders $barrels -e 2012:order:1995:1100:344 -n 2700
+  run pf_no_barrels 300 $pf $builders -e 2012:order:1995:1100:344 -n 2100
   # an order belongs to its unit: a troop's head walks left (to x 1899, the point's middle 1907, short
   # of the level's pit) and the king is selected while it walks; it must still be halted there
   run rts_order_kept 300 $rts $recruit -k 1990:115:122:R -k 1994:115:122:- -k 2000:230:122:- -k 2003:230:122:L -k 2007:230:122:- -n 2040
@@ -192,6 +203,10 @@ if [ "$mode" != "--quick" ]; then
   rts_check pf_turn " 1995@19(4[8-9]|5[0-9])" "pathfinding: a soldier walking away from the point didn't turn and go there"
   rts_check pf_enemy "^sandbox:   [0-9A-F]{4} x= 158[0-9] y= 296 unit=0008 .*state=4001.* E$" "pathfinding: the king didn't fight the enemy on his way"
   rts_check pf_enemy "^rts: leader 091D at 141[1-5] 296," "pathfinding: the king didn't go on to the point after the fight"
+  rts_check pf_barrels "^rts units: 1A8D@(109[0-9]|110[0-9]) 1ACB@(10[89][0-9]|110[0-9]) 0ACF@(10[89][0-9]|110[0-9]) 091D" "pathfinding: builders with barrels didn't fill the hole and cross it to the point"
+  rts_check pf_barrels "^rts orders: 0" "pathfinding: (the builders' order should be over)"
+  rts_check pf_no_barrels "^sandbox: order: 1995 to 1100 344 refused" "pathfinding: builders without barrels were ordered over the hole"
+  rts_check pf_no_barrels "^rts units: 1995@1179 1919@1196 1A8D@1212 1ACB@1228 0ACF@1243 " "pathfinding: builders without barrels moved"
   for n in king early bar; do
     rts_check rts_pick_$n "^rts: leader 091D .* mode 1, panel 0" "unit picking ($n) didn't end with the king selected and the bar showing his actions"
   done

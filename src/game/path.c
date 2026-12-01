@@ -15,6 +15,11 @@
  * Not standing places: deadly tiles ($0100) under the feet or left of them,
  * a wall ($0002) or ground at lower-body height, deadly at lower-body height.
  * Walls ($0002 at lower-body height) block walking. Enemies don't count.
+ *
+ * Builders with their barrels action (the troop's class 1, action 4: tested)
+ * fill a hole in the floor over deadly tiles as they reach it, a builder per
+ * column, and the others walk over: with KAW_PATH_FILL_HOLES such a hole is a
+ * way, a KAW_MOVE_FILL node.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -65,8 +70,39 @@ bool kaw_path_unit_node(Snes *s, int x, int y, int *c, int *r) {
   return false;
 }
 
+/* a hole a builder can fill: no ground at the floor's row, room above, and
+ * deadly tiles as the first ground below (within 4 rows) */
+bool kaw_path_hole(Snes *s, int c, int r) {
+  S = s;
+  if (c < 1 || c >= COLS - 1 || r < 2 || r >= ROWS - 1) return false;
+  if ((attr(c, r) & (A_GROUND | A_WALL)) || (attr(c, r - 1) & (A_GROUND | A_WALL | A_DEADLY))) return false;
+  for (int r2 = r + 1; r2 <= r + 4 && r2 < ROWS; r2++) {
+    uint16_t a = attr(c, r2);
+    if (a & A_GROUND) return (a & A_DEADLY) != 0;
+  }
+  return false;
+}
+
+#define COST_FILL 60                /* a builder filling a column */
+#define TROOP_CLASS 0x0721          /* per troop (group): its class (1 = builders), $FFFF = none */
+#define TROOP_COUNT 0x0729          /* per troop: its units */
+#define TROOP_ACTION 0x0719         /* per troop: the action chosen on the status bar */
+#define CLASS_BUILDERS 1
+#define ACTION_BARRELS 4
+
+int kaw_path_troop_flags(Snes *s, uint16_t unit) {
+  uint16_t g = obj_get(s, unit, OBJ_UNIT) & 0xFF;
+  if (g >= 0x10) return 0;
+  return wram_get(s, TROOP_CLASS + g) == CLASS_BUILDERS && wram_get(s, TROOP_ACTION + g) == ACTION_BARRELS ? KAW_PATH_FILL_HOLES : 0;
+}
+int kaw_path_troop_size(Snes *s, uint16_t unit) {
+  uint16_t g = obj_get(s, unit, OBJ_UNIT) & 0xFF;
+  return g < 0x10 ? wram_get(s, TROOP_COUNT + g) : 1;
+}
+
 /* ---- the moves from a node ---- */
 typedef struct { int node, cost; uint8_t move; } Edge;
+static int Flags;
 
 static int edges(int c, int r, Edge *e) {
   int n = 0;
@@ -74,6 +110,10 @@ static int edges(int c, int r, Edge *e) {
     int c2 = c + d;
     if (attr(c2, r - 1) & A_WALL) continue;                   /* a wall: the unit turns round */
     if (kaw_path_standable(S, c2, r)) { e[n++] = (Edge){ r * COLS + c2, COST_WALK, KAW_MOVE_WALK }; continue; }
+    if ((Flags & KAW_PATH_FILL_HOLES) && kaw_path_hole(S, c2, r)) {   /* builders: over the hole they fill */
+      e[n++] = (Edge){ r * COLS + c2, COST_WALK + COST_FILL, KAW_MOVE_FILL };
+      continue;
+    }
     if ((attr(c2, r - 1) & A_GROUND) && kaw_path_standable(S, c2, r - 1)) {   /* a step or slope up */
       e[n++] = (Edge){ (r - 1) * COLS + c2, COST_WALK + 2, KAW_MOVE_WALK };
       continue;
@@ -153,8 +193,9 @@ bool kaw_path_snap(Snes *s, int px, int py, int *c, int *r) {
   return false;
 }
 
-int kaw_path_find(Snes *s, int sc, int sr, int gc, int gr, KawPathNode *out, int max) {
+int kaw_path_find(Snes *s, int sc, int sr, int gc, int gr, KawPathNode *out, int max, int flags) {
   S = s;
+  Flags = flags;
   if (!kaw_path_standable(s, sc, sr) || !kaw_path_standable(s, gc, gr)) return 0;
   int start = sr * COLS + sc, goal = gr * COLS + gc;
   memset(closed, 0, sizeof closed);
@@ -190,11 +231,12 @@ int kaw_path_find(Snes *s, int sc, int sr, int gc, int gr, KawPathNode *out, int
 
 /* is each move of the route still possible (the map can change: a bridge
  * burnt, a trapdoor open)? */
-bool kaw_path_still_valid(Snes *s, const KawPathNode *p, int n) {
+bool kaw_path_still_valid(Snes *s, const KawPathNode *p, int n, int flags) {
   S = s;
+  Flags = flags;
   Edge e[8];
   for (int i = 0; i + 1 < n; i++) {
-    if (!kaw_path_standable(s, p[i].c, p[i].r)) return false;
+    if (!kaw_path_standable(s, p[i].c, p[i].r) && !((flags & KAW_PATH_FILL_HOLES) && kaw_path_hole(s, p[i].c, p[i].r))) return false;
     int k = edges(p[i].c, p[i].r, e), want = p[i + 1].r * COLS + p[i + 1].c;
     bool ok = false;
     for (int j = 0; j < k; j++) ok |= e[j].node == want;
