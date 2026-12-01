@@ -1,0 +1,141 @@
+/*
+ * Level setup tables (bank 0D): what a level starts with, copied from the
+ * ROM's per-level tables (indexed by the level, dp $FE). Written with the
+ * register mirror of kaw_util.h, so registers and flags match the
+ * original's. The routines that decompress (0D:F79D and others) wait for
+ * frames and stay original.
+ */
+#include "kaw_util.h"
+
+/* lda $fe ; dec a ; asl a ; tax */
+static void level_index(Regs *r) {
+  op_lda(r, rd_dp(r, DP_LEVEL)); op_lda(r, (uint16_t)(r->a - 1)); op_asl(r); op_tax(r);
+}
+
+/* a 16-bit store at each byte from start to end - 1 (lda #v ; sta long,x ;
+ * inx ; cpx #end): every byte v, then 0 after the last */
+static void byte_fill(Regs *r, uint32_t base, uint16_t start, uint16_t end, uint8_t v) {
+  for (uint16_t x = start; x != end; x++) nat_w16(r->s, base + x, v);
+  op_lda(r, v);
+  op_ldx(r, end); op_cmp_v(r, end, end);
+}
+
+/* 0D:E8ED (jsl, at a level's start): the camera's start (03:F50C / F54C),
+ * dp $81 = $63 = 1, DB $0118 = 0; the sprite buffers' size and x-negative
+ * flags filled (1 at $1F21, $64 at $1C81, $AA at $1E81), $0120 = $200; two
+ * 128-byte tables (00:F41A / F48A to 7E:F100 / F180); four palette words
+ * by the level's set (0B:D968, then 0B:D9A8.. to 7F:63A1..); the camera's
+ * limits (0B:D528 / D568 to dp $55 / $57). */
+void kaw_level_camera_setup(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+  level_index(r);
+  op_lda(r, rd_long(r, 0x03F50C, r->x)); wr_dp(r, DP_CAMERA_X, r->a);
+  op_lda(r, rd_long(r, 0x03F54C, r->x)); wr_dp(r, DP_CAMERA_Y, r->a);
+  op_lda(r, 0x0001); wr_dp(r, 0x81, r->a);
+  op_lda(r, 0x0001); wr_dp(r, 0x63, r->a);
+  wr_abs(r, 0x0118, 0, 0);
+  op_ldx(r, 0x0000); byte_fill(r, 0x001F21, 0, 0x0080, 0x01);
+  op_ldx(r, 0x0000); byte_fill(r, 0x001C81, 0, 0x0220, 0x64);
+  op_ldx(r, 0x0200); byte_fill(r, 0x001C81, 0x0200, 0x0220, 0xAA);
+  op_lda(r, 0x0200); wr_abs(r, 0x0120, 0, r->a);
+  for (uint16_t x = 0; x < 0x80; x += 2) {
+    nat_w16(s, 0x7EF100 + x, nat_r16(s, 0x00F41A + x));
+    nat_w16(s, 0x7EF180 + x, nat_r16(s, 0x00F48A + x));
+  }
+  op_lda(r, nat_r16(s, 0x00F48A + 0x7E)); op_ldx(r, 0x0080); op_cmp_v(r, 0x0080, 0x0080);
+  level_index(r);
+  op_lda(r, rd_long(r, 0x0BD968, r->x)); op_tax(r);
+  for (int i = 0; i < 4; i++) { op_lda(r, rd_long(r, 0x0BD9A8 + 2 * i, r->x)); nat_w16(s, 0x7F63A1 + 2 * i, r->a); }
+  level_index(r);
+  op_lda(r, rd_long(r, 0x0BD528, r->x)); wr_dp(r, 0x55, r->a);
+  op_lda(r, rd_long(r, 0x0BD568, r->x)); wr_dp(r, 0x57, r->a);
+  regs_leave(r);
+  nat_rtl(s);
+}
+
+/* 0D:E999 (jsl): the level's entries in 0B:B288 (6-byte records: level,
+ * two words) into DB $07AD / $07BD (count x 2 in $07CF); 256 bytes from
+ * the level's long address (0B:B330, bank $0B) into 7F:3968; dp $33 from
+ * 0B:D928; six words from 0B:D5A8 + 16 x (level - 1) into DB $07DB.. */
+void kaw_level_tables(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  wr_abs(r, 0x07CF, 0, 0);
+  wr_dp(r, 0x08, 0);
+  op_ldx(r, 0x0000);
+  for (;;) {
+    op_lda(r, rd_long(r, 0x0BB288, r->x));
+    if (f_z(r)) break;
+    op_cmp(r, rd_dp(r, DP_LEVEL));
+    if (f_z(r)) {
+      op_push16(r, r->x);
+      op_lda(r, rd_long(r, 0x0BB28A, r->x)); wr_dp(r, 0x0A, r->a);
+      op_lda(r, rd_long(r, 0x0BB28C, r->x)); wr_dp(r, 0x0C, r->a);
+      op_ldx(r, rd_dp(r, 0x08));
+      op_lda(r, rd_dp(r, 0x0A)); nat_w16(s, (0x0007AD + r->x) & 0xFFFFFF, r->a);
+      op_lda(r, rd_dp(r, 0x0C)); nat_w16(s, (0x0007BD + r->x) & 0xFFFFFF, r->a);
+      op_inc_dp(r, 0x08); op_inc_dp(r, 0x08);
+      op_ldx(r, op_pull16(r));
+    }
+    op_txa(r); op_clc(r); op_adc(r, 0x0006); op_tax(r);
+  }
+  op_lda(r, rd_dp(r, 0x08)); wr_abs(r, 0x07CF, 0, r->a);
+  level_index(r);
+  op_lda(r, rd_long(r, 0x0BB330, r->x)); wr_dp(r, 0xA6, r->a);
+  op_lda(r, 0x000B); wr_dp(r, 0xA8, r->a);
+  uint32_t src = ((uint32_t)(rd_dp(r, 0xA8) & 0xFF) << 16) | rd_dp(r, 0xA6);
+  for (uint16_t x = 0; x < 0x100; x += 2) nat_w16(s, 0x7F3968 + x, nat_r16(s, (src + x) & 0xFFFFFF));
+  op_lda(r, nat_r16(s, (src + 0xFE) & 0xFFFFFF));
+  op_ldx(r, 0x0100); op_ldy(r, 0x0100); op_cmp_v(r, 0x0100, 0x0100);
+  level_index(r);
+  op_lda(r, rd_long(r, 0x0BD928, r->x)); wr_dp(r, 0x33, r->a);
+  op_lda(r, rd_dp(r, DP_LEVEL)); op_lda(r, (uint16_t)(r->a - 1));
+  for (int i = 0; i < 4; i++) op_asl(r);
+  op_tax(r);
+  for (int i = 0; i < 6; i++) { op_lda(r, rd_long(r, 0x0BD5A8 + 2 * i, r->x)); wr_abs(r, (uint16_t)(0x07DB + 2 * i), 0, r->a); }
+  regs_leave(r);
+  nat_rtl(s);
+}
+
+/* 0D:EA62 (jsl): the level's scripted events from 0B:AB5A (10-byte
+ * records: level, four words) into 7F:6609 / 6649 / 6689 / 66C9, counted
+ * in 7F:655B */
+void kaw_level_events(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  wr_dp(r, 0x08, 0);
+  op_lda(r, 0x0000); nat_w16(s, 0x7F655B, r->a);
+  op_ldx(r, 0x0000);
+  for (;;) {
+    op_lda(r, rd_long(r, 0x0BAB5A, r->x));
+    if (f_z(r)) break;
+    op_push16(r, r->x);
+    op_cmp(r, rd_dp(r, DP_LEVEL));
+    if (f_z(r)) {
+      op_lda(r, rd_long(r, 0x0BAB5C, r->x)); wr_dp(r, 0x0C, r->a);
+      op_lda(r, rd_long(r, 0x0BAB5E, r->x)); wr_dp(r, 0x0E, r->a);
+      op_lda(r, rd_long(r, 0x0BAB60, r->x)); wr_dp(r, 0x45, r->a);
+      op_lda(r, rd_long(r, 0x0BAB62, r->x)); wr_dp(r, 0x47, r->a);
+      op_ldx(r, rd_dp(r, 0x08));
+      static const uint8_t from[4] = { 0x0C, 0x0E, 0x45, 0x47 };
+      static const uint32_t to[4] = { 0x7F6609, 0x7F6649, 0x7F6689, 0x7F66C9 };
+      for (int i = 0; i < 4; i++) { op_lda(r, rd_dp(r, from[i])); nat_w16(s, (to[i] + r->x) & 0xFFFFFF, r->a); }
+      op_ldx(r, (uint16_t)(r->x + 1)); op_ldx(r, (uint16_t)(r->x + 1));
+      wr_dp(r, 0x08, r->x);
+      op_lda(r, (uint16_t)(nat_r16(s, 0x7F655B) + 1)); nat_w16(s, 0x7F655B, r->a);
+    }
+    op_lda(r, op_pull16(r)); op_clc(r); op_adc(r, 0x000A); op_tax(r);
+  }
+  regs_leave(r);
+  nat_rtl(s);
+}
+
+/* 0D:EAC1 (jsl): the unit type slots' starting values (7F:FF35..: 1, 5, 5,
+ * 5, 1, 1, 1) */
+void kaw_unit_slots_init(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  static const uint16_t v[7] = { 1, 5, 5, 5, 1, 1, 1 };
+  for (int i = 0; i < 7; i++) nat_w16(s, 0x7FFF35 + 2 * i, v[i]);
+  op_lda(r, 0x0001);
+  regs_leave(r);
+  nat_rtl(s);
+}
