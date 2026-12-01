@@ -5,7 +5,7 @@
  * the last object of the frame, which 0E:875F hands back to its caller, so
  * those are set as the original leaves them (flags are dead).
  */
-#include "kaw_game.h"
+#include "kaw_util.h"
 
 static uint16_t spawn_moving(Snes *s, uint16_t t);
 
@@ -577,14 +577,54 @@ void kaw_landed(Snes *s) {
   jump_to(s, 0x0E877D);
 }
 
-/* 0E:B6D8 (state handler): waits OBJ_GOAL_Y frames, then (original) a new
- * unit from the respawn list comes */
+/* phx ; ldx $08 ; lda table,x ; plx */
+static void slot_read(Regs *r, uint32_t table) {
+  op_push16(r, r->x);
+  op_ldx(r, rd_dp(r, 0x08));
+  op_lda(r, rd_long(r, table, r->x));
+  op_ldx(r, op_pull16(r));
+}
+
+/* 0E:B6D8 (state handler): a unit maker waiting: its timer (OBJ_GOAL_Y,
+ * $0C) counts down; then the next of 16 spawn slots (7F:6553, cycling).
+ * When the slot's kind (7F:6523) is set, the object becomes a unit there:
+ * handler 0E:B3EC, position from 7F:64C3 / 64F3 (15 higher), health 20,
+ * animation $15E6 (with $1E clear, which happens one time in four) or
+ * $1682; it walks left ($14 = -3, $0A = 0), or right with kind 2 ($14 = 3,
+ * $0A = $4000, no y speed). Written with the register mirror. */
 void kaw_respawn_wait(Snes *s) {
-  Cpu *c = &s->cpu;
-  uint16_t o = c->x, n = (uint16_t)(obj_get(s, o, OBJ_GOAL_Y) - 1);
-  obj_set(s, o, OBJ_GOAL_Y, n);
-  nat_nz16(s, n);
-  if (n & 0x8000) { c->pc = 0xB6DF; return; }
+  Regs rr = regs_enter(s), *r = &rr;
+  uint16_t t = (uint16_t)(rd_f(r, r->x, 0x0C) - 1);          /* dec $0c,x */
+  wr_f(r, r->x, 0x0C, t); nat_nz16(s, t);
+  if (f_n(r)) {
+    op_lda(r, nat_r16(s, 0x7F6553)); op_lda(r, (uint16_t)(r->a + 1)); op_and(r, 0x000F);
+    nat_w16(s, 0x7F6553, r->a);
+    op_asl(r); wr_dp(r, 0x08, r->a);
+    slot_read(r, 0x7F6523); wr_dp(r, 0x0E, r->a);
+    op_cmp(r, 0x0000);
+    if (!f_z(r)) {
+      op_lda(r, 0xB3EC); wr_f(r, r->x, 0x24, r->a);
+      slot_read(r, 0x7F64C3); wr_f(r, r->x, 0x00, r->a);
+      slot_read(r, 0x7F64F3); op_sec(r); op_sbc(r, 0x000F); wr_f(r, r->x, 0x04, r->a);
+      op_lda(r, 0x0014); wr_f(r, r->x, 0x36, r->a);
+      jsr_keep(r, 0x9379);
+      op_and(r, 0x0003); op_cmp(r, 0x0001);
+      if (f_z(r)) wr_f(r, r->x, 0x1E, 0);
+      op_lda(r, rd_f(r, r->x, 0x1E));
+      op_lda(r, f_z(r) ? 0x15E6 : 0x1682); wr_f(r, r->x, 0x2E, r->a);
+      op_lda(r, rd_dp(r, 0x0E)); op_cmp(r, 0x0002);
+      if (!f_z(r)) {
+        op_lda(r, 0xFFFD); wr_f(r, r->x, 0x14, r->a);
+        op_lda(r, 0x0000); wr_f(r, r->x, 0x0A, r->a);
+      } else {
+        op_lda(r, 0x0003); wr_f(r, r->x, 0x14, r->a);
+        op_lda(r, 0x4000); wr_f(r, r->x, 0x0A, r->a);
+        wr_f(r, r->x, 0x18, 0);
+        wr_f(r, r->x, 0x1A, 0);
+      }
+    }
+  }
+  regs_leave(r);
   jump_to(s, 0x0E877D);
 }
 
