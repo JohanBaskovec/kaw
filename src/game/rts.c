@@ -409,3 +409,12 @@ int kaw_rts_orders(Snes *s, int seg[][4], int max) {
   }
   return n;
 }
+
+/* (the sandbox's `order`, docs/SANDBOX.md) the unit becomes the leader and is
+ * given a right click's order to the map point */
+bool kaw_rts_order_unit(Snes *s, uint16_t unit, int wx, int wy) {
+  if (!R.on || unit < W_OBJ_POOL || unit >= 0x1C7D) return false;
+  dp_set(s, DP_LEADER, unit);
+  order_to(s, wx, wy);
+  return true;
+}

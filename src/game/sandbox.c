@@ -20,6 +20,9 @@
  *                             above Y, the level's own ground tiles from Y down
  *   spawn:TEMPLATE:X:Y        an object from a template (hex), at map X, Y
  *   move:OBJ:X:Y              put an object at map X, Y
+ *   order:OBJ:X:Y             the unit becomes the leader and gets a right
+ *                             click's order to map X, Y (mouse & keyboard on)
+ *   tiles:X0:X1:Y0:Y1         the map's tiles there by attribute (ASCII)
  *
  * OBJ and TEMPLATE are hex (as `list` and `templates` print them).
  */
@@ -142,6 +145,25 @@ static void cmd_floor(Snes *s, int x0, int x1, int y) {
       top & 0x3FF, fill & 0x3FF, empty & 0x3FF);
 }
 
+/* the map by attribute: . empty, # solid, % solid with bit 1, H ladder, b burns
+ * (not solid), X blocks, ? other */
+static void cmd_tiles(Snes *s, int x0, int x1, int y0, int y1) {
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > MAP_COLS * 8) x1 = MAP_COLS * 8;
+  if (y1 > MAP_ROWS * 8) y1 = MAP_ROWS * 8;
+  for (int r = y0 / 8; r < (y1 + 7) / 8; r++) {
+    char line[MAP_COLS + 1];
+    int n = 0;
+    for (int c = x0 / 8; c < (x1 + 7) / 8 && n < MAP_COLS; c++) {
+      uint16_t a = attr(s, w16(s, W_LEVEL_MAP + map_at(c, r)));
+      line[n++] = !a ? '.' : (a & 0x0040) ? 'H' : (a & 0x0007) ? ((a & 0x0002) ? '%' : '#') : (a & 0x0800) ? 'b' : (a & 0x2000) ? 'X' : '?';
+    }
+    line[n] = 0;
+    say("%4d %s", r * 8, line);
+  }
+}
+
 static void cmd_spawn(Snes *s, uint16_t tmpl, int x, int y) {
   Cpu *c = &s->cpu;
   dp_set(s, 0x08, (uint16_t)x);
@@ -157,7 +179,7 @@ static void cmd_spawn(Snes *s, uint16_t tmpl, int x, int y) {
 
 static void run(Snes *s, const char *cmd) {
   unsigned a, b, cc, d, e, f, g;
-  int x0, x1, y;
+  int x0, x1, y, y1;
   if (!strcmp(cmd, "list")) cmd_list(s);
   else if (!strcmp(cmd, "templates")) cmd_templates(s);
   else if (!strcmp(cmd, "noenemies")) cmd_noenemies(s);
@@ -173,6 +195,9 @@ static void run(Snes *s, const char *cmd) {
     if (a >= W_OBJ_POOL && a < 0x1C7D) { obj_set(s, (uint16_t)a, OBJ_X, (uint16_t)x0); obj_set(s, (uint16_t)a, OBJ_Y, (uint16_t)y); say("%04X moved to %d %d", a, x0, y); }
     else say("move: %04X isn't an object", a);
   }
+  else if (sscanf(cmd, "order:%x:%d:%d", &a, &x0, &y) == 3)
+    say(kaw_rts_order_unit(s, (uint16_t)a, x0, y) ? "%04X ordered to %d %d" : "order: %04X (needs mouse & keyboard on)", a, x0, y);
+  else if (sscanf(cmd, "tiles:%d:%d:%d:%d", &x0, &x1, &y, &y1) == 4) cmd_tiles(s, x0, x1, y, y1);
   else say("unknown command: %s", cmd);
 }
 

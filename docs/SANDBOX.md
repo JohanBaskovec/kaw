@@ -27,6 +27,8 @@ routines can be called the way it calls them. Each prints what it did
 | `floor:X0:X1:Y` | Flat ground from map x X0 to X1: empty above Y, the level's own ground tiles from Y down (the first solid tile found in that range, and the one below it) |
 | `spawn:TEMPLATE:X:Y` | An object from a template at map X, Y, with the game's typed spawn (`0E:B7E5`: units get their unit type) |
 | `move:OBJ:X:Y` | Put an object at map X, Y |
+| `order:OBJ:X:Y` | The unit becomes the leader and gets a right click's order to map X, Y (needs mouse & keyboard on: `kaw-headless -K`) |
+| `tiles:X0:X1:Y0:Y1` | The map there as ASCII by tile attribute: `.` empty, `#` solid, `%` solid with bit 1, `H` ladder, `b` burns (not solid), `X` blocks, `?` other |
 
 OBJ and TEMPLATE are hex, as `list` and `templates` print them.
 `kaw-headless -o FRAME` lists the objects too, without the sandbox.
