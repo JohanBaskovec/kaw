@@ -777,12 +777,9 @@ static void draw_zoomed(SDL_FRect fr, float par) {
 /* Mouse & keyboard: the order in progress, on top of the picture: a dotted
  * path from the leader's feet to the point that was clicked (the dots move
  * towards it), and a ring with a dot there. Points come as the game's screen
- * coordinates (kaw_rts_path); through the view (zoom) to the window. Only
+ * coordinates (kaw_rts_orders); through the view (zoom) to the window. Only
  * above the status bar. */
-static void draw_order(SDL_FRect fr, float par) {
-  if (!app.running || !app.rts) return;
-  int pts[2][2];
-  if (kaw_rts_path(app.snes, pts, 2) < 2) return;
+static void draw_order_one(SDL_FRect fr, float par, const int pts[2][2]) {
   float s1 = fr.h / SNES_HEIGHT;
   double fw = fr.w / (s1 * par), z = app.view_on ? app.zoom : 1.0;
   float p[2][2];
@@ -822,6 +819,16 @@ static void draw_order(SDL_FRect fr, float par) {
   }
   SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_NONE);
   SDL_SetRenderClipRect(app.renderer, NULL);
+}
+
+static void draw_order(SDL_FRect fr, float par) {
+  if (!app.running || !app.rts) return;
+  int seg[16][4];
+  int n = kaw_rts_orders(app.snes, seg, 16);
+  for (int i = 0; i < n; i++) {
+    const int pts[2][2] = { { seg[i][0], seg[i][1] }, { seg[i][2], seg[i][3] } };
+    draw_order_one(fr, par, pts);
+  }
 }
 
 static void draw_frame(void) {

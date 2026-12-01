@@ -62,9 +62,9 @@ bool kaw_rts_hide_pointer(Snes *s);
 /* the game draws its own pointer under the computer's (menus, status bar):
  * the front end hides the computer's cursor then */
 bool kaw_rts_game_cursor(Snes *s);
-/* the order in progress: points of the game's screen (the leader's feet,
- * then the point clicked); 0 = nothing to show */
-int kaw_rts_path(Snes *s, int pts[][2], int max);
+/* the orders in progress: segments of the game's screen, x0 y0 x1 y1 (the
+ * unit's feet, then the point clicked); returns how many */
+int kaw_rts_orders(Snes *s, int seg[][4], int max);
 /* for mouse.c / pointer.c / input.c */
 bool kaw_rts_may_wait(Snes *s);
 uint16_t kaw_rts_place(Snes *s);

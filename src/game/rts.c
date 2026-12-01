@@ -45,6 +45,12 @@ enum {
 #define SHOW_ORDER 45           /* frames the marker of an order without a goal shows */
 #define ORDER_STUCK 90          /* a move order gives up when the leader hasn't moved for this long */
 
+/* A move order: the unit walks until its middle gets to x, then it's halted. Orders
+ * belong to units, not to the selection: the unit goes on to its point (and is
+ * halted there) when another one is selected. */
+typedef struct { uint16_t unit, type; int x, y, dir, last_x, still; } Order;
+#define MAX_ORDERS 16
+
 static struct {
   bool on;
   double fx, fy;                /* the pointer in frame pixels at zoom 1 */
@@ -60,15 +66,14 @@ static struct {
   uint64_t input_frame;         /* the frame count at the last kaw_rts_input */
   int device_pressed;           /* SNES Mouse buttons pressed since the last frame ran (menus) */
   /* the move order in progress */
-  uint16_t order_unit;          /* 0: none */
-  int order_x, order_y, order_dir, order_last_x, order_still;
+  Order orders[MAX_ORDERS]; int norders;
   int order_shown;              /* frames left to show the order's marker without a goal */
   /* unit picking (the tent's panel) */
   bool picking;                 /* idle, with the leader below */
   uint16_t pick_leader; int hud_press;     /* frames since a left click on the status bar (while it counts) */
   bool pending; int pending_x, pending_y, pending_frames;   /* a left click while the panel opens */
   /* the order's marker and path (kaw_rts_path), also for orders without a goal */
-  uint16_t show_unit; int show_frames;
+  uint16_t show_unit, show_type; int show_frames, show_x, show_y;
 } R;
 
 static uint32_t dbw(Snes *s, uint16_t a) { return ((uint32_t)s->cpu.db << 16) | a; }
@@ -86,7 +91,7 @@ static bool in_level(Snes *s) { return R.level_frame && snes_frame_count(s) <= R
  * presses shorter than a frame count: they're kept until a frame has run) */
 void kaw_rts_input(Snes *s, bool on, double fx, double fy, double fw, bool inside, int buttons, int keys) {
   on = on && snes_native_mode(s) == SNES_NATIVE_ON;
-  if (!on) { R.on = false; R.order_unit = 0; R.free_camera = false; R.level_frame = 0; return; }
+  if (!on) { R.on = false; R.norders = 0; R.show_frames = 0; R.free_camera = false; R.level_frame = 0; return; }
   uint64_t frame = snes_frame_count(s);
   if (frame != R.input_frame) {                             /* a frame ran since the last call */
     R.input_frame = frame;
@@ -220,8 +225,7 @@ static void select_at(Snes *s, int wx, int wy) {
       uint16_t f = dp_get(s, 0x45);
       if (f != 0xFFFF) best = f;
     }
-    dp_set(s, DP_LEADER, best);
-    R.order_unit = 0;
+    dp_set(s, DP_LEADER, best);                             /* (its order, if any, goes on) */
     if (pick) exit_picking(s);                              /* (the bar shows the unit's actions again) */
     camera_follow_leader(s);
     return;
@@ -241,6 +245,26 @@ static void select_at(Snes *s, int wx, int wy) {
   }
 }
 
+/* the unit is still the one that was ordered: in the units' list (07:39) with its type */
+static bool unit_listed(Snes *s, uint16_t u, uint16_t type) {
+  if (u >= 0x2000) return false;
+  for (int y = 0; y <= 0x2E; y += 2)
+    if (m16(s, (uint16_t)(0x0739 + y)) == u) return obj(s, u, 0x20) == type;
+  return false;
+}
+
+/* halt a unit as 04:BFC1 does the leader (which reloads X from $FC: not for
+ * another unit): unless it's already halting or in the way ($0880), it
+ * turns to stop ($10 bit 5, $0E bit 1) */
+static void halt_unit(Snes *s, uint16_t u) {
+  uint16_t a = obj(s, u, 0x0E);
+  if (a & 0x0880) return;
+  m16_set(s, (uint16_t)(u + 0x10), (uint16_t)(obj(s, u, 0x10) | 0x0020));
+  m16_set(s, (uint16_t)(u + 0x0E), (uint16_t)(a | 0x0002));
+}
+
+static void drop_order(int i) { R.orders[i] = R.orders[--R.norders]; }
+
 /* right click in the play area: the leader walks towards (wx, wy) */
 static void order_to(Snes *s, int wx, int wy) {
   uint16_t leader = dp_get(s, DP_LEADER);
@@ -257,26 +281,30 @@ static void order_to(Snes *s, int wx, int wy) {
     { 0xBFE9, 0xBFE1, 0xBFF0 }, { 0xBFD9, 0xBFC1, 0xBFDD }, { 0xBFF7, 0xBFE5, 0xBFFE },
   };
   command(s, leader, table[v + 1][h + 1]);
-  R.order_x = wx; R.order_y = wy;
-  R.show_unit = leader; R.show_frames = SHOW_ORDER;           /* (an order without a goal shows briefly) */
-  if (h) { R.order_unit = leader; R.order_dir = h; R.order_last_x = lx; R.order_still = 0; }
-  else R.order_unit = 0;
+  for (int i = 0; i < R.norders; i++) if (R.orders[i].unit == leader) { drop_order(i); break; }   /* (a new order replaces its old one) */
+  R.show_unit = leader; R.show_type = obj(s, leader, 0x20); R.show_frames = SHOW_ORDER;   /* (an order without a goal shows briefly) */
+  R.show_x = wx; R.show_y = wy;
+  if (h && R.norders < MAX_ORDERS)
+    R.orders[R.norders++] = (Order){ leader, obj(s, leader, 0x20), wx, wy, h, lx, 0 };
 }
 
-/* the move order: halt the leader once it's there */
+/* the move orders: halt each unit once it's there */
 static void order_step(Snes *s) {
-  uint16_t leader = dp_get(s, DP_LEADER);
-  if (R.show_frames > 0 && !R.order_unit && (leader != R.show_unit || --R.show_frames <= 0)) R.show_frames = 0;
-  if (!R.order_unit) return;
-  if (leader != R.order_unit) { R.order_unit = 0; R.show_frames = 0; return; }
-  int lx = sx16(obj(s, leader, 0x00));
-  if (lx != R.order_last_x) { R.order_last_x = lx; R.order_still = 0; }
-  else if (++R.order_still >= ORDER_STUCK) { R.order_unit = 0; R.show_frames = 0; return; }   /* (blocked, or stopped by the game) */
-  lx += UNIT_MID;                                           /* its middle gets to the point */
-  if ((R.order_dir > 0 && lx >= R.order_x) || (R.order_dir < 0 && lx <= R.order_x)) {
-    command(s, leader, 0xBFC1);
-    R.order_unit = 0;
-    R.show_frames = 0;
+  if (R.show_frames > 0 && (!unit_listed(s, R.show_unit, R.show_type) || --R.show_frames <= 0)) R.show_frames = 0;
+  for (int i = 0; i < R.norders; ) {
+    Order *o = &R.orders[i];
+    if (!unit_listed(s, o->unit, o->type)) { drop_order(i); continue; }     /* (it died) */
+    int lx = sx16(obj(s, o->unit, 0x00));
+    if (lx != o->last_x) { o->last_x = lx; o->still = 0; }
+    else if (++o->still >= ORDER_STUCK) { drop_order(i); continue; }        /* (blocked, or stopped by the game) */
+    lx += UNIT_MID;                                         /* its middle gets to the point */
+    if ((o->dir > 0 && lx >= o->x) || (o->dir < 0 && lx <= o->x)) {
+      halt_unit(s, o->unit);
+      if (R.show_unit == o->unit) R.show_frames = 0;
+      drop_order(i);
+      continue;
+    }
+    i++;
   }
 }
 
@@ -354,20 +382,29 @@ void kaw_rts_frame(Snes *s) {
   R.keys_pressed = 0;
 }
 
-/* The order in progress, as points of the game's screen (map position minus
- * the camera, as the pointer's): the leader's feet, then the point that was
- * clicked. For the front end to draw (a pathfinder would give more points).
- * 0 when there's none to show. */
-int kaw_rts_path(Snes *s, int pts[][2], int max) {
-  if (!R.on || !in_level(s) || max < 2) return 0;
-  uint16_t leader = dp_get(s, DP_LEADER);
-  if (leader == 0xFFFF || leader >= 0x2000) return 0;
-  bool goal = R.order_unit && R.order_unit == leader;
-  if (!goal && !(R.show_frames > 0 && R.show_unit == leader)) return 0;
-  int cx = sx16(dp_get(s, DP_CAMERA_X)), cy = sx16(dp_get(s, DP_CAMERA_Y));
-  pts[0][0] = sx16(obj(s, leader, 0x00)) - cx + UNIT_MID;
-  pts[0][1] = sx16(obj(s, leader, 0x04)) - cy + UNIT_FEET_Y;
-  pts[1][0] = R.order_x - cx;
-  pts[1][1] = R.order_y - cy;
-  return 2;
+/* The orders in progress, as segments of the game's screen (map position
+ * minus the camera, as the pointer's): from the unit's feet to the point that
+ * was clicked, x0 y0 x1 y1. For the front end to draw (a pathfinder would
+ * give more points). Returns how many. */
+int kaw_rts_orders(Snes *s, int seg[][4], int max) {
+  if (!R.on || !in_level(s)) return 0;
+  int cx = sx16(dp_get(s, DP_CAMERA_X)), cy = sx16(dp_get(s, DP_CAMERA_Y)), n = 0;
+  for (int i = 0; i < R.norders && n < max; i++) {
+    const Order *o = &R.orders[i];
+    seg[n][0] = sx16(obj(s, o->unit, 0x00)) - cx + UNIT_MID;
+    seg[n][1] = sx16(obj(s, o->unit, 0x04)) - cy + UNIT_FEET_Y;
+    seg[n][2] = o->x - cx; seg[n][3] = o->y - cy;
+    n++;
+  }
+  if (R.show_frames > 0 && n < max && R.show_unit < 0x2000) {   /* an order without a goal, briefly */
+    bool goal = false;
+    for (int i = 0; i < R.norders; i++) goal |= R.orders[i].unit == R.show_unit;
+    if (!goal) {
+      seg[n][0] = sx16(obj(s, R.show_unit, 0x00)) - cx + UNIT_MID;
+      seg[n][1] = sx16(obj(s, R.show_unit, 0x04)) - cy + UNIT_FEET_Y;
+      seg[n][2] = R.show_x - cx; seg[n][3] = R.show_y - cy;
+      n++;
+    }
+  }
+  return n;
 }

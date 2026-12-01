@@ -96,6 +96,9 @@ if [ "$mode" != "--quick" ]; then
   run rts_pick_tent 300 $rts $recruit $pick -k 1975:195:100:- -k 1980:195:100:L -k 1984:195:100:- -n 2100
   run rts_pick_bar 300 $rts $recruit $pick -k 1970:200:178:- -k 1975:200:178:L -k 1979:200:178:- -n 2150
   run rts_path 300 $rts -k 1700:150:108:R -k 1704:150:108:- -n 1760
+  # an order belongs to its unit: a troop's head walks left (to x 1899, the point's middle 1907, short
+  # of the level's pit) and the king is selected while it walks; it must still be halted there
+  run rts_order_kept 300 $rts $recruit -k 1990:115:122:R -k 1994:115:122:- -k 2000:230:122:- -k 2003:230:122:L -k 2007:230:122:- -n 2040
   run rts_order 300 $rts -k 1700:150:108:R -k 1704:150:108:- -n 2500
   run rts_keys 300 $rts -k 1700:128:90:a -k 1760:128:90:- -n 1765
   run rts_center 300 $rts -k 1700:128:90:a -k 1760:128:90:- -k 1800:128:90:c -k 1804:128:90:- -n 1900
@@ -162,11 +165,14 @@ if [ "$mode" != "--quick" ]; then
   grep -q "^rts: leader 091D" "$out/rts_recruit.out" && { echo "mouse & keyboard: recruiting left the king the leader"; fail=1; }
   rts_check rts_select "^rts: leader 091D" "a click on the king didn't select him"
   rts_check rts_order "^rts: leader 091D at 193[3-5] " "a right click didn't walk the king's middle to the point and halt him"
-  rts_check rts_order "^rts path: 0" "the order's path is still shown after arriving"
-  rts_check rts_path "^rts path: 2 [0-9]+,129 150,108" "the order's path isn't from the leader's feet to the clicked point"
+  rts_check rts_order "^rts orders: 0" "the order's path is still shown after arriving"
+  rts_check rts_path "^rts orders: 1 [0-9]+,129>150,108" "the order's path isn't from the leader's feet to the clicked point"
   for n in king early bar; do
     rts_check rts_pick_$n "^rts: leader 091D .* mode 1, panel 0" "unit picking ($n) didn't end with the king selected and the bar showing his actions"
   done
+  rts_check rts_order_kept "^rts: leader 091D" "the king wasn't selected while the soldier walked"
+  rts_check rts_order_kept " 1995@1899( |$)" "the soldier ordered before another unit was selected didn't stop at his point"
+  rts_check rts_order_kept "^rts orders: 0" "the soldier's order is still pending after he stopped"
   rts_check rts_pick_tent "mode [17], panel 0" "a second click on the tent didn't leave unit picking"
   rts_check rts_keys "camera 1[0-6][0-9][0-9] 214 mode 7" "A didn't scroll the camera"
   rts_check rts_center "camera 1792 214 mode 1" "Space didn't bring the camera back to the leader"

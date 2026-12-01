@@ -397,10 +397,16 @@ int main(int argc, char **argv) {
     printf("rts: leader %04X at %d %d, camera %d %d mode %d, panel %d\n", leader, lx, ly,
            (int16_t)(w[0x9E] | w[0x9F] << 8), (int16_t)(w[0xA2] | w[0xA3] << 8),
            w[0x1646F] | w[0x16470] << 8, w[0x21] | w[0x22] << 8);
-    int path[2][2];
-    int np = kaw_rts_path(s, path, 2);
-    printf("rts path: %d", np);
-    for (int i = 0; i < np; i++) printf(" %d,%d", path[i][0], path[i][1]);
+    int seg[16][4];
+    int np = kaw_rts_orders(s, seg, 16);
+    printf("rts units:");                                  /* id@x of the units in the game's list (07:39) */
+    for (int y = 0; y <= 0x2E; y += 2) {
+      uint16_t u = (uint16_t)(w[0x739 + y] | w[0x73A + y] << 8);
+      if (u < 0x1FF0) printf(" %04X@%d", u, (int16_t)(w[u] | w[u + 1] << 8));
+    }
+    printf("\n");
+    printf("rts orders: %d", np);
+    for (int i = 0; i < np; i++) printf(" %d,%d>%d,%d", seg[i][0], seg[i][1], seg[i][2], seg[i][3]);
     printf("\n");
   }
   if (menus) printf("menus: screen %d, in a level %d\n", kaw_menu_screen(s), kaw_in_level(s) ? 1 : 0);
