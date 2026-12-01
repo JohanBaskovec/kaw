@@ -346,6 +346,67 @@ static bool pair_touch(Regs *r) {
   return true;
 }
 
+/* 0E:C5C0: an object of kind 5 ($7B after a swap) carries the other along:
+ * the other's position + its speed ($14, $18) */
+static bool pair_carry(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x26)); op_cmp(r, 0x0005);
+  if (!f_z(r)) jsr_keep(r, 0xC24A);
+  op_ldx(r, rd_dp(r, DP_COLL_B));
+  op_lda(r, rd_f(r, r->x, 0x14)); wr_dp(r, 0x0A, r->a);
+  op_lda(r, rd_f(r, r->x, 0x18)); wr_dp(r, 0x0C, r->a);
+  op_ldx(r, rd_dp(r, DP_COLL_A));
+  op_lda(r, rd_f(r, r->x, 0x00)); op_clc(r); op_adc(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x00, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); op_clc(r); op_adc(r, rd_dp(r, 0x0C)); wr_f(r, r->x, 0x04, r->a);
+  return true;
+}
+
+/* 0E:C5E7: seven times in eight, a walking unit ($79, handler 0E:A1F0,
+ * animation done) picks up the other (handler 0E:BA31) unless its
+ * strength is negative: that one's strength -1, the unit carries it
+ * (handler 0E:BA9B, $08 = it), flags */
+static bool pair_pick_up(Regs *r) {
+  jsr_keep(r, 0x9379);
+  op_and(r, 0x0007); op_cmp(r, 0x0001);
+  if (f_z(r)) return true;
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x24)); op_cmp(r, 0xBA31);
+  if (!f_z(r)) jsr_keep(r, 0xC24A);
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x24)); op_cmp(r, 0xA1F0);
+  if (!f_z(r)) return true;
+  op_lda(r, rd_f(r, r->x, 0x2E));
+  if (!f_z(r)) return true;
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x3A));
+  if (f_n(r)) return true;
+  op_lda(r, 0xFFFF); wr_f(r, r->x, 0x3A, r->a);
+  op_ldx(r, rd_dp(r, DP_COLL_A));
+  op_lda(r, 0xBA9B); wr_f(r, r->x, 0x24, r->a);
+  op_lda(r, rd_dp(r, DP_COLL_B)); wr_f(r, r->x, 0x08, r->a);
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x3FFF); wr_f(r, r->x, 0x0E, r->a);
+  op_lda(r, rd_f(r, r->x, 0x12)); op_ora(r, 0x2000); wr_f(r, r->x, 0x12, r->a);
+  return true;
+}
+
+/* 0E:C6C5: an object of kind $20 ($79 after a swap) hits the other, which
+ * is hurt by its strength (0E:C271): still alive, a spark and a sound;
+ * dead, two sparks and the death sound. Either way the kind-$20 object's
+ * handler becomes 0E:8CBA. */
+static bool pair_hit3(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x26)); op_cmp(r, 0x0020);
+  if (!f_z(r)) jsr_keep(r, 0xC24A);
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x3A));
+  op_ldx(r, rd_dp(r, DP_COLL_B)); jsr_keep(r, 0xC271);
+  if (!f_n(r)) {
+    jsr_keep(r, 0xCA45);
+    op_lda(r, 0x0004); jsr_keep(r, 0xC005);
+    op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, 0x24, r->a);
+    return true;
+  }
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, 0x24, r->a);
+  op_ldx(r, rd_dp(r, DP_COLL_B));
+  jsr_keep(r, 0xCA45); jsr_keep(r, 0xCA45);
+  op_ldx(r, rd_dp(r, DP_COLL_B)); jsr_keep(r, 0x9D32);
+  return true;
+}
+
 /* Runs the translated pair handler at h (0E:C22F's target, with its
  * registers in r and the original's stack: 0E:C10B's and 0E:C22F's return
  * addresses pushed). Returns 0 if h isn't translated; 1 when it finished
@@ -360,6 +421,9 @@ int kaw_pair_run(Regs *r, uint16_t h) {
     case 0xC3BD: done = pair_hit(r); break;
     case 0xC3FB: done = pair_hit2(r); break;
     case 0xC4E8: done = pair_touch(r); break;
+    case 0xC5C0: done = pair_carry(r); break;
+    case 0xC5E7: done = pair_pick_up(r); break;
+    case 0xC6C5: done = pair_hit3(r); break;
     default: return 0;
   }
   return done ? 1 : 2;
