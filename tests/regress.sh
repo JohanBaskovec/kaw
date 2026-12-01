@@ -123,6 +123,11 @@ if [ "$mode" != "--quick" ]; then
   # a troop sent back to the tent (the first box) on its way to a point: the
   # game walks it home (right), the order ends at once, a new one is ignored
   home="-k 2100:32:208:- -k 2105:32:208:L -k 2109:32:208:-"
+  # a tent pole added (sandbox) in front of five builders with their tent
+  # action (the third box), walking left: they gather on it and build, the
+  # tent moves there ($E6 = $0726 = 1830)
+  tent="-k 1995:96:208:- -k 2000:96:208:L -k 2004:96:208:-"
+  run sandbox_pole 300 $pf $recruit_b $tent -e 2010:pole:1830:328 -e 3000:poles -e 3000:peek:E6:2 -n 3001
   run pf_home 300 $pf $recruit_b -e 2012:order:1995:1700:320 $home -e 2150:order:1995:1700:320 -n 2250
   # an order belongs to its unit: a troop's head walks left (to x 1899, the point's middle 1907, short
   # of the level's pit) and the king is selected while it walks; it must still be halted there
@@ -211,6 +216,9 @@ if [ "$mode" != "--quick" ]; then
   rts_check pf_barrels "^rts units: 1A8D@(109[0-9]|110[0-9]) 1ACB@(10[89][0-9]|110[0-9]) 0ACF@(10[89][0-9]|110[0-9]) 091D" "pathfinding: builders with barrels didn't fill the hole and cross it to the point"
   rts_check pf_barrels "^rts orders: 0" "pathfinding: (the builders' order should be over)"
   rts_check pf_no_barrels "^sandbox: order: 1995 to 1100 344 refused" "pathfinding: builders without barrels were ordered over the hole"
+  rts_check sandbox_pole "^sandbox: pole 2 at 1830 328" "sandbox: the pole wasn't added"
+  rts_check sandbox_pole "^sandbox:   pole 2: built on" "sandbox: the builders didn't build on the added pole"
+  rts_check sandbox_pole "^sandbox: 7E00E6: 0726 0148" "sandbox: the tent didn't move to the added pole"
   rts_check pf_home "^rts units: 1995@19[1-2][0-9] " "pathfinding: a troop sent back to the tent during an order didn't head home"
   rts_check pf_home "^rts orders: 0" "pathfinding: the order of a troop sent back to the tent didn't end"
   rts_check pf_home "^sandbox: order: 1995 to 1700 320 refused" "pathfinding: a unit going back to the tent took an order"

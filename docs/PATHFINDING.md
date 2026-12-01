@@ -229,7 +229,10 @@ untouched (this is only in the mouse & keyboard layer).
 - Whether builders fill other holes too (a gap over a fatal drop with no
   deadly tiles, a hole wider than the troop): only the deadly-tile case is
   tested and planned for.
-- How the other actions mix with routes: builders with their tent action
-  build when they meet a tent pole (the action itself sends them nowhere):
-  what happens when a route passes a pole, or ends on one, is untested.
-  Ropes (levels `$0B`-`$15`) and pushing too.
+- How the other actions mix with routes. Builders with their tent action
+  build when 4 or more of them meet a tent pole (the action itself sends
+  them nowhere; `docs/SANDBOX.md`, Tent poles). Tested with a route over a
+  pole: the game wins, they stop on it and build, and the order ends when
+  they've gone into the tent (its route stays drawn meanwhile). With 3 they
+  walk past and the route goes on. Ropes (levels `$0B`-`$15`) and pushing
+  are untested.

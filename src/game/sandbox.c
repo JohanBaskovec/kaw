@@ -27,6 +27,13 @@
  *   tiles:X0:X1:Y0:Y1         the map's tiles there by attribute (ASCII)
  *   path:OBJ:X:Y              the route the planner finds for the unit to map
  *                             X, Y (docs/PATHFINDING.md), or why there's none
+ *   pole:X:Y                  a tent pole at map X, Y (a unit's position:
+ *                             its top-left, 16 above the ground): builders
+ *                             with their tent action build a tent there
+ *   poles                     the level's tent poles
+ *   camera:X:Y                hold the view's top-left at map X, Y
+ *   peek:ADDR[:N]             N (default 1) words of WRAM from ADDR (hex,
+ *                             bank 7E unless 7Fxxxx)
  *
  * OBJ and TEMPLATE are hex (as `list` and `templates` print them).
  */
@@ -195,6 +202,41 @@ static void cmd_path(Snes *s, uint16_t o, int px, int py) {
   say("%s", line);
 }
 
+/* tent poles: the list at 7E:07AD (x) / 07BD (y), 07CF = its size in bytes
+ * (at most 8 poles), filled at level start from 0B:B288 (level, x, y) by
+ * 0D:E999. A builder with the tent action standing exactly on a pole, with
+ * 3 others there, becomes the tent going up (0D:F860, handler 0E:DC5C); the
+ * pole is then taken off the list (x = y = 0) and the old tent goes back to
+ * a pole drawn into the map (template 13F8). The pole's picture is map
+ * tiles: template 13F8 with its counter at 0 draws it and goes. */
+#define W_POLE_X 0x07AD
+#define W_POLE_Y 0x07BD
+#define W_POLE_SIZE 0x07CF
+#define TEMPLATE_POLE 0x13F8
+
+static void cmd_pole(Snes *s, int x, int y) {
+  uint16_t n = w16(s, W_POLE_SIZE);
+  if (n >= 16) { say("pole: the level has 8 poles already"); return; }
+  wram_set(s, W_POLE_X + n, (uint16_t)x);
+  wram_set(s, W_POLE_Y + n, (uint16_t)y);
+  wram_set(s, W_POLE_SIZE, (uint16_t)(n + 2));
+  Cpu *c = &s->cpu;
+  dp_set(s, 0x08, (uint16_t)x);
+  dp_set(s, 0x0A, (uint16_t)y);
+  c->x = TEMPLATE_POLE;
+  nat_call_near(s, 0xB7E5);                       /* (its picture) */
+  say("pole %u at %d %d", n / 2u, x, y);
+}
+
+static void cmd_poles(Snes *s) {
+  uint16_t n = w16(s, W_POLE_SIZE);
+  if (!n) say("no tent poles");
+  for (uint16_t i = 0; i < n && i < 16; i += 2) {
+    uint16_t x = w16(s, W_POLE_X + i), y = w16(s, W_POLE_Y + i);
+    say(x || y ? "  pole %u at %u %u" : "  pole %u: built on", i / 2u, x, y);
+  }
+}
+
 static void cmd_spawn(Snes *s, uint16_t tmpl, int x, int y) {
   Cpu *c = &s->cpu;
   dp_set(s, 0x08, (uint16_t)x);
@@ -214,6 +256,27 @@ static void run(Snes *s, const char *cmd) {
   if (!strcmp(cmd, "list")) cmd_list(s);
   else if (!strcmp(cmd, "templates")) cmd_templates(s);
   else if (!strcmp(cmd, "noenemies")) cmd_noenemies(s);
+  else if (sscanf(cmd, "pole:%d:%d", &x0, &y) == 2) cmd_pole(s, x0, y);
+  else if (!strcmp(cmd, "poles")) cmd_poles(s);
+  else if (sscanf(cmd, "camera:%d:%d", &x0, &y) == 2) {
+    dp_set(s, DP_CAMERA_X, (uint16_t)x0);
+    dp_set(s, DP_CAMERA_Y, (uint16_t)y);
+    wram_set(s, W_CAMERA_MODE, 7);                 /* held (0F:EB37 leaves it alone) */
+    wram_set(s, W_CAMERA_MODE + 2, 0x7FFF);
+    say("camera held at %d %d", x0, y);
+  }
+  else if (sscanf(cmd, "peek:%x", &a) == 1) {
+    int n = 1;
+    const char *p2 = strchr(cmd + 5, ':');
+    if (p2) n = atoi(p2 + 1);
+    if (n < 1) n = 1;
+    if (n > 16) n = 16;
+    uint32_t base = a >= 0x7E0000 ? a - 0x7E0000 : a;
+    char line[160];
+    int len = snprintf(line, sizeof line, "%06X:", (unsigned)(0x7E0000 + base));
+    for (int i = 0; i < n; i++) len += snprintf(line + len, sizeof line - (size_t)len, " %04X", w16(s, base + (uint32_t)i * 2));
+    say("%s", line);
+  }
   else if (sscanf(cmd, "kill:%x", &a) == 1) say(kill(s, (uint16_t)a) ? "%04X dies" : "%04X: not a live object", a);
   else if (sscanf(cmd, "army:%u,%u,%u,%u,%u,%u,%u", &a, &b, &cc, &d, &e, &f, &g) == 7) {
     unsigned v[7] = { a, b, cc, d, e, f, g };
