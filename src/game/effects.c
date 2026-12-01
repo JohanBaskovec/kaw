@@ -562,9 +562,43 @@ void kaw_drift(Snes *s) {
   jump_to(s, 0x0E877D);
 }
 
+/* 0E:B673 (the rest of 0E:B65D, X = the unit that landed): unless its $1E
+ * is 1, when the 2 x 2 tiles 5 pixels above it are free (0E:B764), there
+ * are fewer of the things it makes (7F:6417) than allowed (7F:6419) and it
+ * has some left ($08): one fewer, $1E = 1, and a new one (template $04C4,
+ * 0E:B7E5) there, counted, still, falling ($18 = -2). Next object. */
+static void landed_make(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, rd_f(r, r->x, 0x1E)); op_cmp(r, 0x0001);
+  if (f_z(r)) goto done;
+  op_lda(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); op_sbc(r, 0x0005); wr_dp(r, 0x0A, r->a);
+  jsr_keep(r, 0xB764);
+  if (f_n(r)) goto done;
+  op_lda(r, nat_r16(s, 0x7F6419)); wr_dp(r, 0x2B, r->a);
+  op_lda(r, nat_r16(s, 0x7F6417)); op_cmp(r, nat_r16(s, 0x7F6419));
+  if (f_c(r)) goto done;
+  op_lda(r, rd_f(r, r->x, 0x08));
+  if (f_z(r)) goto done;
+  op_lda(r, (uint16_t)(r->a - 1)); wr_f(r, r->x, 0x08, r->a);
+  op_lda(r, 0x0001); wr_f(r, r->x, 0x1E, r->a);
+  op_ldx(r, 0x04C4); jsr_keep(r, 0xB7E5);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (f_z(r)) goto done;
+  op_lda(r, (uint16_t)(nat_r16(s, 0x7F6417) + 1)); nat_w16(s, 0x7F6417, r->a);
+  op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x00, r->a);
+  op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x04, r->a);
+  wr_f(r, r->x, 0x14, 0); wr_f(r, r->x, 0x16, 0);
+  wr_f(r, r->x, 0x0A, 0); wr_f(r, r->x, 0x0C, 0);
+  op_lda(r, 0xFFFE); wr_f(r, r->x, 0x18, r->a);
+done:
+  regs_leave(r);
+  jump_to(s, 0x0E877D);
+}
+
 /* 0E:B65D (where 0E:B3EC's landing goes on): OBJ_GOAL_X = OBJ_ATTR, OBJ_ATTR
  * = OBJ_GOAL_Y (the landing pose's facing); then one time in 64 (random &
- * 63 = $19) more happens (original). Next object after. */
+ * 63 = $19) 0E:B673 (above). Next object after. */
 void kaw_landed(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t o = c->x;
@@ -573,7 +607,7 @@ void kaw_landed(Snes *s) {
   nat_call_near(s, CODE_RANDOM & 0xFFFF);
   c->a &= 0x003F;
   nat_setp(s, FLAG_C, c->a >= 0x19); nat_nz16(s, (uint16_t)(c->a - 0x19));
-  if (c->a == 0x19) { c->pc = 0xB673; return; }
+  if (c->a == 0x19) { landed_make(s); return; }
   jump_to(s, 0x0E877D);
 }
 
