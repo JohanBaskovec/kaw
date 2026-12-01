@@ -45,8 +45,8 @@ keyboard; remembered; `KAW_MOUSE=2` on the desktop). Not in faithful mode.
 | Control | What it does |
 |---|---|
 | **Left click** a unit | It becomes the leader: its troop follows it. A unit that follows another stands for its troop (the troop's free unit leads, as the game's own unit picking does). The camera goes back to following the leader. |
-| **Left click** the tent | Unit picking, as X on the joypad: the camera goes to the tent and the status bar shows the unit types; click one (left) and a troop of it comes out. |
-| **Right click** | The leader walks towards the point and halts when it gets there (or when it's stopped: a wall, a fight). Clearly above or below it, it also gets the up / down intent (ladders). |
+| **Left click** the tent | Unit picking, as X on the joypad: the camera goes to the tent and the status bar shows the unit types; click one (left) and a troop of it comes out. While it's open you can still click a unit (or the tent again, or a unit icon on the status bar): picking closes and the bar shows the leader's actions again. |
+| **Right click** | The leader walks towards the point and halts when its middle gets there (or when it's stopped: a wall, a fight). A dotted path from its feet to the point and a ring on the point show the order until it's done. Clearly above or below it, it also gets the up / down intent (ladders). It doesn't find a route: see below. |
 | **Middle drag**, the window's **edges**, **W A S D** | A free camera, kept where it's left (within the level's limits). The edge scrolls from the window's very last pixel (browsers say the pointer "left" there; the last position is kept; on the desktop, just past the edge counts too). Not over the status bar. |
 | **Space** | The camera follows the leader again. |
 | **Esc** / **Enter** | Pause (the status bar's pause box). |
@@ -78,6 +78,23 @@ pointer (`kaw_rts_game_cursor`: CSS `cursor: none` on the canvas, or
 crosshair has its corner at the object, so in this mode it's placed 8
 pixels up and left to be centred on the point that clicks.
 Only with natives on (the hooks are in translated routines).
+
+Unit picking and the leader: the game makes the status bar's unit icons
+select a unit but leaves the tent's panel open, so the bar kept showing the
+recruits for the unit just chosen. Here, a click on a unit, on the tent or
+on a status bar icon closes it as X does (camera mode 1, panel state 0;
+`kaw_rts_frame`); a click while the panel is still opening (states 5, 6)
+waits for it. A leader falling in a fight changes the leader too, but the
+panel stays open then. Positions: a unit's position is its body's top-left,
+its middle is 8 pixels down and right of it and its feet 15 down (the king:
+10 x 16 pixels), so picks measure from the click point minus 8 (like the
+game's crosshair, whose corner is at the pointer) and orders from the unit's
+middle: the ground at its feet is not "below" it.
+
+The order's path (`kaw_rts_path`: the leader's feet and the clicked point, in
+the game's screen coordinates) is drawn by the front end over the picture
+(`draw_order`: yellow dots with a dark edge, the dots march towards a pulsing
+ring), through the zoom view, above the status bar only.
 
 Not done: selecting several troops at once (the game has one leader; the
 others follow their own types' leaders), and walking to a point that
@@ -200,8 +217,12 @@ default.
   pause menu, and clicks go through the title to Options.
   `node tests/web/rts.cjs build-web rom/kaw.sfc work/web` does the same in
   the browser with its own mouse and keyboard events (the toolbar's Input,
-  the tent, a troop, the king, a right click, A, Space, a middle drag, no
-  context menu).
+  the tent, a troop, the king, a right click and its path drawn then gone,
+  A, Space, a middle drag, no context menu).
+  Unit picking: `rts_pick_*` in `tests/regress.sh` (the king, a click while
+  the panel opens, the tent again and the status bar's icon each leave it;
+  without the fix the last one left the king selected with the recruits
+  still shown).
 
 - `node tests/web/mouse.cjs build-web rom/kaw.sfc work/web`: plays into a
   level with the joypad, plugs the mouse in with the toggle, checks the

@@ -96,14 +96,35 @@ const LEADER = 0xFC, CAM_X = 0x9E, CAM_MODE = 0x1646F, KING = 0x091D;
   const leader1 = await peek(LEADER);
   if (leader1 === KING) fail('no troop came out of the tent');
   await page.screenshot({ path: path.join(out, 'rts_troop.png') });
-  await click(222, 108);                       // the king
+  await click(230, 122);                       // the king (his middle)
   await page.waitForTimeout(400);
   if (await peek(LEADER) !== KING) fail(`a click on the king didn't select him (leader ${(await peek(LEADER)).toString(16)})`);
+  // the dotted path and the ring: yellow pixels (the game's own colours are never this one)
+  const overlay = async () => {
+    const png = (await page.locator('#canvas').screenshot()).toString('base64');
+    return page.evaluate(async (png) => {
+      const i = new Image(); i.src = 'data:image/png;base64,' + png; await i.decode();
+      const g = document.createElement('canvas'); g.width = i.width; g.height = i.height;
+      const x = g.getContext('2d'); x.drawImage(i, 0, 0);
+      const d = x.getImageData(0, 0, g.width, g.height).data;
+      let n = 0;
+      for (let k = 0; k < d.length; k += 4) if (d[k] > 235 && d[k + 1] > 215 && d[k + 2] > 60 && d[k + 2] < 130) n++;
+      return n;
+    }, png);
+  };
+  const none = await overlay();
   await click(150, 108, 'right');              // walk there
-  await page.waitForTimeout(6000);
+  await page.waitForTimeout(500);
+  const shown = await overlay();
+  await page.screenshot({ path: path.join(out, 'rts_order.png') });
+  console.log(`overlay pixels: ${none} before, ${shown} while walking`);
+  if (shown < none + 150) fail(`no path and target drawn for the order (${none} -> ${shown})`);
+  await page.waitForTimeout(5500);
+  const after = await overlay();
+  if (after > none + 30) fail(`the path and target are still drawn after arriving (${after})`);
   const king1 = s16(await peek(KING));
-  console.log(`king walked to ${king1} (point ${cam0 + 150})`);
-  if (Math.abs(king1 - (cam0 + 150)) > 6) fail(`the right click didn't walk the king to the point (at ${king1})`);
+  console.log(`king walked to ${king1} (his middle ${king1 + 8}, point ${cam0 + 150})`);
+  if (Math.abs(king1 + 8 - (cam0 + 150)) > 6) fail(`the right click didn't walk the king to the point (at ${king1})`);
 
   // the cursor: the computer's is hidden over the status bar (the game draws its own
   // pointer there) and shown over the play area

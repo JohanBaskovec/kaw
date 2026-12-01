@@ -71,6 +71,8 @@ typedef struct {
   float rts_x, rts_y;      /* the pointer (output pixels), the web page's */
   int rts_buttons;         /* 1 left, 2 right, 4 middle (web) */
   bool rts_inside;
+  bool view_on;            /* the zoomed view was drawn this frame ... */
+  double view_gx0, view_gy0; /* ... with its top-left here (game screen), at the zoom */
   int rts_key_latch, rts_button_latch;   /* pressed in events since last passed on (the
                                             polled state can already show them released) */
   float mouse_fx, mouse_fy; /* motion not yet sent (fractions of a count) */
@@ -718,6 +720,7 @@ static void draw_zoomed(SDL_FRect fr, float par) {
   double fw = fr.w / (s1 * par), gx0, gy0;
   kaw_zoom_view(app.snes, app.zoom, app.cam_x, app.cam_y, fw, &gx0, &gy0);
   kaw_mouse_view(app.snes, true, gx0, gy0, app.zoom, fw);   /* the pointer goes anywhere in it */
+  app.view_on = true; app.view_gx0 = gx0; app.view_gy0 = gy0;
   double gx1 = gx0 + fr.w / sh, gy1 = gy0 + fr.h / sv;
   int ix0 = (int)SDL_floor(gx0), iy0 = (int)SDL_floor(gy0);
   int iw = (int)SDL_ceil(gx1) - ix0, ih = (int)SDL_ceil(gy1) - iy0;
@@ -766,6 +769,56 @@ static void draw_zoomed(SDL_FRect fr, float par) {
   SDL_RenderTexture(app.renderer, app.hud, NULL, &hd);
 }
 
+/* Mouse & keyboard: the order in progress, on top of the picture: a dotted
+ * path from the leader's feet to the point that was clicked (the dots move
+ * towards it), and a ring with a dot there. Points come as the game's screen
+ * coordinates (kaw_rts_path); through the view (zoom) to the window. Only
+ * above the status bar. */
+static void draw_order(SDL_FRect fr, float par) {
+  if (!app.running || !app.rts) return;
+  int pts[2][2];
+  if (kaw_rts_path(app.snes, pts, 2) < 2) return;
+  float s1 = fr.h / SNES_HEIGHT;
+  double fw = fr.w / (s1 * par), z = app.view_on ? app.zoom : 1.0;
+  float p[2][2];
+  for (int i = 0; i < 2; i++) {
+    double fx, fy;
+    if (app.view_on) { fx = (pts[i][0] - app.view_gx0) * z; fy = (pts[i][1] - app.view_gy0) * z; }
+    else { fx = pts[i][0] + (fw - SNES_WIDTH) / 2; fy = pts[i][1]; }
+    p[i][0] = fr.x + (float)(fx * s1 * par);
+    p[i][1] = fr.y + (float)(fy * s1);
+  }
+  SDL_Rect clip = { (int)fr.x, (int)fr.y, (int)fr.w + 1, (int)((KAW_HUD_TOP - 1) * s1) };
+  SDL_SetRenderClipRect(app.renderer, &clip);
+  SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_BLEND);
+  float dot = SDL_max(2.5f, s1 * 1.35f), edge = SDL_max(1.0f, s1 * 0.45f);
+  float spacing = s1 * 3.8f;
+  float run = spacing * (float)((SDL_GetTicks() / 70) % 8) / 8.0f;        /* the dots march towards the target */
+  float dx = p[1][0] - p[0][0], dy = p[1][1] - p[0][1], len = SDL_sqrtf(dx * dx + dy * dy);
+  float r = s1 * (5.5f + 0.8f * SDL_sinf((float)SDL_GetTicks() / 140.0f));      /* the ring pulses */
+  for (int pass = 0; pass < 2; pass++) {                  /* outlines, then the dots on top */
+    if (pass == 0) SDL_SetRenderDrawColor(app.renderer, 15, 15, 15, 210);
+    else SDL_SetRenderDrawColor(app.renderer, 255, 236, 90, 255);
+    float grow = pass == 0 ? edge : 0;
+    SDL_FRect d;
+    for (float t = run; t < len - r * 0.6f; t += spacing) {                     /* the path */
+      float x = p[0][0] + dx * t / len, y = p[0][1] + dy * t / len;
+      d = (SDL_FRect){ x - dot / 2 - grow, y - dot / 2 - grow, dot + 2 * grow, dot + 2 * grow };
+      SDL_RenderFillRect(app.renderer, &d);
+    }
+    for (int k = 0; k < 16; k++) {                                              /* the ring */
+      float a = (float)k * 6.2831853f / 16;
+      float x = p[1][0] + SDL_cosf(a) * r, y = p[1][1] + SDL_sinf(a) * r;
+      d = (SDL_FRect){ x - dot / 2 - grow, y - dot / 2 - grow, dot + 2 * grow, dot + 2 * grow };
+      SDL_RenderFillRect(app.renderer, &d);
+    }
+    d = (SDL_FRect){ p[1][0] - dot - grow, p[1][1] - dot - grow, 2 * dot + 2 * grow, 2 * dot + 2 * grow };   /* the centre */
+    SDL_RenderFillRect(app.renderer, &d);
+  }
+  SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_NONE);
+  SDL_SetRenderClipRect(app.renderer, NULL);
+}
+
 static void draw_frame(void) {
   SDL_SetRenderDrawColor(app.renderer, 0, 0, 0, 255);
   SDL_RenderClear(app.renderer);
@@ -798,7 +851,8 @@ static void draw_frame(void) {
      * (then the original picture is shown as it is) */
     bool zoomed = zoom_step(ddt) && (app.wide != WIDE_OFF || app.zoom != 1.0f || app.zoom_target != 1.0f);
     if (zoomed) draw_zoomed(dst, par);
-    else { SDL_RenderTexture(app.renderer, app.texture, &src, &dst); kaw_mouse_view(app.snes, false, 0, 0, 1, 0); }
+    else { SDL_RenderTexture(app.renderer, app.texture, &src, &dst); kaw_mouse_view(app.snes, false, 0, 0, 1, 0); app.view_on = false; }
+    draw_order(dst, par);
     /* for the mouse: how big a game pixel is on screen (at zoom 1: over the
      * zoomed view the pointer moves in the frame, at the same speed whatever
      * the zoom) */

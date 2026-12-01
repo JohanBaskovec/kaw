@@ -38,6 +38,11 @@ enum {
 #define EDGE 8                  /* frame pixels from the window's edge that scroll */
 #define SCROLL 6                /* camera pixels per game frame (keys, edges; the game runs every other frame) */
 #define PICK_RANGE 0x12         /* as 04:BE8C: |dx| + |dy| below this */
+/* a unit's position is its body's top-left: the middle is about 8 pixels down
+ * and right of it (measured on the king: 10 x 16 pixels), the feet 15 down */
+#define UNIT_MID 8
+#define UNIT_FEET_Y 15
+#define SHOW_ORDER 45           /* frames the marker of an order without a goal shows */
 #define ORDER_STUCK 90          /* a move order gives up when the leader hasn't moved for this long */
 
 static struct {
@@ -56,7 +61,14 @@ static struct {
   int device_pressed;           /* SNES Mouse buttons pressed since the last frame ran (menus) */
   /* the move order in progress */
   uint16_t order_unit;          /* 0: none */
-  int order_x, order_dir, order_last_x, order_still;
+  int order_x, order_y, order_dir, order_last_x, order_still;
+  int order_shown;              /* frames left to show the order's marker without a goal */
+  /* unit picking (the tent's panel) */
+  bool picking;                 /* idle, with the leader below */
+  uint16_t pick_leader; int hud_press;     /* frames since a left click on the status bar (while it counts) */
+  bool pending; int pending_x, pending_y, pending_frames;   /* a left click while the panel opens */
+  /* the order's marker and path (kaw_rts_path), also for orders without a goal */
+  uint16_t show_unit; int show_frames;
 } R;
 
 static uint32_t dbw(Snes *s, uint16_t a) { return ((uint32_t)s->cpu.db << 16) | a; }
@@ -159,16 +171,46 @@ static void camera_follow_leader(Snes *s) {
   if (mode == 6 || mode == 7) nat_w16(s, CAMERA_MODE, 1);
 }
 
-/* left click in the play area at map pixel (wx, wy) */
-static void select_at(Snes *s, int wx, int wy) {
-  if (nat_r16(s, CAMERA_MODE) == 2) return;                 /* unit picking: the status bar picks */
+/* unit picking (camera mode 2, the tent's panel in state 7, 8 or 10 once it
+ * has opened): left as X does on the joypad (04:C5C7) and as the status
+ * bar's own click does (04:BCE2): camera mode 1, panel state 0 */
+static bool picking(Snes *s) { return nat_r16(s, CAMERA_MODE) == 2; }
+static bool picking_idle(Snes *s) {
+  uint16_t st = dp_get(s, DP_PANEL_STATE);
+  return picking(s) && (st == 7 || st == 8 || st == 0x0A);
+}
+static void exit_picking(Snes *s) {
+  nat_w16(s, CAMERA_MODE, 1);
+  dp_set(s, DP_PANEL_STATE, 0);
+  R.picking = false;
+}
+
+/* the unit under the point, as 04:BE8C: the nearest (|dx| + |dy| < 18) of
+ * the units in the list at 07:39, not the leader. The point is the one that
+ * clicks; the game's own pointer is 8 pixels up and left of its crosshair's
+ * centre (the crosshair's corner is at the object), so the distance is
+ * measured from there to the unit's position (its top-left: the unit's
+ * middle is about 8 pixels down and right of it). */
+static uint16_t unit_at(Snes *s, int wx, int wy) {
   uint16_t best = 0xFFFF;
   int best_d = PICK_RANGE;
-  for (int y = 0x2E; y >= 0; y -= 2) {                      /* as 04:BE8C */
+  for (int y = 0x2E; y >= 0; y -= 2) {
     uint16_t u = m16(s, (uint16_t)(0x0739 + y));
     if (u & 0x8000 || u == dp_get(s, DP_LEADER)) continue;
-    int d = abs(sx16(obj(s, u, 0x00)) - wx) + abs(sx16(obj(s, u, 0x04)) - wy);
+    int d = abs(sx16(obj(s, u, 0x00)) - (wx - 8)) + abs(sx16(obj(s, u, 0x04)) - (wy - 8));
     if (d < best_d) { best_d = d; best = u; }
+  }
+  return best;
+}
+
+/* left click in the play area at map pixel (wx, wy). While the tent's panel
+ * is still opening (not idle) a click waits for it (R.pending). */
+static void select_at(Snes *s, int wx, int wy) {
+  uint16_t best = unit_at(s, wx, wy);
+  bool pick = picking(s);
+  if (pick && !picking_idle(s)) {
+    R.pending = true; R.pending_x = wx; R.pending_y = wy; R.pending_frames = 90;
+    return;
   }
   if (best != 0xFFFF) {
     if (obj(s, best, 0x08)) {                               /* it follows another: its troop's free unit (04:BF59) */
@@ -180,14 +222,16 @@ static void select_at(Snes *s, int wx, int wy) {
     }
     dp_set(s, DP_LEADER, best);
     R.order_unit = 0;
+    if (pick) exit_picking(s);                              /* (the bar shows the unit's actions again) */
     camera_follow_leader(s);
     return;
   }
   /* the tent (around the level's entry point dp $E6 / $E8): unit picking,
-   * as X on the joypad (04:C4BF), when the panel is idle */
+   * as X on the joypad (04:C4BF), when the panel is idle; again: out of it */
   int ex = sx16(dp_get(s, 0xE6)), ey = sx16(dp_get(s, 0xE8));
-  if (wx >= ex - 24 && wx < ex + 40 && wy >= ey - 48 && wy < ey + 12 &&
-      dp_get(s, DP_PANEL_STATE) == 0 && dp_get(s, 0xD2) == 0 && nat_r16(s, CAMERA_MODE) != 2) {
+  bool at_tent = wx >= ex - 24 && wx < ex + 40 && wy >= ey - 48 && wy < ey + 12;
+  if (at_tent && pick) { exit_picking(s); return; }
+  if (at_tent && dp_get(s, DP_PANEL_STATE) == 0 && dp_get(s, 0xD2) == 0) {
     nat_w16(s, CAMERA_MODE, 2);
     dp_set(s, DP_JOY_HELD, (uint16_t)(dp_get(s, DP_JOY_HELD) | 0x0040));
     dp_set(s, DP_PANEL_STATE, 5);
@@ -200,30 +244,39 @@ static void select_at(Snes *s, int wx, int wy) {
 /* right click in the play area: the leader walks towards (wx, wy) */
 static void order_to(Snes *s, int wx, int wy) {
   uint16_t leader = dp_get(s, DP_LEADER);
-  if (leader == 0xFFFF || nat_r16(s, CAMERA_MODE) == 2) return;   /* (not while picking a unit) */
+  if (picking(s)) {                                         /* a right click leaves unit picking and orders */
+    if (!picking_idle(s)) return;                           /* (the panel is still opening) */
+    exit_picking(s);
+  }
+  if (leader == 0xFFFF) return;
   int lx = sx16(obj(s, leader, 0x00)), ly = sx16(obj(s, leader, 0x04));
-  int dx = wx - lx, dy = wy - ly;
-  int h = dx >= 8 ? 1 : dx <= -8 ? -1 : 0;
-  int v = dy <= -24 ? -1 : dy >= 16 ? 1 : 0;
+  int dx = wx - (lx + UNIT_MID), dy = wy - (ly + UNIT_MID);   /* from the unit's middle */
+  int h = dx >= 6 ? 1 : dx <= -6 ? -1 : 0;
+  int v = dy <= -20 ? -1 : dy >= 22 ? 1 : 0;                  /* (the ground at its feet is +7) */
   static const uint16_t table[3][3] = {                      /* [v + 1][h + 1]: 00:8F77's commands */
     { 0xBFE9, 0xBFE1, 0xBFF0 }, { 0xBFD9, 0xBFC1, 0xBFDD }, { 0xBFF7, 0xBFE5, 0xBFFE },
   };
   command(s, leader, table[v + 1][h + 1]);
-  if (h) { R.order_unit = leader; R.order_x = wx; R.order_dir = h; R.order_last_x = lx; R.order_still = 0; }
+  R.order_x = wx; R.order_y = wy;
+  R.show_unit = leader; R.show_frames = SHOW_ORDER;           /* (an order without a goal shows briefly) */
+  if (h) { R.order_unit = leader; R.order_dir = h; R.order_last_x = lx; R.order_still = 0; }
   else R.order_unit = 0;
 }
 
 /* the move order: halt the leader once it's there */
 static void order_step(Snes *s) {
-  if (!R.order_unit) return;
   uint16_t leader = dp_get(s, DP_LEADER);
-  if (leader != R.order_unit) { R.order_unit = 0; return; }
+  if (R.show_frames > 0 && !R.order_unit && (leader != R.show_unit || --R.show_frames <= 0)) R.show_frames = 0;
+  if (!R.order_unit) return;
+  if (leader != R.order_unit) { R.order_unit = 0; R.show_frames = 0; return; }
   int lx = sx16(obj(s, leader, 0x00));
   if (lx != R.order_last_x) { R.order_last_x = lx; R.order_still = 0; }
-  else if (++R.order_still >= ORDER_STUCK) { R.order_unit = 0; return; }   /* (blocked, or stopped by the game) */
+  else if (++R.order_still >= ORDER_STUCK) { R.order_unit = 0; R.show_frames = 0; return; }   /* (blocked, or stopped by the game) */
+  lx += UNIT_MID;                                           /* its middle gets to the point */
   if ((R.order_dir > 0 && lx >= R.order_x) || (R.order_dir < 0 && lx <= R.order_x)) {
     command(s, leader, 0xBFC1);
     R.order_unit = 0;
+    R.show_frames = 0;
   }
 }
 
@@ -267,9 +320,25 @@ static void camera_step(Snes *s) {
 void kaw_rts_frame(Snes *s) {
   uint8_t buttons = 0, pressed = 0;
   R.level_frame = snes_frame_count(s);
+  /* a left click that waited for the tent's panel to open */
+  if (R.pending) {
+    if (!picking(s) || --R.pending_frames <= 0) R.pending = false;
+    else if (picking_idle(s)) { R.pending = false; select_at(s, R.pending_x, R.pending_y); }
+  }
+  /* the status bar's own unit pick (its icons) while picking changes the
+   * leader and leaves the panel open, showing the recruits: close it, as
+   * the click on a unit does. (Recruiting resets the panel itself.) */
+  if (R.hud_press > 0) R.hud_press--;
+  if (!picking_idle(s)) R.picking = false;
+  else if (!R.picking) { R.picking = true; R.pick_leader = dp_get(s, DP_LEADER); }
+  else if (dp_get(s, DP_LEADER) != R.pick_leader) {
+    if (R.hud_press > 0) exit_picking(s);                   /* (not when the leader fell in a fight: the panel stays) */
+    else R.pick_leader = dp_get(s, DP_LEADER);
+  }
   if (R.hud) {                                              /* (the left button: as the original's clicks) */
     pressed = (uint8_t)(R.pressed & KAW_RTS_LEFT);
     buttons = (uint8_t)((R.held & KAW_RTS_LEFT) | pressed);   /* (a click shorter than a frame) */
+    if (pressed) R.hud_press = 4;
     if (R.keys_pressed & KAW_RTS_KEY_PAUSE) { buttons |= KAW_RTS_LEFT; pressed |= KAW_RTS_LEFT; }
   } else {
     int x = sx16(m16(s, M_X)) + sx16(dp_get(s, DP_CAMERA_X));
@@ -283,4 +352,22 @@ void kaw_rts_frame(Snes *s) {
   order_step(s);
   camera_step(s);
   R.keys_pressed = 0;
+}
+
+/* The order in progress, as points of the game's screen (map position minus
+ * the camera, as the pointer's): the leader's feet, then the point that was
+ * clicked. For the front end to draw (a pathfinder would give more points).
+ * 0 when there's none to show. */
+int kaw_rts_path(Snes *s, int pts[][2], int max) {
+  if (!R.on || !in_level(s) || max < 2) return 0;
+  uint16_t leader = dp_get(s, DP_LEADER);
+  if (leader == 0xFFFF || leader >= 0x2000) return 0;
+  bool goal = R.order_unit && R.order_unit == leader;
+  if (!goal && !(R.show_frames > 0 && R.show_unit == leader)) return 0;
+  int cx = sx16(dp_get(s, DP_CAMERA_X)), cy = sx16(dp_get(s, DP_CAMERA_Y));
+  pts[0][0] = sx16(obj(s, leader, 0x00)) - cx + UNIT_MID;
+  pts[0][1] = sx16(obj(s, leader, 0x04)) - cy + UNIT_FEET_Y;
+  pts[1][0] = R.order_x - cx;
+  pts[1][1] = R.order_y - cy;
+  return 2;
 }

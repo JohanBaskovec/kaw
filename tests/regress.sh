@@ -86,7 +86,16 @@ if [ "$mode" != "--quick" ]; then
   rts="-O -l 1 -G -K 1600 -k 1600:128:90:-"
   recruit="-k 1620:195:100:L -k 1624:195:100:- -k 1680:128:208:- -k 1700:128:208:L -k 1704:128:208:-"
   run rts_recruit 300 $rts $recruit -n 2000
-  run rts_select 300 $rts $recruit -k 2000:222:108:- -k 2010:222:108:L -k 2014:222:108:- -n 2050
+  run rts_select 300 $rts $recruit -k 2000:230:122:- -k 2010:230:122:L -k 2014:230:122:- -n 2050
+  # unit picking (the tent's panel, open from ~1960 on, with the troop out):
+  # a click on the king, one while the panel still opens, the tent again, and
+  # the status bar's own unit icon each leave it, the bar showing the actions
+  pick="-k 1900:195:100:L -k 1904:195:100:-"
+  run rts_pick_king 300 $rts $recruit $pick -k 1975:230:122:- -k 1980:230:122:L -k 1984:230:122:- -n 2100
+  run rts_pick_early 300 $rts $recruit $pick -k 1915:230:122:- -k 1918:230:122:L -k 1922:230:122:- -n 2100
+  run rts_pick_tent 300 $rts $recruit $pick -k 1975:195:100:- -k 1980:195:100:L -k 1984:195:100:- -n 2100
+  run rts_pick_bar 300 $rts $recruit $pick -k 1970:200:178:- -k 1975:200:178:L -k 1979:200:178:- -n 2150
+  run rts_path 300 $rts -k 1700:150:108:R -k 1704:150:108:- -n 1760
   run rts_order 300 $rts -k 1700:150:108:R -k 1704:150:108:- -n 2500
   run rts_keys 300 $rts -k 1700:128:90:a -k 1760:128:90:- -n 1765
   run rts_center 300 $rts -k 1700:128:90:a -k 1760:128:90:- -k 1800:128:90:c -k 1804:128:90:- -n 1900
@@ -152,7 +161,13 @@ if [ "$mode" != "--quick" ]; then
   rts_check rts_recruit "^rts: leader (1[0-9A-F]{3}|0[A-F][0-9A-F]{2}) .* panel 0" "the tent and the status bar didn't give a troop"
   grep -q "^rts: leader 091D" "$out/rts_recruit.out" && { echo "mouse & keyboard: recruiting left the king the leader"; fail=1; }
   rts_check rts_select "^rts: leader 091D" "a click on the king didn't select him"
-  rts_check rts_order "^rts: leader 091D at 194[0-4] " "a right click didn't walk the king to the point and halt him"
+  rts_check rts_order "^rts: leader 091D at 193[3-5] " "a right click didn't walk the king's middle to the point and halt him"
+  rts_check rts_order "^rts path: 0" "the order's path is still shown after arriving"
+  rts_check rts_path "^rts path: 2 [0-9]+,129 150,108" "the order's path isn't from the leader's feet to the clicked point"
+  for n in king early bar; do
+    rts_check rts_pick_$n "^rts: leader 091D .* mode 1, panel 0" "unit picking ($n) didn't end with the king selected and the bar showing his actions"
+  done
+  rts_check rts_pick_tent "mode [17], panel 0" "a second click on the tent didn't leave unit picking"
   rts_check rts_keys "camera 1[0-6][0-9][0-9] 214 mode 7" "A didn't scroll the camera"
   rts_check rts_center "camera 1792 214 mode 1" "Space didn't bring the camera back to the leader"
   rts_check rts_edge "camera 1[0-6][0-9][0-9] 214 mode 7" "the window's edge didn't scroll the camera"

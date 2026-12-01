@@ -397,6 +397,11 @@ int main(int argc, char **argv) {
     printf("rts: leader %04X at %d %d, camera %d %d mode %d, panel %d\n", leader, lx, ly,
            (int16_t)(w[0x9E] | w[0x9F] << 8), (int16_t)(w[0xA2] | w[0xA3] << 8),
            w[0x1646F] | w[0x16470] << 8, w[0x21] | w[0x22] << 8);
+    int path[2][2];
+    int np = kaw_rts_path(s, path, 2);
+    printf("rts path: %d", np);
+    for (int i = 0; i < np; i++) printf(" %d,%d", path[i][0], path[i][1]);
+    printf("\n");
   }
   if (menus) printf("menus: screen %d, in a level %d\n", kaw_menu_screen(s), kaw_in_level(s) ? 1 : 0);
   if (state_hash) {                     /* FNV-1a over WRAM */
