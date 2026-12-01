@@ -157,6 +157,7 @@ void kaw_effects(Snes *s);            /* 0E:AFCD */
 void kaw_turn_flag(Snes *s);          /* 0E:AFE7 */
 void kaw_effect_health(Snes *s);      /* 0E:9B87 */
 void kaw_effect_strength(Snes *s);    /* 0E:9BB9 */
+void kaw_start_dying(Snes *s);        /* 0E:A136 */
 void kaw_assign_unit_type(Snes *s);   /* 04:C636 */
 void kaw_joypad_y(Snes *s);           /* 04:C4DB */
 void kaw_turn_right(Snes *s);         /* 04:C055 */

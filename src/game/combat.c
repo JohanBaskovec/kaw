@@ -754,3 +754,31 @@ static void turn_flag(Regs *r) {
   op_lda(r, rd_f(r, r->x, 0x12)); op_ora(r, 0x0100); wr_f(r, r->x, 0x12, r->a);
 }
 void kaw_turn_flag(Snes *s) { Regs rr = regs_enter(s), *r = &rr; turn_flag(r); regs_leave(r); nat_rts(s); }
+
+/* 0E:A136 (jsr, from 0E:9E00): the unit at dp $59 starts dying: its type's
+ * palette (0E:9BF6), the sound in dp $0A, bit 14 of $12 and bit 11 of $0E
+ * set, its type's death animation (7E:F2A0, then $20 / $280), handler from
+ * dp $08; unless bit 0 of $12, 0E:86BD with Y = DB $0114. */
+static void start_dying(Regs *r) {
+  op_ldx(r, rd_dp(r, 0x59));
+  jsr_keep(r, 0x9BF6);
+  op_lda(r, rd_dp(r, 0x0A)); jsr_keep(r, 0xC005);
+  op_lda(r, rd_f(r, r->x, 0x12)); op_ora(r, 0x4000); wr_f(r, r->x, 0x12, r->a);
+  op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF);
+  op_push16(r, r->x); op_tax(r);
+  op_lda(r, rd_long(r, 0x7EF2A0, r->x));
+  op_ldx(r, op_pull16(r));
+  wr_f(r, r->x, 0x2E, r->a);
+  wr_f(r, r->x, 0x32, 0);
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0800); wr_f(r, r->x, 0x0E, r->a);
+  op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x24, r->a);
+  op_lda(r, 0x0020); wr_f(r, r->x, 0x2A, r->a);
+  op_lda(r, 0x0280); wr_f(r, r->x, 0x2C, r->a);
+  wr_f(r, r->x, 0x28, 0);
+  op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0x0001);
+  if (!f_z(r)) return;
+  wr_dp(r, 0x59, r->x);
+  op_ldy(r, rd_abs(r, 0x0114, 0));
+  jsr_keep(r, 0x86BD);
+}
+void kaw_start_dying(Snes *s) { Regs rr = regs_enter(s), *r = &rr; start_dying(r); regs_leave(r); nat_rts(s); }
