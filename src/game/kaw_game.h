@@ -171,6 +171,7 @@ void kaw_unit_leave(Snes *s);         /* 0E:8D67 */
 void kaw_turn_round(Snes *s);         /* 0E:B38E */
 void kaw_turning(Snes *s);            /* 0E:B3CF */
 void kaw_group_alloc(Snes *s);        /* 0E:E272 */
+void kaw_level_kind_setup(Snes *s);   /* 0E:BC7B */
 void kaw_script_advance(Snes *s);      /* 0E:E5F2 */
 void kaw_script_pick(Snes *s);         /* 0E:E5FC */
 void kaw_script_wait(Snes *s);         /* 0E:E614 */

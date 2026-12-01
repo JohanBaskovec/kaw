@@ -594,3 +594,26 @@ void kaw_hdma_setup(Snes *s) {
   if (c->p & FLAG_X) c->x &= 0x00FF;
   nat_rtl(s);
 }
+
+/* 0E:BC7B (jsl, at a level's start): by the level's kind (03:FDF6[level -
+ * 1]): kind 2 first 0D:E68B; then 0D:E752 for all. Kinds other than 1-3
+ * (never seen) hand over. */
+void kaw_level_kind_setup(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                     /* rep #$30 */
+  uint16_t lv = (uint16_t)((dp_get(s, DP_LEVEL) - 1) << 1);
+  c->x = lv;
+  uint16_t k = c->a = nat_r16(s, 0x03FDF6 + lv);
+  nat_setp(s, FLAG_C, k >= 1); nat_nz16(s, (uint16_t)(k - 1));
+  if (k != 1) {
+    nat_setp(s, FLAG_C, k >= 2); nat_nz16(s, (uint16_t)(k - 2));
+    if (k != 2) {
+      nat_setp(s, FLAG_C, k >= 3); nat_nz16(s, (uint16_t)(k - 3));
+      if (k != 3) { c->pc = 0xBC95; return; }              /* (never seen: original) */
+    } else {
+      nat_call_long(s, 0x0DE68B);
+    }
+  }
+  nat_call_long(s, 0x0DE752);
+  nat_rtl(s);
+}
