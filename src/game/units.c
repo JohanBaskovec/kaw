@@ -554,3 +554,27 @@ void kaw_turning(Snes *s) {
   regs_leave(r);
   jump_to(s, 0x0E877D);
 }
+
+/* 0E:E272 (jsr, X = the first group slot to try, 0..6): the first free
+ * group (DB $0721 negative) gets unit type dp $D4 (dp $D6 = the type, $D4 =
+ * the group): count and $0719 cleared, its six unit slots (DB $0739 + the
+ * group's base $0731) -1; A = 0. A taken group (never seen) hands over. */
+static bool group_alloc(Regs *r) {
+  op_lda(r, rd_abs(r, 0x0721, r->x));
+  if (!f_n(r)) { regs_leave(r); r->s->cpu.pc = 0xE2A5; return false; }   /* (never seen: original) */
+  op_lda(r, rd_dp(r, 0xD4)); wr_dp(r, 0xD6, r->a);
+  wr_abs(r, 0x0721, r->x, r->a);
+  wr_abs(r, 0x0729, r->x, 0);
+  wr_abs(r, 0x0719, r->x, 0);
+  wr_dp(r, 0xD4, r->x);
+  op_txa(r); op_tay(r);
+  op_lda(r, rd_abs(r, 0x0731, r->y)); op_tay(r);
+  op_lda(r, 0xFFFF);
+  for (int i = 0; i < 12; i += 2) wr_abs(r, (uint16_t)(0x0739 + i), r->y, r->a);
+  op_lda(r, 0x0000);
+  return true;
+}
+void kaw_group_alloc(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  if (group_alloc(r)) { regs_leave(r); nat_rts(s); }
+}
