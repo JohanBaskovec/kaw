@@ -178,5 +178,6 @@ updating, passwords (no save RAM), compression format, level map format.
 - `docs/MOUSE.md`: SNES Mouse support: controls, what the game does, emulation, tests
 - `docs/MENUS.md`: in-game menus (Options, Keys, pause), faithful mode, the game's menu engine, tests
 - `docs/SANDBOX.md`: debugging sandbox (no enemies, flat ground, spawning, troops), objects, map format
+- `docs/PATHFINDING.md`: pathfinding design: how units walk, climb, fall and die; hazards, bridges; the plan
 
 Keep these docs updated as facts are verified or decisions change.
