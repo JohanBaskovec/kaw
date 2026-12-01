@@ -531,6 +531,46 @@ void kaw_fly(Snes *s) {
   leave_to(r, 0x877D);
 }
 
+/* 0E:8A48 (in 0E:890B): it lands on a special tile (attribute bit 11) not
+ * yet taken (bit 13 of 7F:670B[map offset], then set): 0E:8ACE; it sticks
+ * there ($08 = the map offset, timer 15, animation $09CB / $30 / 10 / 20,
+ * handler 0E:8AFE), on the tile's grid (x to 8 + 4, y to 8), $0E = 2. */
+static void fall_stick(Regs *r) {
+  jsr_keep(r, 0x8ACE);
+  op_push16(r, r->x); op_ldx(r, rd_dp(r, 0x0E));
+  op_lda(r, rd_long(r, 0x7F670B, r->x)); op_ora(r, 0x2000);
+  nat_w16(r->s, (0x7F670B + r->x) & 0xFFFFFF, r->a);
+  op_ldx(r, op_pull16(r));
+  op_lda(r, rd_dp(r, 0x0E)); wr_f(r, r->x, 0x08, r->a);
+  op_lda(r, 0x000F); wr_f(r, r->x, 0x1E, r->a);
+  op_lda(r, 0x09CB); wr_f(r, r->x, 0x2E, r->a);
+  op_lda(r, 0x0030); wr_f(r, r->x, 0x32, r->a);
+  op_lda(r, 0x000A); wr_f(r, r->x, 0x2A, r->a);
+  op_lda(r, 0x0014); wr_f(r, r->x, 0x2C, r->a);
+  wr_f(r, r->x, 0x28, 0);
+  op_lda(r, 0x8AFE); wr_f(r, r->x, 0x24, r->a);
+  op_lda(r, rd_f(r, r->x, 0x00)); op_and(r, 0xFFF8); op_adc(r, 0x0004); wr_f(r, r->x, 0x00, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); op_and(r, 0xFFF8); wr_f(r, r->x, 0x04, r->a);
+  op_lda(r, 0x0002); wr_f(r, r->x, 0x0E, r->a);
+  wr_f(r, r->x, 0x22, 0);
+}
+
+/* 0E:8A99 (in 0E:890B): it hit something solid: freed, or with bit 9 of
+ * its $0E first 0E:8ACE, a sound ($9C), a burst (size 31, 0E:95F3) and
+ * three pieces (0E:8EDF) */
+static void fall_hit(Regs *r) {
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0200);
+  if (!f_z(r)) {
+    jsr_keep(r, 0x8ACE);
+    op_lda(r, 0x009C); jsr_keep(r, 0xC005);
+    op_lda(r, 0x001F); wr_dp(r, 0x08, r->a); wr_dp(r, 0x0A, r->a);
+    jsr_keep(r, 0x95F3);
+    jsr_keep(r, 0x8EDF); jsr_keep(r, 0x8EDF); jsr_keep(r, 0x8EDF);
+  }
+  op_ldy(r, rd_abs(r, 0x0114, 0));
+  jsr_keep(r, 0x8FF9);
+}
+
 /* 0E:890B  Falling / thrown object (state handler): move; $0E bit 7 = a
  * lifetime in $1E (freed when it runs out); gravity ($18:$1A += $0.28, up to
  * $10 px/frame) unless bit 3; then the map tile it's in decides: solid
@@ -571,9 +611,14 @@ void kaw_fall(Snes *s) {
     op_ldy(r, rd_dp(r, 0x0C));
     op_lda(r, rd_abs(r, 0x0000, r->y)); op_and(r, 0x03FF); op_asl(r); op_tay(r);
     op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x0800);
-    if (!f_z(r)) { to = 0x8A38; goto out; }                    /* a special tile */
+    if (!f_z(r)) {                                             /* 8A38: a special tile */
+      op_push16(r, r->x); op_ldx(r, rd_dp(r, 0x0E));
+      op_lda(r, rd_long(r, 0x7F670B, r->x)); op_ldx(r, op_pull16(r));
+      op_and(r, 0x2000);
+      if (f_z(r)) { fall_stick(r); goto out; }
+    }
     op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x000F);     /* 8AF0 */
-    if (!f_z(r)) { to = 0x8A99; goto out; }                    /* solid: it breaks or goes */
+    if (!f_z(r)) fall_hit(r);                                  /* solid: it breaks or goes */
     to = 0x877D; goto out;
   }
   op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x0007);       /* 897C */
