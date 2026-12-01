@@ -248,3 +248,28 @@ void kaw_level_options(Snes *s) {
   regs_leave(r);
   nat_rtl(s);
 }
+
+/* 04:B588 (jsl, setting up a text screen): HDMA off; BG3 / BG4 tile base
+ * $66, BG mode 9 (mode 1 with BG3 on top), only BG1 on the main screen, no
+ * window mask on it, window 1 covering 0-255; NMI on and joypad auto-read
+ * ($0081), the VBlank count dp $AA = 0, brightness dp $96 = 0 and the
+ * screen on ($2100 = 0). Leaves A = $0081 (16-bit), P = M0 X0. */
+void kaw_text_screen_setup(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  s->cpu.p |= FLAG_M;                                        /* sep #$20 */
+  nat_w8(s, 0x420C, 0);
+  nat_w8(s, 0x210C, 0x66);
+  nat_w8(s, 0x2105, 0x09);
+  nat_w8(s, 0x212C, 0x01);
+  nat_w8(s, 0x212E, 0);
+  nat_w8(s, 0x2126, 0);
+  nat_w8(s, 0x2127, 0xFF);
+  s->cpu.p &= (uint8_t)~FLAG_M;                              /* rep #$20 */
+  wr_dp(r, DP_VBLANK_COUNT, 0);
+  op_lda(r, 0x0081);
+  nat_w16(s, 0x4200, r->a);
+  wr_dp(r, DP_BRIGHTNESS, 0);
+  nat_w16(s, 0x2100, 0);
+  regs_leave(r);
+  nat_rtl(s);
+}
