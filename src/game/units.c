@@ -1,7 +1,7 @@
 /*
  * Unit tables (bank 04), as plain C.
  */
-#include "kaw_game.h"
+#include "kaw_util.h"
 
 /* 04:C595 (jsr, Y = an index): look through up to 6 entries: entry i (0, 2,
  * .. 10) of list Y gives, through DB:$0731[Y] + i, an index into DB:$0739; a
@@ -260,5 +260,86 @@ void kaw_make_unit(Snes *s) {
   nat_setp(s, FLAG_C, n >= da); nat_nz16(s, (uint16_t)(n - da));
   if (n == da) { c->a = 0; nat_nz16(s, 0); dp_set(s, 0xD2, 0); }
   else { c->a = n; dp_set(s, 0xCE, n); }
+  nat_rts(s);
+}
+
+/* 04:C636 (jsr, from 04:C5E9: B while picking a unit in camera mode 2; and
+ * from the mouse handler): give the picked unit the unit type chosen in the
+ * status bar (DB $011A). Nothing while dp $04 / $06 or 7F:65E3 are set.
+ * Holds B (dp $F8 bit 15). With the panel at state 7 ($21): the type's slot
+ * (7F:FF35[type]) becomes the choice; one is taken from the type's count
+ * (7F:FF0D); the panel is reset ($21 = 0) and 0E:935C asked for a unit;
+ * then the unit's picture (04:C87A), its type record (00:F31E) into
+ * 7E:F340, the type's animations from 00:9273 + 8 x type (7E:F228 / F250 /
+ * F278 / F2A0 / F2C8, then any override from 04:9ED6.., not negative), and
+ * 7E:F2F0 / F318 from 04:9EE0 / 9EE2; dp $D8 = the type, $04 = 1. A count
+ * of 0 ends picking (camera mode 1). Paths never seen in testing hand over
+ * to the original. */
+void kaw_assign_unit_type(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, rd_dp(r, 0x04));
+  if (f_z(r)) op_lda(r, rd_dp(r, 0x06));
+  if (f_z(r)) op_lda(r, nat_r16(s, 0x7F65E3));
+  if (!f_z(r)) { regs_leave(r); nat_rts(s); return; }
+  op_lda(r, rd_dp(r, DP_JOY_HELD)); op_ora(r, 0x8000); wr_dp(r, DP_JOY_HELD, r->a);
+  op_lda(r, rd_dp(r, DP_PANEL_STATE));
+  op_cmp(r, 0x0007);
+  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xC652; return; }   /* (never seen: original) */
+  op_lda(r, rd_abs(r, 0x011A, 0)); op_asl(r); wr_dp(r, 0xD8, r->a); op_tax(r);   /* C66D */
+  op_lda(r, rd_abs(r, 0x011A, 0)); wr_dp(r, 0xD4, r->a);
+  wr_abs(r, 0x011A, 0, 0);
+  op_lda(r, rd_long(r, 0x7FFF35, r->x));
+  if (f_z(r)) { regs_leave(r); nat_rts(s); return; }         /* (jmp $c4da: an rts) */
+  wr_abs(r, 0x011A, 0, r->a);
+  op_lda(r, rd_abs(r, 0x011A, 0)); wr_dp(r, 0xDA, r->a);     /* C688 */
+  op_lda(r, rd_abs(r, 0x011A, 0));
+  if (f_z(r)) { regs_leave(r); s->cpu.pc = 0xC692; return; } /* (never seen: original) */
+  op_lda(r, rd_dp(r, 0xD8)); op_tax(r); wr_dp(r, 0x0C, r->x);
+  op_lda(r, rd_long(r, 0x7FFF0D, r->x)); wr_dp(r, 0x0E, r->a);
+  op_sec(r); op_sbc(r, rd_dp(r, 0xDA));
+  if (!f_z(r) && !f_n(r)) {
+    nat_w16(s, (0x7FFF0D + r->x) & 0xFFFFFF, r->a);
+  } else {
+    op_lda(r, rd_long(r, 0x7FFF0D, r->x)); wr_dp(r, 0xDA, r->a);   /* C6AD */
+    if (f_z(r)) {                                            /* C7B3: none left */
+      wr_dp(r, DP_PANEL_STATE, 0);
+      op_lda(r, 0x0001); nat_w16(s, 0x7F646F, r->a);
+      regs_leave(r); nat_rts(s); return;
+    }
+    regs_leave(r); s->cpu.pc = 0xC6B8; return;               /* (never seen: original) */
+  }
+  wr_dp(r, DP_PANEL_STATE, 0);                               /* C6C3 */
+  jsl_keep(r, 0x0E935C);
+  op_cmp(r, 0xFFFF);
+  if (f_z(r)) { regs_leave(r); s->cpu.pc = 0xC6D1; return; } /* (never seen: original) */
+  jsl_keep(r, 0x04C87A);                                     /* C6E0 */
+  op_ldx(r, rd_dp(r, 0xD8));
+  op_lda(r, rd_long(r, 0x00F31E, r->x));
+  op_ldx(r, rd_dp(r, 0xD4)); wr_dp(r, 0x08, r->x);
+  nat_w16(s, (0x7EF340 + r->x) & 0xFFFFFF, r->a);
+  op_tax(r); wr_dp(r, 0x0C, r->x);
+  op_lda(r, rd_dp(r, 0x08)); op_asl(r); op_asl(r); op_asl(r); op_tax(r); wr_dp(r, 0x49, r->x);
+  static const uint16_t tab[5] = { 0xF228, 0xF250, 0xF278, 0xF2A0, 0xF2C8 };
+  static const uint16_t dead[5] = { 0, 0x0448, 0x04D8, 0x05A0, 0x061C };   /* (lda #imm the next lda replaces) */
+  for (int i = 0; i < 5; i++) {
+    if (i) { op_lda(r, dead[i]); op_ldx(r, rd_dp(r, 0x49)); }
+    op_lda(r, rd_long(r, 0x009273 + 2 * i, r->x));
+    op_ldx(r, rd_dp(r, 0x08));
+    nat_w16(s, (0x7E0000 + tab[i] + r->x) & 0xFFFFFF, r->a);
+  }
+  for (int i = 0; i < 5; i++) {
+    op_ldx(r, rd_dp(r, 0x0C));
+    op_lda(r, rd_long(r, 0x049ED6 + 2 * i, r->x));
+    if (f_n(r)) continue;
+    op_ldx(r, rd_dp(r, 0x08));
+    nat_w16(s, (0x7E0000 + tab[i] + r->x) & 0xFFFFFF, r->a);
+  }
+  op_ldx(r, rd_dp(r, 0x0C)); op_lda(r, rd_long(r, 0x049EE0, r->x));
+  op_ldx(r, rd_dp(r, 0x08)); nat_w16(s, (0x7EF2F0 + r->x) & 0xFFFFFF, r->a);
+  op_ldx(r, rd_dp(r, 0x0C)); op_lda(r, rd_long(r, 0x049EE2, r->x));
+  op_ldx(r, rd_dp(r, 0x08)); nat_w16(s, (0x7EF318 + r->x) & 0xFFFFFF, r->a);
+  op_lda(r, rd_dp(r, 0xD4)); wr_dp(r, 0xD8, r->a);
+  op_lda(r, 0x0001); wr_dp(r, 0x04, r->a);
+  regs_leave(r);
   nat_rts(s);
 }

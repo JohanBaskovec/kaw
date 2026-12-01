@@ -248,3 +248,32 @@ void kaw_camera_pick(Snes *s) {
   if (c->a) { c->pc = 0xC620; return; }                    /* (not seen in testing: original) */
   nat_rts(s);
 }
+
+/* 04:C4DB (jsr, from the joypad routine when Y is newly pressed): part
+ * list 7F:646B $1855 becomes $1807; with a direction newly pressed too,
+ * camera mode 1, that direction held (dp $F8), and 04:C7DE picks the
+ * nearest unit that way (the test routine in dp $0E: right $C838, up
+ * $C84D, down $C863, left $C824). Checked in this order: right, up,
+ * down, left. */
+void kaw_joypad_y(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t v = c->a = wram_get(s, W7F(0x646B));
+  cmp_imm(s, v, 0x1855);
+  if (v == 0x1855) { c->a = 0x1807; wram_set(s, W7F(0x646B), 0x1807); }
+  uint16_t j = dp_get(s, DP_JOY);
+  c->a = nz(s, j & 0x0F00);
+  if (!c->a) { nat_rts(s); return; }
+  wram_set(s, W_CAMERA_MODE, 1);
+  static const struct { uint16_t bit, test; } dir[4] = {
+    { SNES_PAD_RIGHT, 0xC838 }, { SNES_PAD_UP, 0xC84D }, { SNES_PAD_DOWN, 0xC863 }, { SNES_PAD_LEFT, 0xC824 },
+  };
+  int i = 0;
+  for (; i < 3; i++) if ((c->a = nz(s, j & dir[i].bit))) break;
+  if (i == 3) c->a = nz(s, j & SNES_PAD_DOWN);              /* (the last test: and #$0400 gave 0) */
+  dp_set(s, DP_JOY_HELD, c->a = nz(s, (uint16_t)(dp_get(s, DP_JOY_HELD) | dir[i].bit)));
+  c->a = dir[i].test;
+  nz(s, c->a);
+  dp_set(s, 0x0E, c->a);
+  nat_call_long(s, 0x04C7DE);
+  nat_rts(s);
+}

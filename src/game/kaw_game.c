@@ -80,6 +80,8 @@ void kaw_install_natives(Snes *s) {
     snes_set_native_jump(s, 0x0ECA8A, kaw_recover, "recover", SNES_NATIVE_FLAGS_DEAD, next, 1);
     snes_set_native_jump(s, 0x0EC2E1, kaw_shooter, "shooter", SNES_NATIVE_FLAGS_DEAD, next, 1);
   }
+  snes_set_native(s, 0x04C636, kaw_assign_unit_type, "assign_unit_type", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x04C4DB, kaw_joypad_y, "joypad_y", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EBE11, kaw_hud_objects, "hud_objects", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0EBEE0, kaw_pointer_objects, "pointer_objects", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04C87A, kaw_picture_copy, "picture_copy", SNES_NATIVE_RTL);
