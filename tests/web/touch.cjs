@@ -133,6 +133,25 @@ const LEADER = 0xFC, CAM_X = 0x9E, CAM_MODE = 0x1646F, KING = 0x091D;
     if (leader !== KING) fail('the drag changed the selection');
   }
 
+  // two fingers dragged together (same distance): the camera follows their middle, no zoom, no selection
+  {
+    const camA = s16(await peek(CAM_X)), z0 = await page.evaluate(() => Module._kaw_web_zoom_level());
+    const [xa, ya] = await at(150, 60), [xb] = await at(170, 60), [xa2] = await at(50, 60), [xb2] = await at(70, 60);
+    await touch('touchStart', [{ x: xa, y: ya, id: 1 }, { x: xb, y: ya, id: 2 }]);
+    for (let i = 1; i <= 10; i++) {
+      const d = i / 10;
+      await touch('touchMove', [{ x: xa + (xa2 - xa) * d, y: ya, id: 1 }, { x: xb + (xb2 - xb) * d, y: ya, id: 2 }]);
+      await page.waitForTimeout(30);
+    }
+    await touch('touchEnd', []);
+    await page.waitForTimeout(400);
+    const camB = s16(await peek(CAM_X)), z1 = await page.evaluate(() => Module._kaw_web_zoom_level());
+    console.log(`two fingers dragged 100 game pixels left: camera ${camA} -> ${camB}, zoom ${z0.toFixed(2)} -> ${z1.toFixed(2)}`);
+    if (Math.abs((camB - camA) - 100) > 8) fail(`a two-finger drag didn't scroll the camera with the fingers (${camA} -> ${camB})`);
+    if (Math.abs(z1 - z0) > 0.05) fail(`a two-finger drag changed the zoom (${z0} -> ${z1})`);
+    if (await peek(LEADER) !== KING) fail('the two-finger drag changed the selection');
+  }
+
   // a pinch: zoom, and no tap or long press from the fingers
   {
     const z0 = await page.evaluate(() => Module._kaw_web_zoom_level());

@@ -220,7 +220,7 @@
           right click to walk there · middle drag, the screen's edges or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> scroll ·
           <kbd>Space</kbd> back to the selected unit · <kbd>Esc</kbd> pause · the status bar works as with the SNES Mouse</li>
         <li><b>Touch</b> (phones and tablets, Input in the toolbar): tap selects (units, the tent, the status bar) ·
-          long press walks the selected unit there · drag scrolls · pinch zooms</li>
+          long press walks the selected unit there · drag (one or two fingers) scrolls · pinch zooms</li>
         <li>Gamepads work too. On touchscreens, on-screen buttons appear.</li>
       </ul>
     </div>
@@ -542,7 +542,11 @@
   const LONG_PRESS_MS = 450, SLOP = 10, RING_DELAY_MS = 150;
   const lp = $("lp");
   const fingers = new Map();            // pointerId -> { x0, y0, x, y, state: wait | pan | done, timer, ringTimer }
-  let multi = false;                    // a second finger came: nothing more until all are up
+  let multi = false;                    // a second finger came: nothing more until all are up (but the pinch and the pan)
+  const PAN_SLOP = 8;
+  let gesturePan = false, gx0 = 0, gy0 = 0, gcx = 0, gcy = 0;   // two fingers: the pan follows their middle
+  function middle() { let x = 0, y = 0; fingers.forEach((f) => { x += f.x; y += f.y; }); return [x / fingers.size, y / fingers.size]; }
+  function panStop() { if (gesturePan) touchSend(gcx, gcy, 0); gesturePan = false; }
   function touchSend(x, y, buttons) { rtsX = x; rtsY = y; rtsButtons = buttons; rtsInside = false; rtsSend(); }
   function ringShow(x, y, cls) { lp.style.left = x + "px"; lp.style.top = y + "px"; lp.className = "lp " + cls; }
   function ringHide() { lp.className = "lp"; }
@@ -555,7 +559,9 @@
       multi = true;
       fingers.forEach((f) => { fingerEnd(f); if (f.state === "pan") touchSend(f.x, f.y, 0); f.state = "done"; });
       ringHide();
+      panStop();
       fingers.set(e.pointerId, { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, state: "done" });
+      [gx0, gy0] = middle(); gcx = gx0; gcy = gy0;      // (the middle changed: start again from here)
       return;
     }
     const f = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, state: "wait" };
@@ -580,13 +586,20 @@
       touchSend(f.x0, f.y0, 4);
     }
     if (f.state === "pan") touchSend(f.x, f.y, 4);
+    if (multi && fingers.size >= 2) {                      // two fingers: the camera follows their middle (the pinch zooms, above)
+      [gcx, gcy] = middle();
+      if (!gesturePan && Math.hypot(gcx - gx0, gcy - gy0) > PAN_SLOP) { gesturePan = true; touchSend(gx0, gy0, 4); }
+      if (gesturePan) touchSend(gcx, gcy, 4);
+    }
   });
   function touchUp(e, cancelled) {
     const f = fingers.get(e.pointerId);
     if (!f) return;
     lastTouch = performance.now();
+    panStop();                                             // (with a finger fewer the middle jumps)
     fingers.delete(e.pointerId);
     fingerEnd(f);
+    if (fingers.size) { [gx0, gy0] = middle(); gcx = gx0; gcy = gy0; }
     if (f.state === "wait") { ringHide(); if (!cancelled) { touchSend(f.x, f.y, 1); touchSend(f.x, f.y, 0); } }   // a tap
     else if (f.state === "pan") touchSend(f.x, f.y, 0);
     if (fingers.size === 0) multi = false;

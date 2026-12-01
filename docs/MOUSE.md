@@ -91,10 +91,13 @@ can't do). In Touch mode the on-screen pad is hidden.
 | **Tap** | left click: a unit, the tent, the status bar |
 | **Long press** (450 ms, finger still) | right click: the leader walks there. A ring fills at the finger from 150 ms on and pops when the order is given (and the phone buzzes where it can) |
 | **One-finger drag** | middle drag: the camera follows the finger |
-| **Pinch** | the zoom (as before) |
+| **Two-finger drag** | the same, following the fingers' middle (8 pixels of slop first, so a pinch that drifts a little doesn't scroll) |
+| **Pinch** | the zoom (as before); it and the two-finger pan can go on together |
 
 A second finger cancels the first finger's tap, long press or drag, and
-nothing happens until all fingers are up, so a pinch can't select or order.
+nothing but the pinch and the two-finger pan happens until all fingers are
+up, so a pinch can't select or order. With a finger fewer the pan ends (the
+middle would jump).
 A finger never counts as "at the window's edge" (no hover on a touchscreen,
 so no edge scrolling from where one was). Browsers send mouse events after a
 tap too: those are ignored for 700 ms. The page does this with pointer events
@@ -103,7 +106,7 @@ on the canvas (`index.html`) and sends them through the same
 touch device (the hint at the start, and the in-game Input option skips the
 SNES Mouse). `node tests/web/touch.cjs` drives it with touch events on a
 phone emulation: tap on the tent, a troop, the king, a long press with the
-ring, a drag, a pinch that must not select anything.
+ring, a drag, a two-finger drag (no zoom), a pinch that must not select anything.
 
 Unit picking and the leader: the game makes the status bar's unit icons
 select a unit but leaves the tent's panel open, so the bar kept showing the
