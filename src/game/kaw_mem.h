@@ -167,7 +167,8 @@ enum {
   CODE_MENU_LEAVE = 0x0EE973,     /* rtl: leave the menus (W_MENU_NEXT value) */
   CODE_MENU_ITEMS = 0x0EEA8D,     /* jsr: place the screen's items */
   CODE_CHAR_TABLE = 0x0091C1,     /* ASCII -> font tile */
-  CODE_PAUSE = 0x0E93A6,          /* jsl: the game's pause */
+  CODE_PAUSE = 0x0E93AA,          /* the game's pause (jsr from 0E:93A6, Start; jmp
+                                     from 0E:930F, an action's last box) */
   CODE_QUIT_TO_MENU = 0x0E817F,   /* outcome 3: back to the main menu from a level */
   CODE_MAIN_MENU = 0x0E806A,      /* the main flow: show the main menu */
 };

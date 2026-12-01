@@ -21,11 +21,16 @@
  * buttons' actions all go to one native at 0E:FFD2 (never-executed padding),
  * which reads the action from the button's field $38.
  *
- * Pause: 0E:93A6 is the game's pause (dim the screen, wait for a button). Here
- * it saves the machine state, fades out and runs the menu engine with the
- * pause screen. Resume restores the saved state and fades back in (the end of
- * the game's own pause routine, 0E:93DF); Main menu leaves through the game's
- * own "quit to the main menu" path (0E:817F) instead.
+ * Pause: 0E:93AA is the game's pause (dim the screen, wait for a button). It's
+ * reached two ways: Start (04:C352 jsl 0E:93A6, which does jsr $93aa), and the
+ * last box of every unit type's actions in the status bar (table 00:8694,
+ * run by 0E:930F with jmp, from 0E:9302: a click with the SNES Mouse, or the
+ * joypad's action button on that box). Here it saves the machine state, fades
+ * out and runs the menu engine with the pause screen. Resume restores the
+ * saved state (the caller's return address is on its stack) and fades back
+ * in through the end of the game's own pause routine (0E:93DF, then rts);
+ * Main menu leaves through the game's own "quit to the main menu" path
+ * (0E:817F) instead.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -355,26 +360,27 @@ static void push_return(Snes *s, uint32_t to) {   /* as JSL does, to come back a
   nat_push8(s, r & 0xFF);
 }
 
-/* 0E:93A6 (JSL from 04:C352 when Start is pressed in a level) */
+/* 0E:93AA, the game's pause (see the top of the file for its two callers) */
 static void pause_begin(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t bright = dp_get(s, DP_BRIGHTNESS);
   if (bright != 0x0F) {
-    /* the game ignores Start while the screen fades: 0E:93AA stz $aa ;
-     * rep #$30 ; lda $96 ; cmp #$000f ; bne (rts) ; then rtl */
+    /* the game ignores the pause while the screen fades: stz $aa ;
+     * rep #$30 ; lda $96 ; cmp #$000f ; bne (rts) */
     dp_set(s, DP_VBLANK_COUNT, 0);
     c->p &= (uint8_t)~(FLAG_M | FLAG_X);
     c->a = bright;
     uint16_t d = (uint16_t)(bright - 0x0F);
     nat_setp(s, FLAG_C, bright >= 0x0F); nat_nz16(s, d);
-    nat_rtl(s);
+    nat_rts(s);
     return;
   }
   if (!M.saved) M.saved = malloc(snes_state_size());
   if (!M.saved || !M.have_boot) {
-    /* the game's pause: jsr $93aa (its rtl follows) */
-    nat_push8(s, 0x93); nat_push8(s, 0xA8);
-    c->pc = 0x93AA;
+    /* the game's own pause, from after its first instruction (stz $aa, with
+     * M clear: both callers come here in 16-bit mode) */
+    dp_set(s, DP_VBLANK_COUNT, 0);
+    c->pc = 0x93AC;
     return;
   }
   snes_save_state(s, M.saved);
@@ -413,11 +419,10 @@ static void pause_done(Snes *s) {
   }
   snes_load_state(s, M.saved);
   M.menu_frame = 0;                              /* (the frame count went back too) */
-  /* back from 0E:93A6 through the end of the game's pause routine: brighten
-   * the screen again (0E:93DF), rts, rtl */
+  /* back through the end of the game's pause routine: brighten the screen
+   * again (0E:93DF), then its rts to the caller (on the saved stack) */
   dp_set(s, DP_BRIGHTNESS, 0);
   dp_set(s, DP_VBLANK_COUNT, 0);
-  nat_push8(s, 0x93); nat_push8(s, 0xA8);
   c->pc = 0x93DF;
 }
 
@@ -476,7 +481,7 @@ void kaw_menus_install(Snes *s, const KawFrontend *fe) {
   snes_set_native(s, CODE_MENU_ITEMS, menu_build, "menu_build", SNES_NATIVE_RTS | SNES_NATIVE_ALWAYS);
   static const uint32_t next_object[] = { CODE_NEXT_OBJECT };
   snes_set_native_jump(s, ACTION, menu_action, "menu_action", SNES_NATIVE_ALWAYS, next_object, 1);
-  snes_set_native(s, CODE_PAUSE, pause_begin, "pause", SNES_NATIVE_RTL | SNES_NATIVE_ALWAYS);
+  snes_set_native(s, CODE_PAUSE, pause_begin, "pause", SNES_NATIVE_RTS | SNES_NATIVE_ALWAYS);
   snes_set_native(s, PAUSE_FADED, pause_faded, "pause_faded", SNES_NATIVE_RTL | SNES_NATIVE_ALWAYS);
   snes_set_native(s, PAUSE_DONE, pause_done, "pause_done", SNES_NATIVE_RTL | SNES_NATIVE_ALWAYS);
   kaw_pointer_set_steps(POINTER_STEPS);          /* (src/game/pointer.c) */

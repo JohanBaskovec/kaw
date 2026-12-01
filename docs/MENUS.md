@@ -13,10 +13,12 @@ pointer, background and fades):
   row's button, then the new key (Esc cancels). A key already used by
   another row swaps with it. Reset puts the defaults back. F1-F12 and Tab
   are the front end's own keys and can't be mapped.
-- **Pause menu** (Start in a level): Resume, Options, **Save** and **Load**
-  (greyed: later), Main menu. The pointer starts on Resume, so Start, A or a
-  click resumes at once. Resume was added to the two buttons asked for: with
-  the SNES Mouse plugged in there's no Start button to leave the pause with.
+- **Pause menu** (Start in a level, or the last box of the status bar's
+  action row, the game's own pause for the SNES Mouse): Resume, Options,
+  **Save** and **Load** (greyed: later), Main menu. The pointer starts on
+  Resume, so Start, A or a click resumes at once. Resume was added to the two
+  buttons asked for: with the SNES Mouse plugged in there's no Start button
+  to leave the pause with.
 
 Menus are also quicker than the original's (not in faithful mode): the
 pointer glides between buttons 3 times as fast with the joypad (with the

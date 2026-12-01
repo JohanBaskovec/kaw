@@ -75,7 +75,10 @@ are on screen (256 x 224).
   routine as B on the joypad).
 - **Status bar, bottom row** (y >= $BF): seven boxes, one per unit type;
   the one under the pointer is picked. **Left click**: the leader's action;
-  **right click**: unit picking (camera mode 2, as X on the joypad).
+  **right click**: unit picking (camera mode 2, as X on the joypad). The
+  last box (x >= $CD) is the pause for every unit type (table `00:8694`
+  points it at `0E:93AA`, the body of the Start pause): it opens the pause
+  menu (checked in play: `-O -M`, a click there, then a click on Resume).
 - **Status bar, row above** (y $A8-$BE): a click picks one of four zones,
   their edges depending on the leader's unit type (probably that type's
   commands; to verify).
