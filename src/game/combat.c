@@ -460,3 +460,76 @@ void kaw_shooter(Snes *s) {
   }
   next_object(r);
 }
+
+/* 0E:B9BE (jsr, X = a unit): one time in 128 (random & $7F = $0A) a shot
+ * (object $0644) 3 pixels above it, in front (6 left or 17 right, by bit
+ * 14 of $22: with the carry the cmp left), moving 4 that way, y speed
+ * $7FFF. Ends with X = dp $59. */
+static void shoot_chance(Regs *r) {
+  jsr_keep(r, 0x9379);
+  op_and(r, 0x007F); op_cmp(r, 0x000A);
+  if (f_z(r)) {
+    op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0x4000);
+    bool right = !f_z(r);
+    op_lda(r, rd_f(r, r->x, 0x00));
+    if (!right) { op_sec(r); op_sbc(r, 0x0006); } else op_adc(r, 0x0010);
+    wr_dp(r, 0x08, r->a);
+    op_lda(r, rd_f(r, r->x, 0x04)); op_sec(r); op_sbc(r, 0x0003); wr_dp(r, 0x0A, r->a);
+    op_lda(r, right ? 0x0004 : 0xFFFC); wr_dp(r, 0x0C, r->a);
+    op_lda(r, 0x0001); wr_dp(r, 0x0E, r->a);
+    op_ldx(r, 0x0644); jsr_keep(r, 0xBD56);
+    op_cmp_v(r, r->x, 0xFFFF);
+    if (!f_z(r)) {
+      op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x00, r->a);
+      op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x04, r->a);
+      op_lda(r, rd_dp(r, 0x0C)); wr_f(r, r->x, 0x14, r->a);
+      wr_f(r, r->x, 0x18, 0);
+      op_lda(r, 0x7FFF); wr_f(r, r->x, 0x1A, r->a);
+    }
+  }
+  op_ldx(r, rd_dp(r, 0x59));
+}
+void kaw_shoot_chance(Snes *s) { Regs rr = regs_enter(s), *r = &rr; shoot_chance(r); regs_leave(r); nat_rts(s); }
+
+/* 0E:BA29: X = dp $59; its handler becomes 0E:D4AC */
+void kaw_handler_d4ac(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_ldx(r, rd_dp(r, 0x59));
+  op_lda(r, 0xD4AC); wr_f(r, r->x, 0x24, r->a);
+  regs_leave(r); nat_rts(s);
+}
+
+/* 0E:BA9B (state handler, X = something carried by the unit in its $08):
+ * one time in 256 (random byte = $65) the carrier gets strength -30,
+ * health 60 and animation $20, and this one lets go (flags, $08 = 0,
+ * handler 0E:A1F0); otherwise it follows the carrier (1 right, 1 up), with
+ * bits 5 of $10 and 1 of $0E set. */
+void kaw_carried(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  wr_dp(r, 0x59, r->x);
+  jsr_keep(r, 0x9379);
+  op_and(r, 0x00FF); op_cmp(r, 0x0065);
+  if (f_z(r)) {
+    op_push16(r, r->x);
+    op_lda(r, rd_f(r, r->x, 0x08)); op_tax(r);
+    op_lda(r, 0xFFE2); wr_f(r, r->x, 0x3A, r->a);
+    op_lda(r, 0x003C); wr_f(r, r->x, 0x36, r->a);
+    op_lda(r, 0x0020); wr_f(r, r->x, 0x32, r->a);
+    op_ldx(r, op_pull16(r));
+    op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0xFFFD); wr_f(r, r->x, 0x0E, r->a);
+    op_lda(r, rd_f(r, r->x, 0x10)); op_and(r, 0xFFDF); wr_f(r, r->x, 0x10, r->a);
+    wr_f(r, r->x, 0x08, 0);
+    op_lda(r, 0xA1F0); wr_f(r, r->x, 0x24, r->a);
+    op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0xDFFF); wr_f(r, r->x, 0x12, r->a);
+  } else {
+    op_lda(r, rd_f(r, r->x, 0x08)); op_tax(r);
+    op_lda(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x08, r->a);
+    op_lda(r, rd_f(r, r->x, 0x04)); wr_dp(r, 0x0A, r->a);
+    op_ldx(r, rd_dp(r, 0x59));
+    op_lda(r, rd_f(r, r->x, 0x10)); op_ora(r, 0x0020); wr_f(r, r->x, 0x10, r->a);
+    op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0002); wr_f(r, r->x, 0x0E, r->a);
+    op_lda(r, (uint16_t)(rd_dp(r, 0x08) + 1)); wr_f(r, r->x, 0x00, r->a);
+    op_lda(r, (uint16_t)(rd_dp(r, 0x0A) - 1)); wr_f(r, r->x, 0x04, r->a);
+  }
+  next_object(r);
+}
