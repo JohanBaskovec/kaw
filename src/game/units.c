@@ -343,3 +343,50 @@ void kaw_assign_unit_type(Snes *s) {
   regs_leave(r);
   nat_rts(s);
 }
+
+/* 04:C055 / 04:C09E (X = a unit): turn it to face right / left. Already
+ * turning (bit 1 of $0E): bit 5 of $10 cleared; else when it faces the
+ * other way, bits 1 of $0E and 5 of $10 set. Either way its speed ($14 /
+ * $16) becomes $91D5 that way and bit 14 of $22 follows, and when it
+ * already faced that way (not turning) or was turning, bit 1 of $0E is
+ * cleared. */
+static void negate_speed(Regs *r) {                        /* the 32-bit $14:$16 negated */
+  op_lda(r, rd_f(r, r->x, 0x16)); op_eor(r, 0xFFFF); op_clc(r); op_adc(r, 0x0001); wr_f(r, r->x, 0x16, r->a);
+  op_lda(r, rd_f(r, r->x, 0x14)); op_eor(r, 0xFFFF); op_adc(r, 0x0000); wr_f(r, r->x, 0x14, r->a);
+}
+static void turn(Regs *r, bool left) {
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0002);
+  bool turning = !f_z(r);
+  if (!turning) {
+    op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0x4000);
+    if (left ? f_z(r) : !f_z(r)) goto done;                  /* (already facing that way) */
+    op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0002); wr_f(r, r->x, 0x0E, r->a);
+    op_lda(r, rd_f(r, r->x, 0x10)); op_ora(r, 0x0020); wr_f(r, r->x, 0x10, r->a);
+  } else {
+    op_lda(r, rd_f(r, r->x, 0x10)); op_and(r, 0xFFDF); wr_f(r, r->x, 0x10, r->a);
+  }
+  op_lda(r, 0x91D5); wr_f(r, r->x, 0x16, r->a);
+  wr_f(r, r->x, 0x14, 0);
+  if (left) negate_speed(r);
+  op_lda(r, rd_f(r, r->x, 0x22));
+  if (left) op_and(r, 0xBFFF); else op_ora(r, 0x4000);
+  wr_f(r, r->x, 0x22, r->a);
+  if (!turning) return;                                      /* (bra to the rts) */
+done:
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0xFFFD); wr_f(r, r->x, 0x0E, r->a);
+}
+void kaw_turn_right(Snes *s) { Regs rr = regs_enter(s), *r = &rr; turn(r, false); regs_leave(r); nat_rts(s); }
+void kaw_turn_left(Snes *s) { Regs rr = regs_enter(s), *r = &rr; turn(r, true); regs_leave(r); nat_rts(s); }
+
+/* 04:C029 / 04:C034 (from the joypad routine: right / left, X = the
+ * leader): turn it, unless bit 7 or 11 of $0E is set */
+static void joypad_turn(Regs *r, bool left) {
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0880);
+  if (f_z(r)) {
+    op_push16(r, left ? 0xC03D : 0xC032);                    /* (the jsr's return address) */
+    turn(r, left);
+    r->s->cpu.s += 2;                                        /* (its rts) */
+  }
+}
+void kaw_joypad_right(Snes *s) { Regs rr = regs_enter(s), *r = &rr; joypad_turn(r, false); regs_leave(r); nat_rts(s); }
+void kaw_joypad_left(Snes *s) { Regs rr = regs_enter(s), *r = &rr; joypad_turn(r, true); regs_leave(r); nat_rts(s); }
