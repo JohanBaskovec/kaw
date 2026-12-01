@@ -91,6 +91,7 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x04C09E, kaw_turn_left, "turn_left", SNES_NATIVE_RTS);
   snes_set_native(s, 0x04C029, kaw_joypad_right, "joypad_right", SNES_NATIVE_RTS);
   snes_set_native(s, 0x04C034, kaw_joypad_left, "joypad_left", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EBCF1, kaw_make_king, "make_king", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EE5F2, kaw_script_advance, "script_advance", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EE5FC, kaw_script_pick, "script_pick", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EE614, kaw_script_wait, "script_wait", SNES_NATIVE_RTS);

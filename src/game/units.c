@@ -390,3 +390,33 @@ static void joypad_turn(Regs *r, bool left) {
 }
 void kaw_joypad_right(Snes *s) { Regs rr = regs_enter(s), *r = &rr; joypad_turn(r, false); regs_leave(r); nat_rts(s); }
 void kaw_joypad_left(Snes *s) { Regs rr = regs_enter(s), *r = &rr; joypad_turn(r, true); regs_leave(r); nat_rts(s); }
+
+/* 0E:BCF1 (jsr, once per level, from 0E:939A): King Arthur. Unit type 10
+ * (dp $D4) gets its slot (0E:E272 from X = 6), then the unit (object
+ * template $0304) 22 pixels right of dp $E6, at dp $E8, flags $26; its
+ * type's count 1, state 7, slot list entry; it's the leader (dp $FC, $E4,
+ * 7F:6475), and its health and strength go to the type's tables (7E:F2F0,
+ * 7E:F318). */
+static void make_king(Regs *r) {
+  op_lda(r, 0x000A); wr_dp(r, 0xD4, r->a);
+  op_ldx(r, 0x0006); jsr_keep(r, 0xE272);
+  op_ldx(r, 0x0304); jsr_keep(r, 0xBD56);
+  op_lda(r, 0x0026); wr_f(r, r->x, 0x10, r->a);
+  op_lda(r, rd_dp(r, 0xE6)); op_clc(r); op_adc(r, 0x0016); wr_f(r, r->x, 0x00, r->a);
+  op_lda(r, rd_dp(r, 0xE8)); wr_f(r, r->x, 0x04, r->a);
+  wr_f(r, r->x, 0x0A, 0); wr_f(r, r->x, 0x0C, 0); wr_f(r, r->x, 0x08, 0);
+  op_lda(r, rd_dp(r, 0xD4)); wr_f(r, r->x, 0x20, r->a);
+  op_tay(r);
+  op_lda(r, 0x0001); wr_abs(r, 0x0729, r->y, r->a);
+  op_lda(r, 0x0007); wr_abs(r, 0x0721, r->y, r->a);
+  op_lda(r, rd_abs(r, 0x0731, r->y)); op_tay(r);
+  op_txa(r); wr_abs(r, 0x0739, r->y, r->a);
+  wr_dp(r, DP_LEADER, r->x); wr_dp(r, 0xE4, r->x);
+  op_txa(r); nat_w16(r->s, 0x7F6475, r->a);
+  op_lda(r, rd_f(r, r->x, 0x36)); wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_f(r, r->x, 0x3A)); wr_dp(r, 0x0C, r->a);
+  op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); op_tax(r);
+  op_lda(r, rd_dp(r, 0x08)); nat_w16(r->s, (0x7EF2F0 + r->x) & 0xFFFFFF, r->a);
+  op_lda(r, rd_dp(r, 0x0C)); nat_w16(r->s, (0x7EF318 + r->x) & 0xFFFFFF, r->a);
+}
+void kaw_make_king(Snes *s) { Regs rr = regs_enter(s), *r = &rr; make_king(r); regs_leave(r); nat_rts(s); }
