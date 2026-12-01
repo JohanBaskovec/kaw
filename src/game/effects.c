@@ -662,9 +662,44 @@ void kaw_respawn_wait(Snes *s) {
   jump_to(s, 0x0E877D);
 }
 
+/* 0E:B01E (in 0E:AFFD): it drops something (0E:B286; timer 50, animation
+ * $20, handler 0E:B2F0) */
+static void wander_drop(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, 0x0032); wr_f(r, r->x, 0x1E, r->a);
+  op_lda(r, 0x0020); wr_f(r, r->x, 0x32, r->a);
+  jsr_keep(r, 0xB286);
+  op_lda(r, 0xB2F0); wr_f(r, r->x, 0x24, r->a);
+  regs_leave(r);
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:B033 (in 0E:AFFD): it turns round; unless 0D:F66E says no (-1), it
+ * attacks (animation $1310 / $10 / 3 / 6, handler 0E:B070, strength 8,
+ * collision type $0C, $0A = 0) */
+static void wander_turn(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, rd_f(r, r->x, 0x22)); op_eor(r, 0x4000); wr_f(r, r->x, 0x22, r->a);
+  jsl_keep(r, 0x0DF66E);
+  op_cmp(r, 0xFFFF);
+  if (!f_z(r)) {
+    op_lda(r, 0x1310); wr_f(r, r->x, 0x2E, r->a);
+    op_lda(r, 0xB070); wr_f(r, r->x, 0x24, r->a);
+    op_lda(r, 0x0008); wr_f(r, r->x, 0x3A, r->a);
+    op_lda(r, 0x0010); wr_f(r, r->x, 0x32, r->a);
+    op_lda(r, 0x000C); wr_f(r, r->x, 0x38, r->a);
+    op_lda(r, 0x0003); wr_f(r, r->x, 0x2A, r->a);
+    op_lda(r, 0x0006); wr_f(r, r->x, 0x2C, r->a);
+    wr_f(r, r->x, 0x28, 0);
+    wr_f(r, r->x, 0x0A, 0);
+  }
+  regs_leave(r);
+  jump_to(s, 0x0E877D);
+}
+
 /* 0E:AFFD (state handler, X = a unit): while OBJ_COUNTER runs it waits;
  * then each frame one time in 256 (random byte = $66) it starts an action,
- * else one time in 32 (random & 31 = $19) it turns round; both original. */
+ * else one time in 32 (random & 31 = $19) it turns round (above). */
 void kaw_unit_wander(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t o = c->x, n = obj_get(s, o, OBJ_COUNTER);
@@ -673,10 +708,10 @@ void kaw_unit_wander(Snes *s) {
   nat_call_near(s, CODE_RANDOM & 0xFFFF);
   c->a &= 0x00FF;
   nat_setp(s, FLAG_C, c->a >= 0x66); nat_nz16(s, (uint16_t)(c->a - 0x66));
-  if (c->a == 0x66) { c->pc = 0xB01E; return; }
+  if (c->a == 0x66) { wander_drop(s); return; }
   c->a = dp_get(s, DP_RANDOM) & 0x001F;
   nat_setp(s, FLAG_C, c->a >= 0x19); nat_nz16(s, (uint16_t)(c->a - 0x19));
-  if (c->a == 0x19) { c->pc = 0xB033; return; }
+  if (c->a == 0x19) { wander_turn(s); return; }
   jump_to(s, 0x0E877D);
 }
 
