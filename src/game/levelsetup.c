@@ -174,3 +174,77 @@ void kaw_hdma_tables(Snes *s) {
   regs_leave(r);
   nat_rtl(s);
 }
+
+/* 0D:F04D (jsl, A = a number 0-99, X = a place in 7F:5270): its two digits
+ * (by subtracting DB $924B / $924D, tiles from $109E, into 7F:642D / 642F)
+ * as two 8 x 16 characters: the tile and the one below it, palette bit 13 */
+void kaw_number_tiles(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+  wr_dp(r, 0x08, r->a);
+  op_push16(r, r->x);
+  op_ldx(r, 0x0000);
+  do {
+    op_ldy(r, 0x109E);
+    for (;;) {
+      op_lda(r, rd_dp(r, 0x08)); op_cmp(r, rd_abs(r, 0x924B, r->x));
+      if (!f_c(r)) break;
+      op_sec(r); op_sbc(r, rd_abs(r, 0x924B, r->x)); wr_dp(r, 0x08, r->a);
+      op_ldy(r, (uint16_t)(r->y + 1)); op_ldy(r, (uint16_t)(r->y + 1));
+    }
+    op_lda(r, r->y); nat_w16(s, (0x7F642D + r->x) & 0xFFFFFF, r->a);
+    op_ldx(r, (uint16_t)(r->x + 1)); op_ldx(r, (uint16_t)(r->x + 1));
+    op_cmp_v(r, r->x, 0x0004);
+  } while (!f_c(r));
+  op_lda(r, nat_r16(s, 0x7F642D)); wr_dp(r, 0x08, r->a);
+  op_lda(r, nat_r16(s, 0x7F642F)); wr_dp(r, 0x0A, r->a);
+  op_ldx(r, op_pull16(r));
+  static const uint32_t at[4] = { 0x7F5270, 0x7F52B0, 0x7F5272, 0x7F52B2 };
+  for (int i = 0; i < 4; i++) {
+    op_lda(r, rd_dp(r, i < 2 ? 0x08 : 0x0A));
+    if (i & 1) op_lda(r, (uint16_t)(r->a + 1));
+    op_ora(r, 0x2000);
+    nat_w16(s, (at[i] + r->x) & 0xFFFFFF, r->a);
+  }
+  regs_leave(r);
+  nat_rtl(s);
+}
+
+/* 0D:F0E3 (jsl): the level's entry point (0B:B208 / B248) into dp $E6 / $E8 */
+void kaw_level_entry(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  level_index(r);
+  op_lda(r, rd_long(r, 0x0BB208, r->x)); wr_dp(r, 0xE6, r->a);
+  op_lda(r, rd_long(r, 0x0BB248, r->x)); wr_dp(r, 0xE8, r->a);
+  regs_leave(r);
+  nat_rtl(s);
+}
+
+/* 0D:F0F5 (jsl): the level's record in 0B:8000 (17 bytes: the level, then
+ * 16 digits '0'..) gives the 16 option bytes 7F:641B.. (the digit - '0') */
+void kaw_level_options(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_ldx(r, 0x0000);
+  for (;;) {
+    op_lda(r, rd_long(r, 0x0B8000, r->x)); op_and(r, 0x00FF);
+    if (f_z(r)) break;
+    op_cmp(r, rd_dp(r, DP_LEVEL));
+    if (f_z(r)) {
+      op_ldy(r, 0x0000);
+      do {
+        op_lda(r, rd_long(r, 0x0B8001, r->x)); op_and(r, 0x00FF);
+        op_push16(r, r->x);
+        op_ldx(r, r->y);
+        op_sec(r); op_sbc(r, 0x0030);
+        nat_w8(s, (0x7F641B + r->x) & 0xFFFFFF, (uint8_t)r->a);
+        op_ldx(r, op_pull16(r));
+        op_ldx(r, (uint16_t)(r->x + 1)); op_ldy(r, (uint16_t)(r->y + 1));
+        op_cmp_v(r, r->y, 0x0010);
+      } while (!f_z(r));
+      break;
+    }
+    op_txa(r); op_clc(r); op_adc(r, 0x0011); op_tax(r);
+  }
+  regs_leave(r);
+  nat_rtl(s);
+}

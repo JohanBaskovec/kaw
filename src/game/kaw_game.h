@@ -179,6 +179,9 @@ void kaw_level_events(Snes *s);       /* 0D:EA62 */
 void kaw_unit_slots_init(Snes *s);    /* 0D:EAC1 */
 void kaw_panel_tables_init(Snes *s);  /* 0D:E578 */
 void kaw_hdma_tables(Snes *s);        /* 0D:EC80 */
+void kaw_number_tiles(Snes *s);       /* 0D:F04D */
+void kaw_level_entry(Snes *s);        /* 0D:F0E3 */
+void kaw_level_options(Snes *s);      /* 0D:F0F5 */
 void kaw_script_advance(Snes *s);      /* 0E:E5F2 */
 void kaw_script_pick(Snes *s);         /* 0E:E5FC */
 void kaw_script_wait(Snes *s);         /* 0E:E614 */
