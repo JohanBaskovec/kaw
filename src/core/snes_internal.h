@@ -190,6 +190,7 @@ struct Snes {
   struct NativeTable *natives;
   SnesNativeMode native_mode;
   bool in_shadow;             /* verify mode: running the original as reference */
+  uint16_t sp_low;            /* verify mode: the lowest stack pointer reached (pushes) */
   uint32_t *profile;          /* optional: master cycles per ROM offset */
   size_t profile_len;
   uint64_t profile_nested;    /* cycles of nested instructions (native calls) */

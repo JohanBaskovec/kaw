@@ -199,7 +199,7 @@ static bool run_to_end(Snes *s, const CallEnd *e) {
 }
 
 /* Compares the original's result (a) with the native result (b). */
-static int compare(struct NativeTable *t, const Native *n, const Snes *a, const Snes *b) {
+static int compare(struct NativeTable *t, const Native *n, const Snes *a, const Snes *b, uint16_t sp_low) {
   int diffs = 0;
   char line[256];
   const int max_lines = 12;
@@ -219,12 +219,13 @@ static int compare(struct NativeTable *t, const Native *n, const Snes *a, const 
   if (ca->pb != cb->pb || ca->pc != cb->pc) DIFF("PC: original %02X:%04X, native %02X:%04X", ca->pb, ca->pc, cb->pb, cb->pc);
   if ((ca->p & pmask) != (cb->p & pmask)) DIFF("P: original %02X, native %02X", ca->p, cb->p);
   if (ca->e != cb->e) DIFF("E: original %d, native %d", ca->e, cb->e);
-  /* Memory below the final stack pointer is dead (old pushes, return
-   * addresses); the original leaves stale bytes there that nothing reads again,
-   * so it isn't compared. */
+  /* Stack bytes pushed during the call, below the final stack pointer, are
+   * dead (old pushes, return addresses): the original leaves stale bytes
+   * there that nothing reads again, so they aren't compared. Only those: from
+   * the lowest stack pointer either run reached up to the final one. */
   uint32_t sp = ca->s;
   for (uint32_t i = 0; i < sizeof a->wram; i++) {
-    if (i < 0x2000 && i <= sp && i + 0x800 > sp) continue;
+    if (i < 0x2000 && i > sp_low && i <= sp) continue;
     if (a->wram[i] != b->wram[i]) DIFF("WRAM %02X:%04X: original %02X, native %02X", 0x7E + (i >> 16), i & 0xFFFF, a->wram[i], b->wram[i]);
   }
   for (uint32_t i = 0; i < 0x8000; i++)
@@ -271,19 +272,23 @@ static void verify(Snes *s, Native *n) {
   bool nmi = s->cpu.nmi_pending;
   s->cpu.nmi_pending = false;
   save(s, snap0, dsp0);
+  uint16_t outer_low = s->sp_low, sp0 = s->cpu.s;
 
   CallEnd end = call_end(s, n);
+  s->sp_low = sp0;
   s->in_shadow = true;
   cpu_step(s);                              /* the first instruction (at the entry, not dispatched) */
   bool ok = true;
   if (n->steps) for (int k = 1; k < n->steps; k++) cpu_step(s);
   else ok = run_to_end(s, &end);
   s->in_shadow = false;
+  uint16_t low = s->sp_low;
   save(s, snapA, dspA);
   if (!ok) {
     report(t, "%s (%06X): the original didn't return; native result not checked", n->name, n->addr);
   } else {
     load(s, snap0, dsp0);
+    s->sp_low = sp0;
     /* natives reached from this one (through original code it calls) are
      * verified too, each on its own; their originals' results are what this
      * one continues from, so a difference is reported where it starts */
@@ -295,7 +300,8 @@ static void verify(Snes *s, Native *n) {
     t->depth--;
     if (!done) report(t, "%s (%06X): the native version didn't finish", n->name, n->addr);
     /* compare native state (s) with the original's (snapA); time isn't compared */
-    int d = compare(t, n, snapA, s);
+    if (s->sp_low < low) low = s->sp_low;
+    int d = compare(t, n, snapA, s, low);
     n->verified++;
     if (d) {
       n->mismatches++;
@@ -303,8 +309,10 @@ static void verify(Snes *s, Native *n) {
              n->name, n->addr, (unsigned long long)n->calls, d);
     }
   }
-  /* continue from the original's result */
+  /* continue from the original's result; an outer verified call's range
+   * includes this one's pushes */
   load(s, snapA, dspA);
+  s->sp_low = low < outer_low ? low : outer_low;
   s->cpu.nmi_pending = s->cpu.nmi_pending || nmi;
 }
 

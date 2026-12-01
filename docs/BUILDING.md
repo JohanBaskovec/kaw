@@ -130,7 +130,7 @@ npx wrangler deploy                # Workers (uses wrangler.jsonc)
 
 | Test | What it checks | Needs |
 |---|---|---|
-| `tests/regress.sh` | Faithful-mode frames haven't changed (hashes in `tests/regress_hashes.txt`); translated code matches the original on all 26 levels; random play doesn't hang; widescreen leaves the game unchanged; in-game menus (Options, pause / resume, back to the main menu) | ROM |
+| `tests/regress.sh` | Faithful-mode frames haven't changed (hashes in `tests/regress_hashes.txt`); translated code matches the original on all 26 levels; random play doesn't hang; widescreen leaves the game unchanged; in-game menus (Options, pause / resume, back to the main menu) and the mouse's pause and pointer. Runs in parallel, ~3 min on 4 CPUs; `--quick [LEVEL...]` (~35 s): frame hashes, verify on a few levels and the menus | ROM |
 | `tests/web/menus.cjs` | In-game menus in the browser: Options changes the page's widescreen setting, Keys maps a key, pause / resume, faithful mode has no new menus | ROM, Playwright |
 | `tests/web/smoke.cjs` | Web build: pick ROM, title screen, gameplay, ROM remembered after reload, wrong file rejected | ROM, Playwright |
 | `tests/web/mouse.cjs` | SNES Mouse in the browser: toggle plugs it in, pointer lock, moves reach the game, motion scaled to game pixels | ROM, Playwright |

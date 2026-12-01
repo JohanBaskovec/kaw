@@ -42,6 +42,7 @@ static void fix_widths(Snes *s) {
 static inline void push8(Snes *s, uint8_t v) {
   wr(s, CPU->s, v);
   CPU->s = CPU->e ? (0x0100 | ((CPU->s - 1) & 0xFF)) : (uint16_t)(CPU->s - 1);
+  if (CPU->s < s->sp_low) s->sp_low = CPU->s;
 }
 static inline uint8_t pull8(Snes *s) {
   CPU->s = CPU->e ? (0x0100 | ((CPU->s + 1) & 0xFF)) : (uint16_t)(CPU->s + 1);
@@ -50,7 +51,7 @@ static inline uint8_t pull8(Snes *s) {
 static inline void push16(Snes *s, uint16_t v) { push8(s, v >> 8); push8(s, v & 0xFF); }
 static inline uint16_t pull16(Snes *s) { uint16_t lo = pull8(s); return lo | (pull8(s) << 8); }
 /* "new" 65816 stack instructions don't wrap inside page 1 in emulation mode */
-static inline void push8n(Snes *s, uint8_t v) { wr(s, CPU->s, v); CPU->s--; }
+static inline void push8n(Snes *s, uint8_t v) { wr(s, CPU->s, v); CPU->s--; if (CPU->s < s->sp_low) s->sp_low = CPU->s; }
 static inline uint8_t pull8n(Snes *s) { CPU->s++; return rd(s, CPU->s); }
 static inline void push16n(Snes *s, uint16_t v) { push8n(s, v >> 8); push8n(s, v & 0xFF); }
 static inline uint16_t pull16n(Snes *s) { uint16_t lo = pull8n(s); return lo | (pull8n(s) << 8); }

@@ -106,7 +106,8 @@ regression test must pass, and `--update` it only after checking against MAME.
 
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=$PWD/work/deps/sdl3 && cmake --build build -j4
-tests/regress.sh                                  # frame hashes + verify all levels (needs rom/)
+tests/regress.sh                                  # everything, ~3 min (needs rom/); before pushing
+tests/regress.sh --quick 5 6                      # frame hashes, verify levels 5 6 + menus, ~35 s
 build/kaw-headless rom/kaw.sfc -N verify -l 1 ... # check translated code on one level
 python3 tools/analysis/profile.py prof.bin        # what to translate next (-p prof.bin)
 python3 tools/analysis/coverage.py OFF.bin ON.bin  # share of used instructions translated

@@ -58,13 +58,23 @@ that call `kaw_terrain`, for example), that inner call is verified on its own
 the same way, and the outer function continues from the inner original's
 result. So a difference is reported at the function where it starts.
 
-Memory below the final stack pointer isn't compared: it only holds stale
-pushes and return addresses that nothing reads again.
+Stack bytes pushed during the call, below the final stack pointer, aren't
+compared: they only hold stale pushes and return addresses that nothing
+reads again. Only those: the core tracks the lowest stack pointer each run
+reaches (`sp_low`), and the range from there up to the final stack pointer
+is skipped. (Until this was fixed, a fixed 2 KB below the stack pointer was
+skipped, and as the stack is at `$01xx` that covered the whole direct page:
+natives' direct-page writes weren't compared. Turning the check on found no
+differences in the regression runs or with random input on every level.)
 
 `tests/regress.sh` runs verify mode on all 26 levels and fails on any
 difference, then plays every level with random input in normal (`-N on`)
-mode, failing on hangs and escapes. `tests/regress.sh --busy` also verifies
-those random-input runs (slow; run it after each translation). To check the checker, plant a bug: an off-by-one in the
+mode, failing on hangs and escapes. Its runs go through one pool, as many at
+a time as there are CPUs (about 3 minutes on 4). `tests/regress.sh --quick
+[LEVEL...]` runs only the frame hashes and verify on the given levels
+(default 1, 6, 14) and the menus (about 35 seconds): for iterating, with the
+full set before pushing. `tests/regress.sh --busy` also verifies those
+random-input runs (slow). To check the checker, plant a bug: an off-by-one in the
 decompressor's match length shows up as thousands of differences.
 
 ## Choosing what to translate

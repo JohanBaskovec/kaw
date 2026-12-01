@@ -55,7 +55,7 @@ void nat_run_until(Snes *s, uint8_t pb, uint16_t pc);
  * code that replaces the instruction they watch, at the same point. */
 void nat_exec_hooks(Snes *s, uint32_t addr);
 /* Pushes / pulls one byte on the 65816 stack (native mode). */
-static inline void nat_push8(Snes *s, uint8_t v) { bus_write_a(s, s->cpu.s, v); s->cpu.s--; }
+static inline void nat_push8(Snes *s, uint8_t v) { bus_write_a(s, s->cpu.s, v); s->cpu.s--; if (s->cpu.s < s->sp_low) s->sp_low = s->cpu.s; }
 static inline uint8_t nat_pull8(Snes *s) { s->cpu.s++; return bus_read_a(s, s->cpu.s, false); }
 
 /* Charges CPU time (master cycles) for work done natively, optional. */
