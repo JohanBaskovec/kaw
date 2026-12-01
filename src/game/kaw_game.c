@@ -91,6 +91,8 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0EB286, kaw_drop, "drop", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E95F3, kaw_burst_at, "burst_at", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E85A8, kaw_hit_anim, "hit_anim", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E9FD8, kaw_die_anim, "die_anim", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EA061, kaw_spawn_offset, "spawn_offset", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EDB82, kaw_puff_below, "puff_below", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E9BF6, kaw_type_palette, "type_palette", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EAFCD, kaw_effects, "effects", SNES_NATIVE_RTS);

@@ -997,3 +997,42 @@ static void hit_anim(Regs *r) {
   op_lda(r, 0x85D1); wr_f(r, r->x, 0x24, r->a);
 }
 void kaw_hit_anim(Snes *s) { Regs rr = regs_enter(s), *r = &rr; hit_anim(r); regs_leave(r); nat_rts(s); }
+
+/* 0E:9FD8 (an action, X = a unit): it dies: handler 0E:A013, bit 11 of
+ * $0E, timer 120, its type's death animation (7E:F2A0) / $20 / $20 /
+ * $280 */
+static void die_anim(Regs *r) {
+  op_lda(r, 0xA013); wr_f(r, r->x, 0x24, r->a);
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0800); wr_f(r, r->x, 0x0E, r->a);
+  op_lda(r, 0x0078); wr_f(r, r->x, 0x1E, r->a);
+  op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF);
+  op_push16(r, r->x); op_tax(r);
+  op_lda(r, rd_long(r, 0x7EF2A0, r->x));
+  op_ldx(r, op_pull16(r));
+  wr_f(r, r->x, 0x2E, r->a);
+  op_lda(r, 0x0020); wr_f(r, r->x, 0x32, r->a);
+  op_lda(r, 0x0020); wr_f(r, r->x, 0x2A, r->a);
+  op_lda(r, 0x0280); wr_f(r, r->x, 0x2C, r->a);
+  wr_f(r, r->x, 0x28, 0);
+}
+void kaw_die_anim(Snes *s) { Regs rr = regs_enter(s), *r = &rr; die_anim(r); regs_leave(r); nat_rts(s); }
+
+/* 0E:A061 (jsr, X = an object): an object $12F8 at its position + dp $0C /
+ * $0E; A = 0, or -1 when there was no free object. Keeps X. */
+static void spawn_offset(Regs *r) {
+  op_push16(r, r->x);
+  op_lda(r, rd_f(r, r->x, 0x00)); op_clc(r); op_adc(r, rd_dp(r, 0x0C)); wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); op_clc(r); op_adc(r, rd_dp(r, 0x0E)); wr_dp(r, 0x0A, r->a);
+  op_ldx(r, 0x12F8); jsr_keep(r, 0xBD56);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (f_z(r)) {
+    op_lda(r, 0xFFFF);
+    op_ldx(r, op_pull16(r));
+    return;
+  }
+  op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x00, r->a);
+  op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x04, r->a);
+  op_ldx(r, op_pull16(r));
+  op_lda(r, 0x0000);
+}
+void kaw_spawn_offset(Snes *s) { Regs rr = regs_enter(s), *r = &rr; spawn_offset(r); regs_leave(r); nat_rts(s); }
