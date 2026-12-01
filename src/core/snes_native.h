@@ -12,8 +12,11 @@
 #include "snes_internal.h"
 
 static inline Cpu *nat_cpu(Snes *s) { return &s->cpu; }
-static inline uint8_t nat_r8(Snes *s, uint32_t a) { return bus_read_a(s, a & 0xFFFFFF, true); }
-static inline void nat_w8(Snes *s, uint32_t a, uint8_t v) { bus_write_a(s, a & 0xFFFFFF, v); }
+/* memory as the CPU sees it (no timing); the data bus keeps the value, as
+ * on the console (open bus reads, e.g. a DMA from unmapped memory, return
+ * it) */
+static inline uint8_t nat_r8(Snes *s, uint32_t a) { return s->mdr = bus_read_a(s, a & 0xFFFFFF, true); }
+static inline void nat_w8(Snes *s, uint32_t a, uint8_t v) { s->mdr = v; bus_write_a(s, a & 0xFFFFFF, v); }
 /* 16-bit, little endian, address +1 within the 24-bit space */
 static inline uint16_t nat_r16(Snes *s, uint32_t a) { return nat_r8(s, a) | (nat_r8(s, a + 1) << 8); }
 static inline void nat_w16(Snes *s, uint32_t a, uint16_t v) { nat_w8(s, a, v & 0xFF); nat_w8(s, a + 1, v >> 8); }

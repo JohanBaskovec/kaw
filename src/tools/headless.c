@@ -93,8 +93,10 @@ static void on_trace(void *user, const char *line) {
   if (trace_left > 0) trace_left--;
 }
 
-/* -l: the menu's Start resets the level to Training 1; override it where the
- * level intro reads it (0D:F63C "lda $fe"), as tools/trace/scripts/warp.lua does */
+/* -l: starting a game sets the level to Training 1 (lda #$18 ; sta $fe, at
+ * 0E:8061, 0E:8123, 0E:817F and 0E:ED61); override it right after, before
+ * anything reads it (the entry point, 0D:F0E3, reads it before the level
+ * intro does), as tools/trace/scripts/warp.lua does */
 static int warp_level;
 static void warp_hook(Snes *s, void *user) {
   (void)user;
@@ -229,7 +231,10 @@ int main(int argc, char **argv) {
   }
   if (wide) kaw_wide_set(s, wide);
   else if (nzooms || mouse_view > 0) kaw_wide_install(s);  /* zoom renders need the game layer */
-  if (warp_level) snes_set_exec_hook(s, 0x0DF63C, warp_hook, NULL);
+  if (warp_level) {
+    static const uint32_t after_reset[] = { 0x0E8066, 0x0E8128, 0x0E8184, 0x0EED66 };
+    for (int k = 0; k < 4; k++) snes_set_exec_hook(s, after_reset[k], warp_hook, NULL);
+  }
   if (profile_path) profile = calloc(size, sizeof *profile);
   snes_set_native_mode(s, native);
   snes_set_native_report(s, on_report, NULL);

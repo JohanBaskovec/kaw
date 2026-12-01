@@ -29,7 +29,12 @@ static inline uint32_t db_addr(Regs *r, uint16_t a, uint16_t idx) { return (((ui
 static inline uint16_t rd_abs(Regs *r, uint16_t a, uint16_t idx) { return nat_r16(r->s, db_addr(r, a, idx)); }
 static inline void wr_abs(Regs *r, uint16_t a, uint16_t idx, uint16_t v) { nat_w16(r->s, db_addr(r, a, idx), v); }
 /* long, abs-long indexed */
-static inline uint16_t rd_long(Regs *r, uint32_t a, uint16_t idx) { return nat_r16(r->s, (a + idx) & 0xFFFFFF); }
+/* lda long,x: the operand's bank byte is the last byte fetched before the
+ * data, so it's what an open-bus read returns (an index past the table) */
+static inline uint16_t rd_long(Regs *r, uint32_t a, uint16_t idx) {
+  r->s->mdr = (uint8_t)(a >> 16);
+  return nat_r16(r->s, (a + idx) & 0xFFFFFF);
+}
 
 /* jsr addr into original code with the mirrored registers (N/Z from A, as
  * after a load; C and V as currently in P), then mirror what it leaves. */

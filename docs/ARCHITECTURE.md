@@ -42,7 +42,7 @@ interpreter, with translated C functions replacing routines one at a time
 | Piece | Status |
 |---|---|
 | 65816 CPU | Complete instruction set, emulation/native modes, decimal mode, per-access bus timing (`src/core/cpu.c`) |
-| Memory / I/O | LoROM map, WRAM + port, multiply/divide, NMI/IRQ, auto-joypad (`bus.c`) |
+| Memory / I/O | LoROM map, WRAM + port, multiply/divide, NMI/IRQ, auto-joypad, open bus (`bus.c`); WRAM starts filled with `$55`, as in MAME and snes9x (the game reads some of it before writing it) |
 | DMA / HDMA | All transfer modes, indirect HDMA (`dma.c`) |
 | PPU | Scanline renderer: BG modes 0–7, sprites, windows, color math, mosaic, brightness; hi-res/interlace rendered at 256 px (unused by the game) (`ppu.c`) |
 | APU | SPC700, timers, ports; boot protocol implemented in C with the real loop's timing instead of Nintendo's IPL ROM (`apu.c`) |

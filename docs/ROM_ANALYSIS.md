@@ -49,8 +49,13 @@ tools/trace/campaign.sh work/cov 3          # long: ~2 h for everything, resumab
 python3 tools/analysis/kawdis.py work/cov/  # -> work/dis/
 ```
 
-Level warping: the script sets a breakpoint where the level intro reads the
-level variable (`0D:F63C`) and overwrites `$00FE` there. This works for every level.
+Level warping: starting a game sets `$00FE` to Training 1 (`lda #$18 ; sta $fe`
+at `0E:8061`, `0E:8123`, `0E:817F`, `0E:ED61`); the script (and `kaw-headless -l`)
+overwrites it right after, so everything that reads it sees the chosen level.
+This works for every level. (Until December 2026 it overwrote it later, where
+the level intro reads it, `0D:F63C`; but `0D:F0E3` reads it first for the
+entry point (`$E6` / `$E8`: the tent and the king), so every warped level
+started at Training 1's entry point, in the rock or in mid-air.)
 
 ## 2. Cartridge and memory layout
 

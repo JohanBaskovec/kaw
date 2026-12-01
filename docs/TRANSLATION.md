@@ -334,6 +334,20 @@ return address its `jsr` pushed; a native calling the copy pushes a different
 one. `kaw_level_load_end` hands that call to the original when the source is
 low WRAM. Verify found it (the regression's inputs didn't reach it).
 
+**The level warp was wrong until December 2026** (`-l`, `warp.lua`): it set
+the level after `0D:F0E3` had read it, so every warped level started at
+Training 1's entry point (the tent and the king in the rock or in mid-air),
+a state the game never reaches. Verify still compared like with like, but
+on mixed-up levels. With the warp fixed (`docs/ROM_ANALYSIS.md`), the levels
+that end a world (4, 11, 21) crashed in the original code too: an object's
+grid cell (`$34`) was never written, so `04:B8FB` cleared address `$0000` (the
+VBlank handler) and the next NMI jumped to 0. MAME runs them: its WRAM starts
+filled with `$55`, ours was zeroed. The core now fills it with `$55` too.
+That made two open-bus reads matter, which natives now reproduce: native
+memory accesses keep the data bus value (`nat_r8` / `nat_w8`), and
+`rd_long` puts the operand's bank byte on the bus first, as `lda long,x`
+does (a garbage waypoint index in level 11 reads past the table).
+
 **Coverage runs must enter the level properly**: use the regression test's
 inputs (Start presses from frame 700, as `tests/regress.sh`), not `-l` with
 `-R` alone. Without them the run goes through the attract demo and warps from

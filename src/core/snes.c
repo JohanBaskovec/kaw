@@ -37,7 +37,11 @@ SnesRomStatus snes_load_rom(Snes *s, const uint8_t *data, size_t size) {
 }
 
 void snes_reset(Snes *s) {
-  memset(s->wram, 0, sizeof s->wram);
+  /* power-on WRAM isn't cleared on the console; the game reads some of it
+   * before writing it (e.g. an object's grid cell in the levels that end a
+   * world, entered straight from a new game). $55 as MAME (the reference)
+   * and snes9x fill it: with zeros, 04:B8FB clears $0000 there. */
+  memset(s->wram, 0x55, sizeof s->wram);
   memset(s->dma, 0, sizeof s->dma);
   bus_reset(s);
   ppu_reset(&s->ppu);

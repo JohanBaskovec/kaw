@@ -115,8 +115,10 @@ are on screen (256 x 224).
   the unit nearest the pointer gets a marker, and a **left click** makes it
   the leader (or, with no unit near, starts the leader's action, the same
   routine as B on the joypad).
-- **Status bar, bottom row** (y >= $BF): seven boxes, one per unit type;
-  the one under the pointer is picked. **Left click**: the leader's action;
+- **Status bar, bottom row** (y >= $BF): seven boxes, the leader's unit
+  type's actions (in unit picking: the unit types, with the troops left
+  shown above); the one under the pointer is picked. **Left click**: that
+  action (in unit picking: a troop of that type comes out of the tent);
   **right click**: unit picking (camera mode 2, as X on the joypad). The
   last box (x >= $CD) is the pause for every unit type (table `00:8694`
   points it at `0E:93AA`, the body of the Start pause): it opens the pause

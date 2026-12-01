@@ -8,10 +8,13 @@ local monkey = os.getenv("KAW_MONKEY") == "1"
 math.randomseed(tonumber(os.getenv("KAW_SEED") or "1"))
 local buttons = {"A","B","X","Y","L","R","Up","Down","Left","Right","Select","Button Left","Button Right"}
 local hold, cur = 0, {}
--- The menu's Start resets $FE to Training 1, so override it where the level
--- intro screen reads it (0D:F63C, "lda $fe"), before anything else uses it.
+-- Starting a game sets $FE to Training 1 (lda #$18 ; sta $fe at 0E:8061,
+-- 0E:8123, 0E:817F, 0E:ED61), so override it right after, before anything
+-- reads it (the entry point, 0D:F0E3, reads it before the level intro does).
 -- (leading 0 in the value: MAME reads a bare "d" or "e" as a CPU register)
-K.cpu.debug:bpset(0x0DF63C, "1", string.format("b@fe=0%x; b@ff=0; g", level))
+for _, a in ipairs({0x0E8066, 0x0E8128, 0x0E8184, 0x0EED66}) do
+  K.cpu.debug:bpset(a, "1", string.format("b@fe=0%x; b@ff=0; g", level))
+end
 K.run(function(f)
   if f >= 700 and f < 1300 and f % 40 < 3 then K.press("Start", "Button Left") end
   if f >= 1300 and monkey then
