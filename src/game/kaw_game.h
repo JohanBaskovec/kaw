@@ -167,6 +167,7 @@ void kaw_script_operands(Snes *s);    /* 0E:EAB9 */
 void kaw_menu_operands(Snes *s);      /* 0E:EAD2 */
 void kaw_menu_text(Snes *s);          /* 0E:EAEB */
 void kaw_menu_button(Snes *s);        /* 0E:EAFB */
+void kaw_text(Snes *s);               /* 0E:E839 */
 void kaw_joypad_actions(Snes *s);     /* 04:C48D */
 void kaw_camera_pick(Snes *s);        /* 04:C5C7 */
 bool kaw_input_frame_guard(Snes *s);

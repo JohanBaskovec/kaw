@@ -202,3 +202,55 @@ void kaw_menu_button(Snes *s) {
   advance_by(r, 14);
   menu_loop(r);
 }
+
+/* ---- text ---- */
+
+/* 0E:E889: the text buffer offset of column dp $08, row $0A (32 a row,
+ * words) into dp $2B */
+static void text_pos(Regs *r) {
+  op_lda(r, rd_dp(r, 0x0A));
+  for (int i = 0; i < 5; i++) op_asl(r);
+  op_clc(r); op_adc(r, rd_dp(r, 0x08)); op_asl(r);
+  wr_dp(r, 0x2B, r->a);
+}
+
+/* 0E:E839 (jsl): write the text at the long address dp $0C (bank in $0E)
+ * into the text buffer (7E:F368) from column dp $08, row $0A: each byte a
+ * character (tile from 00:91C1, ored with the attribute 7F:6469); 1 = a
+ * new attribute (the next word), $0D = the next row, 0 = the end. */
+void kaw_text(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
+  text_pos(r);
+  op_ldy(r, 0x0000);
+  for (;;) {
+    uint32_t p = ((uint32_t)(rd_dp(r, 0x0E) & 0xFF) << 16) | rd_dp(r, 0x0C);
+    op_lda(r, nat_r16(s, (p + r->y) & 0xFFFFFF)); op_and(r, 0x00FF);
+    op_cmp(r, 0x0001);
+    if (f_z(r)) {                                            /* E87A */
+      op_ldy(r, (uint16_t)(r->y + 1));
+      op_lda(r, nat_r16(s, (p + r->y) & 0xFFFFFF));
+      nat_w16(s, 0x7F6469, r->a);
+      op_ldy(r, (uint16_t)(r->y + 1)); op_ldy(r, (uint16_t)(r->y + 1));
+      continue;
+    }
+    op_cmp(r, 0x0000);
+    if (f_z(r)) break;
+    op_cmp(r, 0x000D);
+    if (f_z(r)) {                                            /* E86F */
+      wr_dp(r, 0x08, 0);
+      op_inc_dp(r, 0x0A);
+    } else {
+      op_tax(r);
+      op_lda(r, rd_long(r, 0x0091C1, r->x)); op_and(r, 0x00FF);
+      op_ldx(r, rd_dp(r, 0x2B));
+      op_ora(r, nat_r16(s, 0x7F6469));
+      nat_w16(s, (0x7EF368 + r->x) & 0xFFFFFF, r->a);
+      op_inc_dp(r, 0x08);
+    }
+    text_pos(r);
+    op_ldy(r, (uint16_t)(r->y + 1));
+  }
+  regs_leave(r);
+  nat_rtl(s);
+}

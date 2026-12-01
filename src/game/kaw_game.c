@@ -101,6 +101,7 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0EE75B, kaw_clear_text_long, "clear_text_long", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0EEAB9, kaw_script_operands, "script_operands", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EEAD2, kaw_menu_operands, "menu_operands", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EE839, kaw_text, "text", SNES_NATIVE_RTL);
   {
     static const uint32_t menu_loop[] = { 0x0EEA9C };
     snes_set_native_jump(s, 0x0EEAEB, kaw_menu_text, "menu_text", 0, menu_loop, 1);
