@@ -320,8 +320,10 @@ there, which is dominated by a few hot routines. *Coverage by code* is
 different: `tools/analysis/coverage.py` compares profiles with natives off
 and on (same inputs) and counts the instructions the game runs that still
 run as original code. From boot through the title, menus and all 26 levels
-with random play (plus three mouse sessions): **about 80% of the
-instructions used are translated** (57% in the mouse sessions). Boot, the
+with random play (plus three mouse sessions): **about 64% of the
+instructions used are translated** (December 2026, with the level warp
+fixed: 18,500 instructions used, 6,800 still original; the 81% measured
+before came from the mixed-up warped levels, which used only 14,700). Boot, the
 title, menus, cutscenes, the mouse in levels, the pause, unit actions and
 most of level loading are still original. About 140 routines have natives,
 of roughly 500 entry points the analyser knows (286 functions, 221
