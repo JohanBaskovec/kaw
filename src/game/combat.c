@@ -309,3 +309,99 @@ int kaw_pair_run(Regs *r, uint16_t h) {
   }
   return done ? 1 : 2;
 }
+
+/* ---- object state handlers (entered by a jump with X = the object; they
+ * leave by 0E:877D, the next object) ---- */
+
+static void next_object(Regs *r) { regs_leave(r); jump_to(r->s, 0x0E877D); }
+
+/* 0E:CA8A: a unit knocked about (0E:CB58): it moves (0E:AFCD); its timer
+ * ($1C) counts down, or without one it waits for its animation ($2E) to
+ * end. Then it's back to its unit type's own state: animation, timer,
+ * handler and collision type from its type's record (7E:F340, then tables
+ * 04:9EB4..9ECE), flags, 0D:F65A, facing (0E:CB44). */
+void kaw_recover(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  jsr_keep(r, 0xAFCD);
+  op_lda(r, rd_f(r, r->x, 0x1C));
+  if (!f_z(r)) {
+    uint16_t v = (uint16_t)(r->a - 1);                       /* dec $1c,x */
+    wr_f(r, r->x, 0x1C, v); nat_nz16(s, v);
+    if (v) { next_object(r); return; }
+  } else {
+    op_lda(r, rd_f(r, r->x, 0x2E));
+    if (!f_z(r)) { next_object(r); return; }
+  }
+  wr_dp(r, 0x0C, r->x);                                      /* CAA1 */
+  op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); op_tax(r);
+  op_lda(r, rd_long(r, 0x7EF340, r->x)); wr_dp(r, 0x08, r->a);
+  static const uint16_t from[7] = { 0x9EC6, 0x9EC2, 0x9EC4, 0x9EC8, 0x9EB4, 0x9EBC, 0x9ECE };
+  static const uint8_t to[7] = { 0x2E, 0x2A, 0x2C, 0x32, 0x1C, 0x24, 0x38 };
+  for (int i = 0; i < 7; i++) {
+    op_ldx(r, rd_dp(r, 0x08));
+    op_lda(r, rd_long(r, 0x040000 | from[i], r->x));
+    op_ldx(r, rd_dp(r, 0x0C));
+    wr_f(r, r->x, to[i], r->a);
+  }
+  wr_f(r, r->x, 0x28, 0);
+  op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0xDFFF); wr_f(r, r->x, 0x12, r->a);
+  jsl_keep(r, 0x0DF65A);
+  op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0x0200);
+  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xCB12; return; }   /* (never seen: original) */
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0xF7FF); wr_f(r, r->x, 0x0E, r->a);
+  op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0x0100);
+  if (!f_z(r)) {
+    op_lda(r, rd_f(r, r->x, 0x10)); op_ora(r, 0x0020); wr_f(r, r->x, 0x10, r->a);
+    op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0002); wr_f(r, r->x, 0x0E, r->a);
+  } else {
+    op_lda(r, rd_f(r, r->x, 0x10)); op_and(r, 0xFFDF); wr_f(r, r->x, 0x10, r->a);
+    op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0xFFFD); wr_f(r, r->x, 0x0E, r->a);
+  }
+  jsr_keep(r, 0xCB44);
+  next_object(r);
+}
+
+/* 0E:C2E1: an object that shoots while its timer ($1E) runs: each frame a
+ * shot (object template $0644) 3 pixels above it and in front of it (16
+ * to the right, or 9 to the left when bit 14 of $22 is set), moving that
+ * way ($14 / $16 = 0 / $7530 or -1 / $84D0) and up ($1A = $84D0). When the
+ * timer runs out: animation $20, handler 0E:C358 (kaw_countdown_parts),
+ * timer 300. */
+void kaw_shooter(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  uint16_t t = (uint16_t)(rd_f(r, r->x, 0x1E) - 1);          /* dec $1e,x */
+  wr_f(r, r->x, 0x1E, t); nat_nz16(s, t);
+  if (f_n(r)) {
+    op_lda(r, 0x0020); wr_f(r, r->x, 0x32, r->a);
+    op_lda(r, 0xC358); wr_f(r, r->x, 0x24, r->a);
+    op_lda(r, 0x012C); wr_f(r, r->x, 0x1E, r->a);
+    next_object(r);
+    return;
+  }
+  op_lda(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); op_sec(r); op_sbc(r, 0x0003); wr_dp(r, 0x0A, r->a);
+  op_lda(r, 0x84D0); wr_dp(r, 0x0E, r->a);
+  wr_dp(r, 0x0C, 0);
+  op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0x4000);
+  if (f_z(r)) {
+    op_lda(r, rd_dp(r, 0x08)); op_clc(r); op_adc(r, 0x0010); wr_dp(r, 0x08, r->a);
+    op_lda(r, 0x7530); wr_dp(r, 0x45, r->a);
+    wr_dp(r, 0x0C, 0);
+  } else {
+    op_lda(r, rd_dp(r, 0x08)); op_clc(r); op_sbc(r, 0x0008); wr_dp(r, 0x08, r->a);
+    op_lda(r, 0x84D0); wr_dp(r, 0x45, r->a);
+    op_lda(r, 0xFFFF); wr_dp(r, 0x0C, r->a);
+  }
+  op_ldx(r, 0x0644);                                         /* C322 */
+  jsr_keep(r, 0xBD56);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (!f_z(r)) {
+    op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x00, r->a);
+    op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x04, r->a);
+    wr_f(r, r->x, 0x18, 0);
+    op_lda(r, rd_dp(r, 0x0E)); wr_f(r, r->x, 0x1A, r->a);
+    op_lda(r, rd_dp(r, 0x0C)); wr_f(r, r->x, 0x14, r->a);
+    op_lda(r, rd_dp(r, 0x45)); wr_f(r, r->x, 0x16, r->a);
+  }
+  next_object(r);
+}

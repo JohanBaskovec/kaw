@@ -142,6 +142,8 @@ void kaw_spark_and_knock(Snes *s);    /* 0E:CA1E */
 void kaw_damage(Snes *s);             /* 0E:C271 */
 void kaw_unit_note5(Snes *s);         /* 0E:C292 */
 void kaw_unit_note_m17(Snes *s);      /* 0E:C2A8 */
+void kaw_recover(Snes *s);            /* 0E:CA8A */
+void kaw_shooter(Snes *s);            /* 0E:C2E1 */
 void kaw_joypad_actions(Snes *s);     /* 04:C48D */
 void kaw_camera_pick(Snes *s);        /* 04:C5C7 */
 bool kaw_input_frame_guard(Snes *s);
