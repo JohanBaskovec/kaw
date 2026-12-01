@@ -884,3 +884,22 @@ void kaw_push_limit(Snes *s) {
   regs_leave(r);
   nat_rtl(s);
 }
+
+/* 0E:D0EB (state handler, X = an object starting): its kind ($26) from
+ * 0D:F5C4; its settings in $0A unpacked: bits 0-4 the speed ($14), bit 5
+ * which handler (0E:D124, or 0E:D1F7 with it), bits 6-15 into $0A; no
+ * animation, $12 = 1. Next object. */
+void kaw_mover_start(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  jsl_keep(r, 0x0DF5C4);
+  wr_f(r, r->x, 0x26, r->a);
+  op_lda(r, rd_f(r, r->x, 0x0A)); op_and(r, 0x001F); wr_f(r, r->x, 0x14, r->a);
+  op_lda(r, rd_f(r, r->x, 0x0A)); op_and(r, 0x0020);
+  op_lda(r, f_z(r) ? 0xD124 : 0xD1F7); wr_f(r, r->x, 0x24, r->a);
+  op_lda(r, rd_f(r, r->x, 0x0A));
+  for (int i = 0; i < 6; i++) op_lsr(r);
+  op_and(r, 0x03FF); wr_f(r, r->x, 0x0A, r->a);
+  wr_f(r, r->x, 0x2A, 0); wr_f(r, r->x, 0x2C, 0);
+  op_lda(r, 0x0001); wr_f(r, r->x, 0x12, r->a);
+  next_object(r);
+}
