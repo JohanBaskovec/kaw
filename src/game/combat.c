@@ -903,3 +903,39 @@ void kaw_mover_start(Snes *s) {
   op_lda(r, 0x0001); wr_f(r, r->x, 0x12, r->a);
   next_object(r);
 }
+
+/* 0E:C8C7 (state handler, X = the special object after meeting, now the
+ * leader): it walks left ($14:$16 = -1:$6E2B, no y speed; 0E:8D29 moves
+ * it) until it reaches its stopping point ($0A); then handler 0E:C8FE,
+ * timer 90, bit 5 of $10. Next object. */
+void kaw_special_walk(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  wr_dp(r, DP_LEADER, r->x);
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0800); wr_f(r, r->x, 0x0E, r->a);
+  op_lda(r, 0x6E2B); wr_f(r, r->x, 0x16, r->a);
+  op_lda(r, 0xFFFF); wr_f(r, r->x, 0x14, r->a);
+  wr_f(r, r->x, 0x1A, 0); wr_f(r, r->x, 0x18, 0);
+  jsr_keep(r, 0x8D29);
+  op_lda(r, rd_f(r, r->x, 0x00)); op_cmp(r, rd_f(r, r->x, 0x0A));
+  if (f_z(r)) {
+    op_lda(r, rd_f(r, r->x, 0x10)); op_ora(r, 0x0020); wr_f(r, r->x, 0x10, r->a);
+    op_lda(r, 0xC8FE); wr_f(r, r->x, 0x24, r->a);
+    op_lda(r, 0x005A); wr_f(r, r->x, 0x1E, r->a);
+  }
+  next_object(r);
+}
+
+/* 0E:C8FE: it waits ($1E, with its effects, 0E:AFCD); then the level's
+ * outcome (7F:6465) is its kind ($26). Next object. */
+void kaw_special_done(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  wr_dp(r, DP_LEADER, r->x);
+  jsr_keep(r, 0xAFCD);
+  uint16_t t = (uint16_t)(rd_f(r, r->x, 0x1E) - 1);
+  wr_f(r, r->x, 0x1E, t); nat_nz16(s, t);
+  if (f_n(r)) {
+    s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+    op_lda(r, rd_f(r, r->x, 0x26)); nat_w16(s, 0x7F6465, r->a);
+  }
+  next_object(r);
+}
