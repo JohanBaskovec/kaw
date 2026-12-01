@@ -1,0 +1,173 @@
+# Pathfinding for the mouse & keyboard controls (design)
+
+Status: **design, from research** (December 2026). Nothing implemented yet.
+Goal, as asked: a right click sends a troop to the point by the shortest
+path; it avoids traps and never takes a fatal fall; it refuses to move when
+the point can't be reached; it does move when only enemies are in the way;
+it crosses bridges while they're there and refuses once they're gone.
+
+The facts below come from the translated code, disassembly, WRAM dumps of
+all levels and sandbox runs (`docs/SANDBOX.md`). "Tested" = measured in the
+game; "code" = read from the code only; "unverified" = a guess.
+
+## 1. How a unit moves (what the planner must model)
+
+**Timing.** Objects update 30 times a second (the gameplay loop waits for
+two VBlanks per step). Walking: 0.57 px per step (tested). Climbing: 1 px per
+step (code).
+
+**Where a unit stands.** Position X, Y is the body's top-left. Foot column
+F = (X+4)/8, body rows R = Y/8 and R+1, feet at Y+16 on row R+2 (code,
+tested). Only rows R+1 and R+2 are checked while walking: the upper half of
+the body is never tested against walls.
+
+**Tile attributes** (a word per tile number at `7E:E100`; the map is
+256 x 64 tiles of 8 px at `7E:2000`):
+
+| Bits | Meaning for a walker | Evidence |
+|---|---|---|
+| `$0105` (any) | ground under the feet | code, tested |
+| `$0002` | wall at lower-body height (the unit turns round), not ground | code, tested |
+| `$4005` at lower-body height | a step up of 8 px (taken in one step) | code |
+| `$0004` + bits 3-5 | slope; bits 3-5 pick one of 8 height profiles (tables at `7E:F100`, `7E:F180` when the tile is flipped); 45°, 1:2 and 1:4 ramps | code, tested on a 1:4 ramp |
+| `$0040` / `$0080` | ladder, left / right column (ladders are 2 tiles wide); `$0041`/`$0081` = floor with a ladder hole | code, all levels |
+| `$0100` | **deadly**: pits, water, lava, spikes, cloud bottoms. It counts as ground, but standing on it (foot column or the one left of it) kills at once; at lower-body height it takes 2 health per step | code, tested |
+| `$0800` / `$1000` | burns / has a burnt version (`7E:E900` per tile) | code |
+| `$2000` | blocks knock-back | code |
+| `$4000` | pushes a standing unit sideways ~0.3 px per step (cloud levels) | code |
+
+**Walls and edges.** A walker turns round at a `$0002` tile ahead at
+lower-body height. It never stops at a cliff edge: it walks off and falls
+(code). So a path executor must stop it itself.
+
+**Falls.** Gravity adds 0.25 px per step to the fall speed. At speed 5
+(after 20 steps, about 48 px) the unit is marked doomed, and landing then
+kills it (`0E:9D32`). Landing after 3-5 tiles costs a short hurt pause.
+Measured with the soldier and the king: **47 px always survives, 48 px
+depends on the unit's sub-pixel height, 49 px and more always kills.** For
+tile ledges: drops of up to 5 tiles are safe, **6 or more count as fatal**.
+Walking off a ledge keeps horizontal speed for about 12 steps (~7 px), then
+the fall is straight down (code). The map has no bottom limit for walkers
+(treat the bottom row as fatal).
+
+**Ladders.** A walking unit grabs a ladder when it has an up or down intent
+(`$0E` bit 14 / 15, given by `04:C005` / `04:C017`) and its X/8 is the
+ladder's left column. Going up needs ladder tiles at both body rows; going
+down needs one under the feet. It then climbs to the end and steps off; the
+intent is cleared (code, tested: down from the surface to the walkway in
+level 1, and back up). It can't stop half-way; a ladder through a floor is
+climbed past it.
+
+**Followers.** A troop's other units follow the one ahead (`$08`), walking
+towards it and setting up / down intents when it's more than 18 px above or
+below (`0E:A3B6`, code). So they should take the same ladders (unverified:
+to test).
+
+## 2. What changes the map while playing
+
+- **Burnable bridges** (level 1's drawbridge: tiles `$164`/`$165`, attribute
+  `$1801`): solid until a fire on them burns out, then they become their
+  burnt version, which for bridges is a gap (code). Fire comes from fire
+  objects (kind `$0A`), e.g. a cannon's flaming shot. A tile on fire has bit
+  13 set in the map copy at `7F:670B`.
+- **There are no lever-operated drawbridges** (code: the only player-made map
+  change, `04:D60A`, swaps tiles that don't affect walking).
+- **Trapdoors** (kind 3 objects): a 2 x 2 floor that opens and closes on a
+  timer (`OBJ_GOAL_Y` frames open, `OBJ_GOAL_X` closed).
+- **Cloud levels:** rows that become solid cloud for a while (temporary
+  platforms), columns that become deadly bolts (`$0108`) for a while.
+- **Built ladders** (burnable; they revert when burnt), and the player's
+  tent built at level start.
+- The attribute table itself never changes during play. **The live map plus
+  the attribute table is the exact walkability now.** The future comes from
+  the trapdoors' timers and the fires.
+
+**Trap objects** (harm on contact; collision pair table `7E:FB68`): crushers
+(kind `$14`, kill), rolling boulders (`$1F`, 10 health while moving),
+falling objects (`$20`) and shots (kind 2), track riders (kind 5), fire
+(`$0A`, 2 health per hit), cannons (`$11`, fire when touched).
+
+## 3. The planner
+
+A graph over **standing places**, rebuilt from the live map when needed
+(256 x 64 = 16 384 cells: an A* search costs well under a millisecond).
+
+- **Node** = (column, ground row): the tile has `$0105` and not `$0100`, the
+  tile left of it isn't `$0100`, and the two body tiles above have no `$0002`
+  and no `$0100`.
+- **Walk** to the next column on the same row, or one row up / down when the
+  step or slope allows it (a step up needs `$4005` at lower-body height and
+  ground under it). Blocked by `$0002` at lower-body height.
+- **Ladder** edges between the floor at its top (the tile with the hole) and
+  the first floor at its bottom, in the ladder's left column. Intermediate
+  floors the ladder passes through are not stops.
+- **Drop** edges off a ledge to the first ground below, about one column
+  further, **only when the drop is at most 5 tiles** and doesn't land on `$0100`.
+- **Costs** in game steps: walking 1/0.57 per px, climbing 1 per px, a drop
+  its fall time, plus the hurt pause for 3-5 tile drops. A* with a distance
+  heuristic.
+- **Not obstacles:** enemies and other units (the unit walks on and fights
+  when it meets them, as the game does).
+- **Hazards excluded or penalised:** tiles on fire now; cells a crusher or
+  boulder can reach (their track is known from the object) as a high cost
+  rather than forbidden, so a path still exists if it's the only way
+  (unverified how far to go; first version: tiles only).
+
+**The clicked point.** It's snapped to the standing place below it (the
+first ground under the point, a few tiles at most) or the nearest within a
+small radius. No standing place there, or **no path: the order is refused**:
+no command is given, and a red cross shows briefly where it was clicked.
+
+## 4. Carrying out a path
+
+The path becomes a list of moves, each given with the game's own commands
+(the ones a right click uses today):
+
+| Move | Command | Done when |
+|---|---|---|
+| walk to x | walk left / right (`04:BFD9` / `BFDD`) | the unit's middle reaches x (then the next move, or halt at the end) |
+| climb up / down | walk towards the ladder with the up / down intent (`04:C005` / `C017`); the game grabs it in its left column | the unit is back on its walking handler at the other end |
+| drop | walk off the ledge | landed (and the hurt pause over) |
+
+Each step the executor checks the unit against the path: on the expected
+node or between two consecutive ones. Off the path (pushed by a fight,
+knocked back), or a cell ahead no longer walkable: **halt, then plan again**
+from where it is. If the new plan fails, it stays halted and the order shows
+as refused. A trapdoor or temporary platform that's open now but will close
+could be waited for (its timer is known); first version: re-plan, and wait
+in place while the only way is closed for a few seconds.
+
+Fighting: when the unit stops because it's in a fight, the "stuck" timeout
+must not cancel the order; it goes on when the fight is over.
+
+The path is drawn as the dotted line already used for orders, following the
+route (ladders and drops included). A refused order: a red cross.
+
+## 5. Plan of work
+
+1. **Measure what's still unverified with the sandbox:** followers on ladders
+   and drops; the landing column after walking off a ledge; slopes in both
+   directions; standing next to `$0100` (the "column to the left" rule).
+2. **Planner** (`src/game/path.c`, pure C reading the map and attributes, no
+   game state written) and its sandbox command (`path:OBJ:X:Y` prints the
+   route), with tests on fixed situations: level 1's ladder to the
+   walkway, a ledge too high (goes round or refuses), water / pits, a point
+   inside rock (refused).
+3. **Executor** in `rts.c` (orders get a route), the drawing of the route, the
+   refusal cross; tests that run the troop to the point through ladders and
+   drops and check it arrives alive.
+4. **Changes while walking:** a burning bridge (the sandbox can set a tile on
+   fire or burn it), trapdoors, cloud platforms; tests for each.
+5. Trap objects as costs; tuning on real levels (your feedback).
+
+Steps 1-3 are the core; 4-5 can follow separately. Faithful mode is
+untouched (this is only in the mouse & keyboard layer).
+
+## 6. Open questions
+
+- Followers taking ladders and drops with their leader (step 1).
+- Whether 6-tile drops should stay forbidden for all unit types (no type is
+  exempt in the code; some objects are).
+- How far to avoid moving trap objects (cost vs refusal).
+- Unit actions that move units themselves (builders going to a pole,
+  ropes in levels `$0B`-`$15`, pushing) and how they mix with routes.
