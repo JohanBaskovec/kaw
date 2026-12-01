@@ -384,14 +384,38 @@ void kaw_unit_knocked(Snes *s) {
   nat_rts(s);
 }
 
+/* 0E:9474 (in 0E:946C): the special object (dp $E4) reaches this one (dp
+ * $59): it stops 16 pixels left of it ($0A), faces right, becomes the
+ * leader (dp $FC) with handler 0E:C8C7, kind 2, collision type 0, bit 13 of
+ * $12; this one's $10 + 2 and no secondary handler. */
+static void special_arrives(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_ldx(r, rd_dp(r, 0x59));
+  op_lda(r, rd_f(r, r->x, 0x00)); op_sec(r); op_sbc(r, 0x0010);
+  op_ldx(r, rd_dp(r, 0xE4));
+  wr_f(r, r->x, 0x0A, r->a);
+  op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0xBFFF); wr_f(r, r->x, 0x22, r->a);
+  op_lda(r, rd_f(r, r->x, 0x10)); op_and(r, 0xFFDF); wr_f(r, r->x, 0x10, r->a);
+  wr_dp(r, DP_LEADER, r->x);
+  op_lda(r, 0xC8C7); wr_f(r, r->x, 0x24, r->a);
+  op_lda(r, 0x0002); wr_f(r, r->x, 0x26, r->a);
+  wr_f(r, r->x, 0x38, 0);
+  op_lda(r, rd_f(r, r->x, 0x12)); op_ora(r, 0x2000); wr_f(r, r->x, 0x12, r->a);
+  op_ldx(r, rd_dp(r, 0x59));
+  uint16_t v = (uint16_t)(rd_f(r, r->x, 0x10) + 2);          /* inc $10,x twice */
+  wr_f(r, r->x, 0x10, v); nat_nz16(s, v);
+  op_lda(r, 0x877D); wr_f(r, r->x, 0x1C, r->a);
+  regs_leave(r);
+  jump_to(s, 0x0E877D);
+}
+
 /* 0E:946C (state handler): waits for the special object (dp $E4) to come
- * near (0E:94B1); then (original: not seen in testing) it becomes the leader
- * and takes this object's place. */
+ * near (0E:94B1); then 0E:9474 (above). */
 void kaw_special_meets(Snes *s) {
   Cpu *c = &s->cpu;
   nat_call_near(s, 0x94B1);
   if (c->p & FLAG_Z) { jump_to(s, 0x0E877D); return; }
-  c->pc = 0x9474;                                          /* (not seen in testing: original) */
+  special_arrives(s);
 }
 
 /* 0E:94F9 (state handler): waits for the special object to come near
