@@ -91,6 +91,8 @@ if [ "$mode" != "--quick" ]; then
   run rts_keys 300 $rts -k 1700:128:90:a -k 1760:128:90:- -n 1765
   run rts_center 300 $rts -k 1700:128:90:a -k 1760:128:90:- -k 1800:128:90:c -k 1804:128:90:- -n 1900
   run rts_edge 300 $rts -k 1700:2:90:- -n 1760
+  run rts_edge0 300 $rts -k 1700:0:90:- -n 1760
+  run rts_hud_edge 300 $rts -k 1700:128:223:- -n 1800
   run rts_drag 300 $rts -V 2 -k 1700:100:90:M -k 1710:200:90:M -k 1720:200:90:- -n 1730
   run rts_pause 300 $rts -k 1700:128:90:p -k 1704:128:90:- -n 1800
   clicks=""; for f in $(seq 700 40 1100); do clicks="$clicks -k $f:128:112:L -k $((f+3)):128:112:-"; done
@@ -154,6 +156,8 @@ if [ "$mode" != "--quick" ]; then
   rts_check rts_keys "camera 1[0-6][0-9][0-9] 214 mode 7" "A didn't scroll the camera"
   rts_check rts_center "camera 1792 214 mode 1" "Space didn't bring the camera back to the leader"
   rts_check rts_edge "camera 1[0-6][0-9][0-9] 214 mode 7" "the window's edge didn't scroll the camera"
+  rts_check rts_edge0 "camera 1[0-6][0-9][0-9] 214 mode 7" "the window's very first column didn't scroll the camera"
+  rts_check rts_hud_edge "camera 1792 214 mode 1" "the pointer on the status bar's bottom row scrolled the camera"
   rts_check rts_drag "camera 1742 214 mode 7" "a middle drag didn't move the camera by the drag over the zoom"
   rts_check rts_pause "^menus: screen 61952" "the pause key didn't open the pause menu"
   rts_check rts_menu "^menus: screen 61440" "clicks didn't reach Options in the main menu"

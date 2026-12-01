@@ -393,7 +393,8 @@
     rtsInside = e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
     rtsSend();
   });
-  document.documentElement.addEventListener("mouseleave", () => { if (rtsOn()) { rtsInside = false; rtsSend(); } });
+  // (no mouseleave handling: browsers fire it when the pointer reaches the window's very last pixel,
+  // which is exactly where the edge scrolling should go on. The last position stays.)
   window.addEventListener("blur", () => { if (rtsOn()) { rtsButtons = 0; rtsInside = false; rtsSend(); } });
   window.addEventListener("resize", rtsSend);
   canvas.addEventListener("auxclick", (e) => { if (rtsOn()) e.preventDefault(); });

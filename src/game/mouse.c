@@ -105,9 +105,12 @@ static void clamp_axis(Snes *s, uint16_t a, uint16_t lo, uint16_t hi, int excess
 static void place_pointer(Snes *s) {
   Cpu *c = &s->cpu;
   c->x = m16(s, M_POINTER);
-  obj_set(s, c->x, OBJ_X, m16(s, M_X));
+  /* (mouse & keyboard: the crosshair, 16 x 16 with its corner at the object,
+   * is centred on the point that clicks) */
+  int shift = kaw_rts_on(s) ? 8 : 0;
+  obj_set(s, c->x, OBJ_X, (uint16_t)(m16(s, M_X) - shift));
   c->a = m16(s, M_Y);
-  obj_set(s, c->x, OBJ_Y, c->a);
+  obj_set(s, c->x, OBJ_Y, (uint16_t)(c->a - shift));
   nat_nz16(s, c->a);
 }
 /* ---- the pointer over the whole window (an enhancement) ----

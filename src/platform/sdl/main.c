@@ -326,13 +326,14 @@ static void set_mouse_mode(bool on) {
  * & keyboard (rts.c: the SNES Mouse plugged in for the status bar and the
  * menus, the window's pointer placed where it is; not in faithful mode,
  * which runs the original code only). */
+static void update_cursor(void);
 static void set_input(int v) {
   if (v < 0 || v > 2) v = 0;
   if (v == 2 && app.faithful) v = 1;
   bool rts = v == 2;
   if (rts != app.rts) {
     app.rts = rts;
-    if (!rts) kaw_rts_input(app.snes, false, 0, 0, 0, false, 0, 0);
+    if (!rts) { kaw_rts_input(app.snes, false, 0, 0, 0, false, 0, 0); update_cursor(); }
   }
   if (rts) {
     app.mouse_mode = true;
@@ -345,6 +346,21 @@ static void set_input(int v) {
   }
 }
 
+/* Mouse & keyboard: the computer's cursor is hidden where the game draws its
+ * own pointer (menus, status bar), so there's one cursor, and shown over
+ * the play area, where the game draws none. Applied when it changes. */
+static void update_cursor(void) {
+  static int hidden = -1;
+  int want = app.running && app.rts && kaw_rts_game_cursor(app.snes);
+  if (want == hidden) return;
+  hidden = want;
+#ifdef __EMSCRIPTEN__
+  EM_ASM({ const c = Module.canvas || document.getElementById("canvas"); if (c) c.style.cursor = $0 ? "none" : ""; }, want);
+#else
+  if (want) SDL_HideCursor(); else SDL_ShowCursor();
+#endif
+}
+
 /* mouse & keyboard: before each frame and on each mouse or key event, the
  * pointer in the frame, the buttons and the keys */
 static void rts_frame_input(void) {
@@ -355,13 +371,27 @@ static void rts_frame_input(void) {
 #ifdef __EMSCRIPTEN__
   px = app.rts_x; py = app.rts_y; b = app.rts_buttons; inside = app.rts_inside;
 #else
-  SDL_MouseButtonFlags m = SDL_GetMouseState(&px, &py);
   float density = SDL_GetWindowPixelDensity(app.window);
   if (density <= 0) density = 1;
+  SDL_MouseButtonFlags m;
+  if (SDL_GetMouseFocus() == app.window) {
+    m = SDL_GetMouseState(&px, &py);
+    inside = true;
+  } else {
+    /* just past the window's edge (the pointer reaching the very last pixel
+     * counts as leaving): where it really is, so the edge scrolling goes on;
+     * further away, the pointer isn't over the game */
+    float gx, gy;
+    int wx, wy, ww, wh;
+    m = SDL_GetGlobalMouseState(&gx, &gy);
+    SDL_GetWindowPosition(app.window, &wx, &wy);
+    SDL_GetWindowSize(app.window, &ww, &wh);
+    px = gx - wx; py = gy - wy;
+    inside = px > -6 && py > -6 && px < ww + 6 && py < wh + 6;
+  }
   px *= density; py *= density;
   b = ((m & SDL_BUTTON_LMASK) ? KAW_RTS_LEFT : 0) | ((m & SDL_BUTTON_RMASK) ? KAW_RTS_RIGHT : 0) |
       ((m & SDL_BUTTON_MMASK) ? KAW_RTS_MIDDLE : 0);
-  inside = SDL_GetMouseFocus() == app.window && (SDL_GetWindowFlags(app.window) & SDL_WINDOW_INPUT_FOCUS);
 #endif
   float s1 = app.frame.h > 0 ? app.frame.h / SNES_HEIGHT : 1, par = app.frame_par > 0 ? app.frame_par : 1;
   double fx = (px - app.frame.x) / (s1 * par), fy = (py - app.frame.y) / s1;
@@ -869,6 +899,7 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
       app.frames_run++;
       pump_audio();
     }
+    update_cursor();
     /* music at normal speed: the sound processor follows real time */
     if (snes_audio_decoupled_active(app.snes)) {
       app.sample_acc += dt * SNES_AUDIO_RATE;

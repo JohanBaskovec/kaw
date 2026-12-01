@@ -105,6 +105,30 @@ const LEADER = 0xFC, CAM_X = 0x9E, CAM_MODE = 0x1646F, KING = 0x091D;
   console.log(`king walked to ${king1} (point ${cam0 + 150})`);
   if (Math.abs(king1 - (cam0 + 150)) > 6) fail(`the right click didn't walk the king to the point (at ${king1})`);
 
+  // the cursor: the computer's is hidden over the status bar (the game draws its own
+  // pointer there) and shown over the play area
+  const cursor = () => page.evaluate(() => getComputedStyle(document.getElementById('canvas')).cursor);
+  await page.mouse.move(...(await at(128, 205)));
+  await page.waitForTimeout(300);
+  if (await cursor() !== 'none') fail(`the computer's cursor is shown over the status bar (${await cursor()})`);
+  await page.mouse.move(...(await at(128, 90)));
+  await page.waitForTimeout(300);
+  if (await cursor() === 'none') fail('the computer\'s cursor is hidden over the play area');
+  // the pointer at the canvas's very first column, and the browser saying it left
+  // (it does at the window's last pixel): the camera keeps scrolling
+  {
+    const camA = s16(await peek(CAM_X));
+    const [, ey] = await at(128, 90);
+    const left = await page.evaluate(() => document.getElementById('canvas').getBoundingClientRect().left);
+    await page.mouse.move(left, ey);
+    await page.evaluate(() => document.documentElement.dispatchEvent(new MouseEvent('mouseleave')));
+    await page.waitForTimeout(800);
+    const camB = s16(await peek(CAM_X));
+    if (!(camB < camA - 20)) fail(`the edge didn't scroll with the pointer at the very border (${camA} -> ${camB})`);
+    await page.keyboard.press(' ');
+    await page.waitForTimeout(600);
+    await page.mouse.move(...(await at(128, 90)));
+  }
   await page.mouse.move(...(await at(128, 90)));
   await page.keyboard.down('a');
   await page.waitForTimeout(700);

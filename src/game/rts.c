@@ -126,6 +126,13 @@ bool kaw_rts_may_wait(Snes *s) {
  * pointer is the cursor over the play area) */
 bool kaw_rts_hide_pointer(Snes *s) { return R.on && !R.hud && in_level(s); }
 
+/* the game draws a pointer where the computer's is: in the menus and over
+ * the status bar. The front end hides the computer's cursor then (and
+ * shows it over the play area, where it's the only one). */
+bool kaw_rts_game_cursor(Snes *s) {
+  return R.on && ((in_level(s) && R.hud) || kaw_menu_screen(s) != -1);
+}
+
 /* the pointer in the game's screen coordinates; returns the y for the
  * game's row test (dp $2F): the status bar's rows only over the status bar */
 uint16_t kaw_rts_place(Snes *s) {
@@ -233,7 +240,7 @@ static void camera_step(Snes *s) {
   if (k & KAW_RTS_KEY_RIGHT) mx += SCROLL;
   if (k & KAW_RTS_KEY_UP) my -= SCROLL;
   if (k & KAW_RTS_KEY_DOWN) my += SCROLL;
-  if (R.inside && !(R.held & KAW_RTS_MIDDLE)) {
+  if (R.inside && !R.hud && !(R.held & KAW_RTS_MIDDLE)) {      /* (not over the status bar) */
     if (R.fx < EDGE) mx -= SCROLL;
     else if (R.fx >= R.fw - EDGE) mx += SCROLL;
     if (R.fy < EDGE) my -= SCROLL;

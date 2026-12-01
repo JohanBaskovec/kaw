@@ -59,6 +59,9 @@ void kaw_rts_input(Snes *s, bool on, double fx, double fy, double fw, bool insid
 bool kaw_rts_on(Snes *s);
 /* the game's pointer isn't drawn (the computer's is over the play area) */
 bool kaw_rts_hide_pointer(Snes *s);
+/* the game draws its own pointer under the computer's (menus, status bar):
+ * the front end hides the computer's cursor then */
+bool kaw_rts_game_cursor(Snes *s);
 /* for mouse.c / pointer.c / input.c */
 bool kaw_rts_may_wait(Snes *s);
 uint16_t kaw_rts_place(Snes *s);

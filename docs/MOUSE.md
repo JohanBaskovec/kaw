@@ -47,7 +47,7 @@ keyboard; remembered; `KAW_MOUSE=2` on the desktop). Not in faithful mode.
 | **Left click** a unit | It becomes the leader: its troop follows it. A unit that follows another stands for its troop (the troop's free unit leads, as the game's own unit picking does). The camera goes back to following the leader. |
 | **Left click** the tent | Unit picking, as X on the joypad: the camera goes to the tent and the status bar shows the unit types; click one (left) and a troop of it comes out. |
 | **Right click** | The leader walks towards the point and halts when it gets there (or when it's stopped: a wall, a fight). Clearly above or below it, it also gets the up / down intent (ladders). |
-| **Middle drag**, the window's **edges**, **W A S D** | A free camera, kept where it's left (within the level's limits). |
+| **Middle drag**, the window's **edges**, **W A S D** | A free camera, kept where it's left (within the level's limits). The edge scrolls from the window's very last pixel (browsers say the pointer "left" there; the last position is kept; on the desktop, just past the edge counts too). Not over the status bar. |
 | **Space** | The camera follows the leader again. |
 | **Esc** / **Enter** | Pause (the status bar's pause box). |
 | The **status bar** | As with the SNES Mouse: the leader's actions, the unit types, the pause box. |
@@ -70,7 +70,13 @@ down intent, halt) and the camera's hold mode (7F:646F = 7, the camera
 moved within `$55`..`$57` and -16..$14C). In menus the menu pointer
 (`0D:ECE0`) is placed at the computer's pointer and the SNES Mouse's buttons
 are the computer's. The game's pointer is hidden over the play area
-(`wide.c`, as for the whole-window pointer), shown over the status bar.
+(`wide.c`, as for the whole-window pointer; there it would be an arrow
+from the leader), shown over the status bar and in the menus; the
+computer's cursor is the opposite: hidden where the game draws its own
+pointer (`kaw_rts_game_cursor`: CSS `cursor: none` on the canvas, or
+`SDL_HideCursor`), so there's always exactly one cursor. The game's
+crosshair has its corner at the object, so in this mode it's placed 8
+pixels up and left to be centred on the point that clicks.
 Only with natives on (the hooks are in translated routines).
 
 Not done: selecting several troops at once (the game has one leader; the
