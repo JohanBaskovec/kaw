@@ -223,7 +223,8 @@ static void select_at(Snes *s, int wx, int wy) {
       s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
       nat_call_near(s, 0xBF59);
       uint16_t f = dp_get(s, 0x45);
-      if (f != 0xFFFF) best = f;
+      if (f == 0xFFFF) return;                              /* (no free unit of that type, e.g. busy: as 04:BE8C, nothing) */
+      best = f;
     }
     dp_set(s, DP_LEADER, best);                             /* (its order, if any, goes on) */
     if (pick) exit_picking(s);                              /* (the bar shows the unit's actions again) */

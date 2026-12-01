@@ -57,6 +57,13 @@ enum { KAW_RTS_KEY_UP = 1, KAW_RTS_KEY_DOWN = 2, KAW_RTS_KEY_LEFT = 4, KAW_RTS_K
        KAW_RTS_KEY_CENTER = 16, KAW_RTS_KEY_PAUSE = 32 };
 void kaw_rts_input(Snes *s, bool on, double fx, double fy, double fw, bool inside, int buttons, int keys);
 bool kaw_rts_on(Snes *s);
+
+/* A sandbox for debugging (src/game/sandbox.c, docs/SANDBOX.md): text
+ * commands that change a running level (no more enemies, flat ground,
+ * troops, spawning). Queued; they run at the gameplay loop's next wait for
+ * VBlank in a level, and report through `report`. */
+void kaw_sandbox_install(Snes *s, void (*report)(void *user, const char *line), void *user);
+void kaw_sandbox_command(Snes *s, const char *cmd);
 /* the game's pointer isn't drawn (the computer's is over the play area) */
 bool kaw_rts_hide_pointer(Snes *s);
 /* the game draws its own pointer under the computer's (menus, status bar):

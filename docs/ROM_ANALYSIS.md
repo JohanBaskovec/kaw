@@ -191,17 +191,21 @@ match-position coding. It's a custom variant related to Okumura's LZHUF.
 
 ## 7. Level map format
 
-The decompressed level map (table `03:F48C`) is **a 128 × 128 SNES background
-tilemap**: 16-bit entries (10-bit tile number, 3-bit palette, priority, flips),
-i.e. a world of 1024 × 1024 pixels in 8 × 8 tiles. It stays in WRAM at
-`7E:2000`–`7E:9FFF` during play, and the game copies the visible part to VRAM
-as the camera moves. `render_level.py` draws a recognisable full map (Real World 1:
+The decompressed level map (table `03:F48C`) is **an SNES background tilemap
+of 256 × 64 tiles**: 16-bit entries (10-bit tile number, 3-bit palette,
+priority, flips), rows of 512 bytes, i.e. a world of 2048 × 512 pixels in
+8 × 8 tiles (corrected in December 2026: it was first read as 128 × 128, the
+same size; units' x reach ~2040). It stays in WRAM at `7E:2000`–`7E:9FFF`
+during play, and the game copies the visible part to VRAM as the camera
+moves. Gameplay attributes come from a word per tile number at `7E:E100`
+(0 = empty, bits 0-2 solid, bit 6 ladder, bit 11 burns, bit 13 blocks;
+`docs/SANDBOX.md`). `render_level.py` draws a recognisable full map (Real World 1:
 castle, grounds, underground tunnels).
 
 Still to work out: some tiles render with the wrong graphics, so part of the
 tile set comes from another resource (probably `03:F20C`/`F28C`); and where
-gameplay attributes live (solid ground, ladders, water). Attributes may come
-from a per-tile property table rather than the map itself.
+each level's tile attributes are loaded from (the scene setup only sets
+defaults: tile 0 empty, 1-$116 = $1800, the rest = 3).
 
 Implications:
 - **Native renderer, widescreen, zoom:** the whole map is in RAM in a simple

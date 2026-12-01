@@ -90,6 +90,7 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/game/pointer.c` | Menu pointer and buttons: the first clean (plain C) subsystem |
 | `src/game/mouse.c` | The SNES Mouse in levels (reading it, the pointer, the arrow) |
 | `src/game/rts.c` | Mouse & keyboard controls (select, move, free camera) on top of the SNES Mouse |
+| `src/game/sandbox.c` | Debugging sandbox: commands that change a running level (`kaw-headless -e`, `docs/SANDBOX.md`) |
 | `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/menus.cjs`, `web/rts.cjs`, `web/touch.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |
 | `wrangler.jsonc`, `tools/cloudflare-build.sh` | Web deploy to Cloudflare (Workers static assets); `main` = production |
@@ -160,7 +161,7 @@ Confirmed in milestone 1: SNES Mouse support (port 1), off-screen objects keep
 updating, passwords (no save RAM), compression format, level map format.
 
 - How much level behaviour is data versus hard-coded scripts. That limits the editor.
-- Where unit placement and tile attributes are stored.
+- Where unit placement is stored, and where each level loads its tile attributes from (the attribute table itself is at `7E:E100`, `docs/SANDBOX.md`).
 - Whether regional versions differ.
 
 ## Docs index
@@ -176,5 +177,6 @@ updating, passwords (no save RAM), compression format, level map format.
 - `docs/WIDESCREEN.md`: widescreen and zoom: how they're drawn, what was found, tests
 - `docs/MOUSE.md`: SNES Mouse support: controls, what the game does, emulation, tests
 - `docs/MENUS.md`: in-game menus (Options, Keys, pause), faithful mode, the game's menu engine, tests
+- `docs/SANDBOX.md`: debugging sandbox (no enemies, flat ground, spawning, troops), objects, map format
 
 Keep these docs updated as facts are verified or decisions change.

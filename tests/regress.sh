@@ -107,6 +107,8 @@ if [ "$mode" != "--quick" ]; then
   run rts_hud_edge 300 $rts -k 1700:128:223:- -n 1800
   run rts_drag 300 $rts -V 2 -k 1700:100:90:M -k 1710:200:90:M -k 1720:200:90:- -n 1730
   run rts_pause 300 $rts -k 1700:128:90:p -k 1704:128:90:- -n 1800
+  # the debugging sandbox (docs/SANDBOX.md): the enemies die, a spawned soldier stands on new flat ground
+  run sandbox 300 -O -l 1 -G -n 2000 -e 1605:noenemies -e 1610:floor:1700:1900:336 -e 1620:spawn:0504:1880:300 -e 1990:list
   clicks=""; for f in $(seq 700 40 1100); do clicks="$clicks -k $f:128:112:L -k $((f+3)):128:112:-"; done
   run rts_menu 300 -O -K 2 $clicks -k 1150:80:172:- -k 1200:80:172:L -k 1206:80:172:- -n 1400
 fi
@@ -183,6 +185,10 @@ if [ "$mode" != "--quick" ]; then
   rts_check rts_pause "^menus: screen 61952" "the pause key didn't open the pause menu"
   rts_check rts_menu "^menus: screen 61440" "clicks didn't reach Options in the main menu"
   [ $fail = 0 ] && echo "mouse & keyboard: OK"
+  grep -Eq "^sandbox: no more enemies come out; [1-9][0-9]* enemy soldiers die" "$out/sandbox.out" || { echo "sandbox: noenemies didn't kill the enemies"; fail=1; }
+  n=$(sed -n '/^sandbox: > list/,$p' "$out/sandbox.out" | grep -c " E$" || true)
+  [ "$n" = 1 ] && grep -Eq "^sandbox:   [0-9A-F]{4} x= 1[78][0-9][0-9] y= 320 unit=0008 .* E$" "$out/sandbox.out" || { echo "sandbox: expected only the spawned soldier, standing on the new floor ($n enemies)"; fail=1; }
+  [ $fail = 0 ] && echo "sandbox: OK"
 fi
 if [ "$mode" = "--busy" ]; then
   for level in $levels; do run busy_verify_$level 1800 -N verify -l $level -n 7000 -R $level $start; done

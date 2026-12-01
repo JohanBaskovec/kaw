@@ -48,6 +48,13 @@
  *                        view) with FLAGS held: L R M buttons, w a s d keys,
  *                        c (Space: the camera back on the leader), p (pause);
  *                        '-' = none
+ *     -o FRAME           list the active objects after FRAME (address, position,
+ *                        unit type / group, kind, handler, health, collision
+ *                        type; "G" = in the player's unit groups at 07:39)
+ *     -e FRAME:COMMAND   a sandbox command at FRAME (src/game/sandbox.c,
+ *                        docs/SANDBOX.md): list, templates, noenemies, kill:OBJ,
+ *                        army:N0,..,N6, floor:X0:X1:Y, spawn:TEMPLATE:X:Y,
+ *                        move:OBJ:X:Y (it runs at the next gameplay frame)
  *     -x SPEED           simulate playing at SPEED (e.g. 2) with "music at
  *                        normal speed": per 1/60 s of simulated real time, run
  *                        SPEED frames and 533 audio samples
@@ -105,6 +112,7 @@ static void warp_hook(Snes *s, void *user) {
 }
 
 static void on_report(void *user, const char *msg) { (void)user; fprintf(stderr, "%s\n", msg); }
+static void on_sandbox(void *user, const char *line) { (void)user; printf("sandbox: %s\n", line); fflush(stdout); }
 
 static uint16_t parse_buttons(const char *p) {
   uint16_t b = 0;
@@ -128,9 +136,11 @@ int main(int argc, char **argv) {
   Shot shots[1024]; int nshots = 0;
   Input inputs[256]; int ninputs = 0;
   const char *audio_path = NULL;
-  int mouse = 0, mouse_from = 0, rts_from = 0;
+  int mouse = 0, mouse_from = 0, rts_from = 0, objects_frame = 0;
   struct { int frame; double x, y; int buttons, keys; } rts_in[256];
   int nrts = 0;
+  struct { int frame; char cmd[96]; } sandbox[64];
+  int nsandbox = 0;
   unsigned long hook_addr = 0;
   int wide = 0, state_hash = 0;
   float mouse_view = 0;           /* -V */
@@ -182,6 +192,14 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "-m")) mouse = 1;
     else if (!strcmp(argv[i], "-M") && i + 1 < argc) mouse_from = atoi(argv[++i]);
     else if (!strcmp(argv[i], "-K") && i + 1 < argc) rts_from = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "-o") && i + 1 < argc) objects_frame = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "-e") && i + 1 < argc && nsandbox < 64) {
+      const char *a = argv[++i], *c = strchr(a, ':');
+      if (!c) continue;
+      sandbox[nsandbox].frame = atoi(a);
+      snprintf(sandbox[nsandbox].cmd, sizeof sandbox[0].cmd, "%s", c + 1);
+      nsandbox++;
+    }
     else if (!strcmp(argv[i], "-k") && i + 1 < argc && nrts < 256) {
       char flags[16] = "";
       if (sscanf(argv[++i], "%d:%lf:%lf:%15s", &rts_in[nrts].frame, &rts_in[nrts].x, &rts_in[nrts].y, flags) < 3) continue;
@@ -231,6 +249,7 @@ int main(int argc, char **argv) {
   }
   if (wide) kaw_wide_set(s, wide);
   else if (nzooms || mouse_view > 0 || rts_from) kaw_wide_install(s);  /* zoom renders need the game layer (and rts.c hides the pointer through it) */
+  if (nsandbox) kaw_sandbox_install(s, on_sandbox, NULL);
   if (warp_level) {
     static const uint32_t after_reset[] = { 0x0E8066, 0x0E8128, 0x0E8184, 0x0EED66 };
     for (int k = 0; k < 4; k++) snes_set_exec_hook(s, after_reset[k], warp_hook, NULL);
@@ -313,6 +332,23 @@ int main(int argc, char **argv) {
     int16_t buf[4096];
     int n;
     while ((n = snes_audio_read(s, buf, 2048)) > 0) if (audio) fwrite(buf, 4, n, audio);
+    for (int k = 0; k < nsandbox; k++) if (sandbox[k].frame == fr) kaw_sandbox_command(s, sandbox[k].cmd);
+    if (objects_frame && fr == objects_frame) {           /* -o */
+      const uint8_t *w = snes_wram(s);
+      #define W16(a) ((uint16_t)(w[(a)] | w[(a) + 1] << 8))
+      unsigned n = W16(0x5F);
+      printf("objects at frame %d (%u):\n", fr, n / 2);
+      for (unsigned i = 2; i < n && i < 0x100; i += 2) {
+        uint16_t o = W16(0x0665 + i);
+        if (o < 0x07E7 || o >= 0x1C7D) continue;
+        bool group = false;
+        for (int y = 0; y <= 0x2E; y += 2) group |= W16(0x0739 + y) == o;
+        printf("  %04X x=%5d y=%4d unit=%04X kind=%04X handler=%04X state=%04X move=%04X target=%04X health=%5d collide=%04X parts=%04X%s\n",
+               o, (int16_t)W16(o), (int16_t)W16(o + 4), W16(o + 0x20), W16(o + 0x26), W16(o + 0x24), W16(o + 0x12),
+               W16(o + 0x0E), W16(o + 0x08), (int16_t)W16(o + 0x36), W16(o + 0x38), W16(o + 0x2E), group ? " G" : "");
+      }
+      #undef W16
+    }
     if (dump_path && fr == dump_frame) {
       FILE *df = fopen(dump_path, "wb");
       if (df) {

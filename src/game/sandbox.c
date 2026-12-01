@@ -1,0 +1,202 @@
+/*
+ * A sandbox for debugging (not a game feature): text commands that change a
+ * running level, so a situation can be set up and replayed exactly
+ * (kaw-headless -e FRAME:COMMAND; docs/SANDBOX.md). No game data is stored:
+ * the commands act on the level the game loaded from the user's ROM.
+ *
+ * Commands are queued and run at the next wait for VBlank of the gameplay
+ * loop (0E:822F), in a level: the game is between frames there, in bank 0E,
+ * so its own routines can be called as the game calls them (spawning 0E:B7E5
+ * / 0E:BD56, dying 0E:A136).
+ *
+ *   list                      the active objects
+ *   templates                 the level's enemy templates (its wave list) and
+ *                             the unit types' templates (7E:F340)
+ *   noenemies                 no more enemies come out (no spawn points), and
+ *                             the enemy soldiers there die (as in a fight)
+ *   kill:OBJ                  that object dies (a unit) the same way
+ *   army:N0,N1,...,N6         the troops left of each type (the tent's counts)
+ *   floor:X0:X1:Y             flat ground from map x X0 to X1 (pixels): empty
+ *                             above Y, the level's own ground tiles from Y down
+ *   spawn:TEMPLATE:X:Y        an object from a template (hex), at map X, Y
+ *   move:OBJ:X:Y              put an object at map X, Y
+ *
+ * OBJ and TEMPLATE are hex (as `list` and `templates` print them).
+ */
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "kaw_util.h"
+
+#define CODE_GAMEPLAY_WAIT 0x0E822F   /* lda $aa ; cmp #1 ; bcc (the gameplay loop's VBlank wait) */
+#define W_TROOPS W7F(0xFF0D)          /* troops left per unit type (the tent's counts) */
+#define MAP_COLS 256                  /* the level map: 256 x 64 tiles of 8 pixels, rows of 512 bytes */
+#define MAP_ROWS 64
+
+static struct {
+  bool installed;
+  char queue[32][96];
+  int n;
+  void (*report)(void *user, const char *line);
+  void *user;
+} SB;
+
+static void say(const char *fmt, ...) {
+  char line[256];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(line, sizeof line, fmt, ap);
+  va_end(ap);
+  if (SB.report) SB.report(SB.user, line);
+}
+
+static uint16_t w16(Snes *s, uint32_t a) { return wram_get(s, a); }
+static bool in_groups(Snes *s, uint16_t o) {
+  for (int y = 0; y <= 0x2E; y += 2) if (w16(s, W_UNIT_GROUPS + y) == o) return true;
+  return false;
+}
+/* the object's index (x 2) in the active list, 0 if it isn't there */
+static uint16_t active_index(Snes *s, uint16_t o) {
+  uint16_t n = dp_get(s, DP_ACTIVE_COUNT2);
+  for (uint16_t i = 2; i < n && i < 0x100; i += 2) if (w16(s, W_ACTIVE_LIST + i) == o) return i;
+  return 0;
+}
+static bool is_enemy(Snes *s, uint16_t o) {
+  return obj_get(s, o, OBJ_KIND) == 1 && (obj_get(s, o, OBJ_UNIT) & 0xFF) >= 8 && !in_groups(s, o);
+}
+
+static void cmd_list(Snes *s) {
+  uint16_t n = dp_get(s, DP_ACTIVE_COUNT2);
+  say("%u objects (G = the player's units, E = enemy soldiers):", n / 2u);
+  for (uint16_t i = 2; i < n && i < 0x100; i += 2) {
+    uint16_t o = w16(s, W_ACTIVE_LIST + i);
+    if (o < W_OBJ_POOL || o >= 0x1C7D) continue;
+    say("  %04X x=%5d y=%4d unit=%04X kind=%04X handler=%04X state=%04X move=%04X target=%04X health=%5d%s",
+        o, (int16_t)obj_get(s, o, OBJ_X), (int16_t)obj_get(s, o, OBJ_Y), obj_get(s, o, OBJ_UNIT),
+        obj_get(s, o, OBJ_KIND), obj_get(s, o, OBJ_HANDLER), obj_get(s, o, OBJ_STATE), obj_get(s, o, OBJ_MOVE),
+        obj_get(s, o, OBJ_TARGET), (int16_t)obj_get(s, o, 0x36),
+        in_groups(s, o) ? " G" : is_enemy(s, o) ? " E" : "");
+  }
+}
+
+static void cmd_templates(Snes *s) {
+  uint16_t last = w16(s, W_WAVE_LAST);
+  for (uint16_t i = 0; i <= last && i < 40; i += 2)
+    say("  enemy wave %2u: template %04X (%u left)", i / 2u, w16(s, W_WAVE_TEMPLATE + i), w16(s, W_WAVE_LEFT + i));
+  for (uint16_t t = 0; t < 0x14; t += 2) say("  unit type %2u: template %04X", t, w16(s, 0xF340 + t));
+}
+
+/* a unit dies as in a fight: 0E:9DF6's call of 0E:A136 (death handler
+ * 0E:9E04, which frees it once its animation has run; sound $86) */
+static bool kill(Snes *s, uint16_t o) {
+  uint16_t i = active_index(s, o);
+  if (!i || (obj_get(s, o, OBJ_STATE) & 0x4000)) return false;   /* (not there, or dying already) */
+  nat_w16(s, 0x7E0114, i);
+  dp_set(s, 0x59, o);
+  dp_set(s, 0x08, 0x9E04);
+  dp_set(s, 0x0A, 0x0086);
+  nat_call_near(s, 0xA136);
+  return true;
+}
+
+static void cmd_noenemies(Snes *s) {
+  wram_set(s, W_SPAWN_COUNT, 0);
+  int killed = 0;
+  uint16_t n = dp_get(s, DP_ACTIVE_COUNT2);
+  for (uint16_t i = 2; i < n && i < 0x100; i += 2) {
+    uint16_t o = w16(s, W_ACTIVE_LIST + i);
+    if (o >= W_OBJ_POOL && o < 0x1C7D && is_enemy(s, o) && kill(s, o)) killed++;
+  }
+  say("no more enemies come out; %d enemy soldiers die", killed);
+}
+
+static uint32_t map_at(int col, int row) { return (uint32_t)(row * MAP_COLS + col) * 2; }
+static uint16_t attr(Snes *s, uint16_t tile) { return w16(s, W_TILE_ATTR + ((tile & 0x03FF) << 1)); }
+
+static void cmd_floor(Snes *s, int x0, int x1, int y) {
+  if (x0 > x1) { int t = x0; x0 = x1; x1 = t; }
+  int c0 = x0 / 8, c1 = x1 / 8, r0 = y / 8;
+  if (c0 < 0) c0 = 0;
+  if (c1 >= MAP_COLS) c1 = MAP_COLS - 1;
+  if (r0 < 1 || r0 >= MAP_ROWS) { say("floor: y out of the map"); return; }
+  /* the level's own ground: the first solid tile from the top of a column in
+   * the range (and the one below it for the rest); empty: a tile with no
+   * attribute from the same column's top */
+  uint16_t top = 0, fill = 0, empty = 0xFFFF;
+  for (int c = c0; c <= c1 && !top; c++)
+    for (int r = 0; r < MAP_ROWS - 1; r++) {
+      uint16_t t = w16(s, W_LEVEL_MAP + map_at(c, r));
+      if (empty == 0xFFFF && !attr(s, t)) empty = t;
+      if (attr(s, t) & 0x0007) { top = t; fill = w16(s, W_LEVEL_MAP + map_at(c, r + 1)); break; }
+    }
+  if (!top) { say("floor: no ground in that range to copy"); return; }
+  if (empty == 0xFFFF) empty = 0;
+  for (int c = c0; c <= c1; c++)
+    for (int r = 0; r < MAP_ROWS; r++) {
+      uint16_t t = r < r0 ? empty : r == r0 ? top : fill;
+      wram_set(s, W_LEVEL_MAP + map_at(c, r), t);
+      wram_set(s, W_MAP_COPY + map_at(c, r), t);
+    }
+  say("floor from x %d to %d at y %d: ground tile %03X (fill %03X), empty %03X", c0 * 8, c1 * 8 + 7, r0 * 8,
+      top & 0x3FF, fill & 0x3FF, empty & 0x3FF);
+}
+
+static void cmd_spawn(Snes *s, uint16_t tmpl, int x, int y) {
+  Cpu *c = &s->cpu;
+  dp_set(s, 0x08, (uint16_t)x);
+  dp_set(s, 0x0A, (uint16_t)y);
+  c->x = tmpl;
+  nat_call_near(s, 0xB7E5);                       /* the object, and its unit type when it's a unit */
+  uint16_t o = c->x == 0xFFFF ? dp_get(s, 0x59) : c->x;
+  if (o < W_OBJ_POOL || o >= 0x1C7D) { say("spawn %04X: no object (the pool is full?)", tmpl); return; }
+  obj_set(s, o, OBJ_X, (uint16_t)x);
+  obj_set(s, o, OBJ_Y, (uint16_t)y);
+  say("spawned %04X from template %04X at %d %d (unit %04X)", o, tmpl, x, y, obj_get(s, o, OBJ_UNIT));
+}
+
+static void run(Snes *s, const char *cmd) {
+  unsigned a, b, cc, d, e, f, g;
+  int x0, x1, y;
+  if (!strcmp(cmd, "list")) cmd_list(s);
+  else if (!strcmp(cmd, "templates")) cmd_templates(s);
+  else if (!strcmp(cmd, "noenemies")) cmd_noenemies(s);
+  else if (sscanf(cmd, "kill:%x", &a) == 1) say(kill(s, (uint16_t)a) ? "%04X dies" : "%04X: not a live object", a);
+  else if (sscanf(cmd, "army:%u,%u,%u,%u,%u,%u,%u", &a, &b, &cc, &d, &e, &f, &g) == 7) {
+    unsigned v[7] = { a, b, cc, d, e, f, g };
+    for (int i = 0; i < 7; i++) wram_set(s, W_TROOPS + (uint32_t)i * 2, (uint16_t)v[i]);
+    say("troops left: %u %u %u %u %u %u %u", a, b, cc, d, e, f, g);
+  }
+  else if (sscanf(cmd, "floor:%d:%d:%d", &x0, &x1, &y) == 3) cmd_floor(s, x0, x1, y);
+  else if (sscanf(cmd, "spawn:%x:%d:%d", &a, &x0, &y) == 3) cmd_spawn(s, (uint16_t)a, x0, y);
+  else if (sscanf(cmd, "move:%x:%d:%d", &a, &x0, &y) == 3) {
+    if (a >= W_OBJ_POOL && a < 0x1C7D) { obj_set(s, (uint16_t)a, OBJ_X, (uint16_t)x0); obj_set(s, (uint16_t)a, OBJ_Y, (uint16_t)y); say("%04X moved to %d %d", a, x0, y); }
+    else say("move: %04X isn't an object", a);
+  }
+  else say("unknown command: %s", cmd);
+}
+
+static void on_gameplay_wait(Snes *s, void *user) {
+  (void)user;
+  if (!SB.n || !kaw_in_level(s)) return;
+  Cpu save = s->cpu;
+  s->cpu.db = 0x7E;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+  for (int i = 0; i < SB.n; i++) { say("> %s", SB.queue[i]); run(s, SB.queue[i]); }
+  SB.n = 0;
+  s->cpu = save;                                  /* (the loop goes on as before: the calls returned) */
+}
+
+void kaw_sandbox_install(Snes *s, void (*report)(void *user, const char *line), void *user) {
+  SB.report = report;
+  SB.user = user;
+  if (SB.installed) return;
+  SB.installed = true;
+  snes_set_exec_hook(s, CODE_GAMEPLAY_WAIT, on_gameplay_wait, NULL);
+}
+
+void kaw_sandbox_command(Snes *s, const char *cmd) {
+  (void)s;
+  if (SB.n >= (int)(sizeof SB.queue / sizeof SB.queue[0])) return;
+  snprintf(SB.queue[SB.n++], sizeof SB.queue[0], "%s", cmd);
+}
