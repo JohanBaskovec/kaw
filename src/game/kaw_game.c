@@ -112,6 +112,11 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0EB764, kaw_tiles_free, "tiles_free", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EB7E5, kaw_spawn_typed, "spawn_typed", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E8D67, kaw_unit_leave, "unit_leave", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EB38E, kaw_turn_round, "turn_round", SNES_NATIVE_RTS);
+  {
+    static const uint32_t next[] = { 0x0E877D };
+    snes_set_native_jump(s, 0x0EB3CF, kaw_turning, "turning", SNES_NATIVE_FLAGS_DEAD, next, 1);
+  }
   snes_set_native(s, 0x0EE5F2, kaw_script_advance, "script_advance", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EE5FC, kaw_script_pick, "script_pick", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EE614, kaw_script_wait, "script_wait", SNES_NATIVE_RTS);

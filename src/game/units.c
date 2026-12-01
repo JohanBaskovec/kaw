@@ -519,3 +519,38 @@ void kaw_unit_leave(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   if (unit_leave(r)) { regs_leave(r); nat_rts(s); }
 }
+
+/* 0E:B38E (jsr, X = a unit): it turns round: speed ($14:$16) negated,
+ * facing (bit 14 of $22) flipped; a unit with a weapon (secondary handler
+ * 0E:B969) also turns for 23 frames (bit 1 of $0E, handler 0E:B3CF,
+ * animation $1767 / 4) */
+static void turn_round(Regs *r) {
+  op_lda(r, rd_f(r, r->x, 0x16)); op_eor(r, 0xFFFF); op_clc(r); op_adc(r, 0x0001); wr_f(r, r->x, 0x16, r->a);
+  op_lda(r, rd_f(r, r->x, 0x14)); op_eor(r, 0xFFFF); op_adc(r, 0x0000); wr_f(r, r->x, 0x14, r->a);
+  op_lda(r, rd_f(r, r->x, 0x22)); op_eor(r, 0x4000); wr_f(r, r->x, 0x22, r->a);
+  op_lda(r, rd_f(r, r->x, 0x1C)); op_cmp(r, 0xB969);
+  if (!f_z(r)) return;
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0002); wr_f(r, r->x, 0x0E, r->a);
+  op_lda(r, 0x0017); wr_f(r, r->x, 0x1E, r->a);
+  op_lda(r, 0xB3CF); wr_f(r, r->x, 0x1C, r->a);
+  op_lda(r, 0x1767); wr_f(r, r->x, 0x2E, r->a);
+  op_lda(r, 0x0004); wr_f(r, r->x, 0x2C, r->a);
+  wr_f(r, r->x, 0x28, 0);
+}
+void kaw_turn_round(Snes *s) { Regs rr = regs_enter(s), *r = &rr; turn_round(r); regs_leave(r); nat_rts(s); }
+
+/* 0E:B3CF (secondary handler): the turn's 23 frames ($1E); then back to
+ * 0E:B969, not turning, animation $1724 / 3. Next object. */
+void kaw_turning(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  uint16_t t = (uint16_t)(rd_f(r, r->x, 0x1E) - 1);
+  wr_f(r, r->x, 0x1E, t); nat_nz16(s, t);
+  if (f_n(r)) {
+    op_lda(r, 0xB969); wr_f(r, r->x, 0x1C, r->a);
+    op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0xFFFD); wr_f(r, r->x, 0x0E, r->a);
+    op_lda(r, 0x1724); wr_f(r, r->x, 0x2E, r->a);
+    op_lda(r, 0x0003); wr_f(r, r->x, 0x2C, r->a);
+  }
+  regs_leave(r);
+  jump_to(s, 0x0E877D);
+}
