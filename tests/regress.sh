@@ -12,7 +12,9 @@
 #     random play with the menus (no hangs)
 #  6. mouse & keyboard controls (-K / -k, src/game/rts.c): the tent and the
 #     status bar recruit troops, a click selects, a right click walks to the
-#     point, the camera keys / edges / drag and Space, the pause key, menus
+#     point, the camera keys / edges / drag and Space, the pause key, menus;
+#     pathfinding (src/game/path.c): ladders, the arch over the water, safe and
+#     fatal drops, refusals, the turn, an enemy on the way
 # The runs are independent: they go through one pool, as many at a time as
 # there are CPUs, and are checked once all have finished (~3 min on 4 CPUs).
 #  --quick [LEVEL...]: only 1 and 2, on the given levels (default 1 6 14) and
@@ -96,6 +98,16 @@ if [ "$mode" != "--quick" ]; then
   run rts_pick_tent 300 $rts $recruit $pick -k 1975:195:100:- -k 1980:195:100:L -k 1984:195:100:- -n 2100
   run rts_pick_bar 300 $rts $recruit $pick -k 1970:200:178:- -k 1975:200:178:L -k 1979:200:178:- -n 2150
   run rts_path 300 $rts -k 1700:150:108:R -k 1704:150:108:- -n 1760
+  # pathfinding (docs/PATHFINDING.md), level 1 without enemies (sandbox orders = right clicks)
+  pf="$rts -e 1605:noenemies"
+  run pf_ladder 300 $pf -e 1620:order:091D:1820:400 -n 2700
+  run pf_bridge 300 $pf -e 1620:move:091D:1620:296 -e 1640:order:091D:1420:300 -n 2700
+  run pf_water 300 $pf -e 1620:move:091D:1620:296 -e 1640:order:091D:1530:340 -n 1800
+  run pf_rock 300 $pf -e 1640:order:091D:1900:370 -n 1660
+  run pf_drop 300 $pf -e 1610:floor:1500:1699:312 -e 1610:floor:1700:1950:344 -e 1620:move:091D:1650:296 -e 1640:order:091D:1800:330 -n 2600
+  run pf_fatal 300 $pf -e 1610:floor:1500:1699:312 -e 1610:floor:1700:1950:368 -e 1620:move:091D:1650:296 -e 1640:order:091D:1800:350 -n 1660
+  run pf_turn 300 $pf $recruit -e 1990:order:1995:1960:330 -n 2500
+  run pf_enemy 300 $pf -e 1620:move:091D:1620:296 -e 1625:spawn:0504:1585:296 -e 1640:order:091D:1420:300 -n 3000 -e 1798:list
   # an order belongs to its unit: a troop's head walks left (to x 1899, the point's middle 1907, short
   # of the level's pit) and the king is selected while it walks; it must still be halted there
   run rts_order_kept 300 $rts $recruit -k 1990:115:122:R -k 1994:115:122:- -k 2000:230:122:- -k 2003:230:122:L -k 2007:230:122:- -n 2040
@@ -168,12 +180,23 @@ if [ "$mode" != "--quick" ]; then
   rts_check rts_select "^rts: leader 091D" "a click on the king didn't select him"
   rts_check rts_order "^rts: leader 091D at 193[3-5] " "a right click didn't walk the king's middle to the point and halt him"
   rts_check rts_order "^rts orders: 0" "the order's path is still shown after arriving"
-  rts_check rts_path "^rts orders: 1 [0-9]+,129>150,108" "the order's path isn't from the leader's feet to the clicked point"
+  rts_check rts_path "^rts orders: 1 [0-9]+,129>150,129!" "the order's route isn't from the leader's feet to the ground under the clicked point"
+  rts_check pf_ladder "^rts: leader 091D at 181[1-3] 392," "pathfinding: the king didn't take the ladder down to the walkway and stop on the point"
+  rts_check pf_bridge "^rts: leader 091D at 141[1-5] 296," "pathfinding: the king didn't cross the arch over the water to the point"
+  rts_check pf_water "^rts: leader 091D at 1620 296," "pathfinding: a click on the water moved the king"
+  rts_check pf_water "^rts orders: 0" "pathfinding: (the refused order's cross should be gone)"
+  rts_check pf_rock "^rts orders: 1 .*x$" "pathfinding: a click inside rock wasn't refused"
+  rts_check pf_drop "^rts: leader 091D at 17(8[8-9]|9[0-9]) 328," "pathfinding: the king didn't take the 4-tile drop to the point"
+  rts_check pf_fatal "^rts orders: 1 .*x$" "pathfinding: a 7-tile drop wasn't refused"
+  rts_check pf_fatal "^rts: leader 091D at 1650 296," "pathfinding: the king moved towards a fatal drop"
+  rts_check pf_turn " 1995@19(4[8-9]|5[0-9])" "pathfinding: a soldier walking away from the point didn't turn and go there"
+  rts_check pf_enemy "^sandbox:   [0-9A-F]{4} x= 158[0-9] y= 296 unit=0008 .*state=4001.* E$" "pathfinding: the king didn't fight the enemy on his way"
+  rts_check pf_enemy "^rts: leader 091D at 141[1-5] 296," "pathfinding: the king didn't go on to the point after the fight"
   for n in king early bar; do
     rts_check rts_pick_$n "^rts: leader 091D .* mode 1, panel 0" "unit picking ($n) didn't end with the king selected and the bar showing his actions"
   done
   rts_check rts_order_kept "^rts: leader 091D" "the king wasn't selected while the soldier walked"
-  rts_check rts_order_kept " 1995@1899( |$)" "the soldier ordered before another unit was selected didn't stop at his point"
+  rts_check rts_order_kept " 1995@(1899|1900)( |$)" "the soldier ordered before another unit was selected didn't stop at his point"
   rts_check rts_order_kept "^rts orders: 0" "the soldier's order is still pending after he stopped"
   rts_check rts_pick_tent "mode [17], panel 0" "a second click on the tent didn't leave unit picking"
   rts_check rts_keys "camera 1[0-6][0-9][0-9] 214 mode 7" "A didn't scroll the camera"

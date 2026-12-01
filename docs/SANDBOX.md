@@ -28,6 +28,7 @@ routines can be called the way it calls them. Each prints what it did
 | `spawn:TEMPLATE:X:Y` | An object from a template at map X, Y, with the game's typed spawn (`0E:B7E5`: units get their unit type) |
 | `move:OBJ:X:Y` | Put an object at map X, Y |
 | `order:OBJ:X:Y` | The unit becomes the leader and gets a right click's order to map X, Y (needs mouse & keyboard on: `kaw-headless -K`) |
+| `path:OBJ:X:Y` | The route the planner finds for the unit to map X, Y (`docs/PATHFINDING.md`), or why there's none |
 | `tiles:X0:X1:Y0:Y1` | The map there as ASCII by tile attribute: `.` empty, `#` solid, `%` solid with bit 1, `H` ladder, `b` burns (not solid), `X` blocks, `?` other |
 
 OBJ and TEMPLATE are hex, as `list` and `templates` print them.

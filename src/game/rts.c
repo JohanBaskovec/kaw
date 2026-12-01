@@ -28,7 +28,9 @@
  */
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 #include "kaw_util.h"
+#include "kaw_path.h"
 
 enum {
   M_BUTTONS = 0x1FBA, M_PRESSED = 0x1FBB, M_X = 0x1FBD, M_Y = 0x1FBF,
@@ -42,13 +44,22 @@ enum {
  * and right of it (measured on the king: 10 x 16 pixels), the feet 15 down */
 #define UNIT_MID 8
 #define UNIT_FEET_Y 15
-#define SHOW_ORDER 45           /* frames the marker of an order without a goal shows */
-#define ORDER_STUCK 90          /* a move order gives up when the leader hasn't moved for this long */
+#define REFUSED_FRAMES 45       /* how long a refused order's cross shows (game steps) */
+#define ORDER_STUCK 90          /* steps without moving (not fighting) before the route is planned again */
+#define MAX_REPLANS 4
+#define CHECK_EVERY 10          /* steps between checks that the rest of the route is still there */
 
-/* A move order: the unit walks until its middle gets to x, then it's halted. Orders
- * belong to units, not to the selection: the unit goes on to its point (and is
- * halted there) when another one is selected. */
-typedef struct { uint16_t unit, type; int x, y, dir, last_x, still; } Order;
+/* A move order: the unit follows a route (src/game/path.c) to the point and
+ * is halted there with its middle on it. Orders belong to units, not to the
+ * selection: the unit goes on when another one is selected. */
+#define MAX_ROUTE 512
+typedef struct {
+  uint16_t unit, type;
+  int gx, gc, gr;               /* where its middle stops (map x); the goal's standing place */
+  KawPathNode route[MAX_ROUTE];
+  int n, at;                    /* the route; the node it's at (or last passed) */
+  int last_x, last_y, still, replans, check;
+} Order;
 #define MAX_ORDERS 16
 
 static struct {
@@ -65,15 +76,13 @@ static struct {
   uint64_t level_frame;         /* the frame kaw_rts_frame last ran (0: not in a level) */
   uint64_t input_frame;         /* the frame count at the last kaw_rts_input */
   int device_pressed;           /* SNES Mouse buttons pressed since the last frame ran (menus) */
-  /* the move order in progress */
+  /* the move orders in progress */
   Order orders[MAX_ORDERS]; int norders;
-  int order_shown;              /* frames left to show the order's marker without a goal */
+  int refused_x, refused_y, refused_frames;   /* a refused order's cross (map point) */
   /* unit picking (the tent's panel) */
   bool picking;                 /* idle, with the leader below */
   uint16_t pick_leader; int hud_press;     /* frames since a left click on the status bar (while it counts) */
   bool pending; int pending_x, pending_y, pending_frames;   /* a left click while the panel opens */
-  /* the order's marker and path (kaw_rts_path), also for orders without a goal */
-  uint16_t show_unit, show_type; int show_frames, show_x, show_y;
 } R;
 
 static uint32_t dbw(Snes *s, uint16_t a) { return ((uint32_t)s->cpu.db << 16) | a; }
@@ -91,7 +100,7 @@ static bool in_level(Snes *s) { return R.level_frame && snes_frame_count(s) <= R
  * presses shorter than a frame count: they're kept until a frame has run) */
 void kaw_rts_input(Snes *s, bool on, double fx, double fy, double fw, bool inside, int buttons, int keys) {
   on = on && snes_native_mode(s) == SNES_NATIVE_ON;
-  if (!on) { R.on = false; R.norders = 0; R.show_frames = 0; R.free_camera = false; R.level_frame = 0; return; }
+  if (!on) { R.on = false; R.norders = 0; R.refused_frames = 0; R.free_camera = false; R.level_frame = 0; return; }
   uint64_t frame = snes_frame_count(s);
   if (frame != R.input_frame) {                             /* a frame ran since the last call */
     R.input_frame = frame;
@@ -266,45 +275,136 @@ static void halt_unit(Snes *s, uint16_t u) {
 
 static void drop_order(int i) { R.orders[i] = R.orders[--R.norders]; }
 
-/* right click in the play area: the leader walks towards (wx, wy) */
+static void refuse(int x, int y) { R.refused_x = x; R.refused_y = y; R.refused_frames = REFUSED_FRAMES; }
+
+static bool facing_right(Snes *s, uint16_t u) { return obj(s, u, OBJ_ATTR) & 0x4000; }
+static bool walking_way(Snes *s, uint16_t u, int d) {           /* walking (not halted / turning) that way */
+  return !(obj(s, u, OBJ_MOVE) & 0x0002) && facing_right(s, u) == (d > 0);
+}
+/* walk that way (04:BFDD / BFD9): a unit walking the other way only starts
+ * turning at the first command; the second completes the turn */
+static void walk_way(Snes *s, uint16_t u, int d) {
+  uint16_t cmd = d > 0 ? 0xBFDD : 0xBFD9;
+  command(s, u, cmd);
+  if (obj(s, u, OBJ_MOVE) & 0x0002) command(s, u, cmd);
+}
+static void set_intent(Snes *s, uint16_t u, bool up) {           /* 04:BFE1 / BFE5 */
+  if (!(obj(s, u, OBJ_MOVE) & (up ? 0x4000 : 0x8000))) command(s, u, up ? 0xBFE1 : 0xBFE5);
+}
+static void clear_intent(Snes *s, uint16_t u) {
+  uint16_t m = obj(s, u, OBJ_MOVE);
+  if (m & 0xC000) m16_set(s, (uint16_t)(u + OBJ_MOVE), m & 0x3FFF);
+}
+static bool enemy_near(Snes *s, int x, int y) {                   /* (fighting: not stuck) */
+  uint16_t n = dp_get(s, DP_ACTIVE_COUNT2);
+  for (uint16_t i = 2; i < n && i < 0x100; i += 2) {
+    uint16_t o = m16(s, (uint16_t)(W_ACTIVE_LIST + i));
+    if (o < W_OBJ_POOL || o >= 0x1C7D || obj(s, o, OBJ_KIND) != 1 || (obj(s, o, OBJ_UNIT) & 0xFF) < 8) continue;
+    if (abs(sx16(obj(s, o, OBJ_X)) - x) < 40 && abs(sx16(obj(s, o, OBJ_Y)) - y) < 24) return true;
+  }
+  return false;
+}
+
+/* a route from where the unit stands to the order's goal */
+static bool plan(Snes *s, Order *o) {
+  int c, r;
+  if (!kaw_path_unit_node(s, sx16(obj(s, o->unit, OBJ_X)), sx16(obj(s, o->unit, OBJ_Y)), &c, &r)) return false;
+  o->n = kaw_path_find(s, c, r, o->gc, o->gr, o->route, MAX_ROUTE);
+  o->at = 0; o->check = 0;
+  return o->n > 0;
+}
+
+/* right click in the play area: the leader goes to (wx, wy) by the shortest
+ * safe route; refused (a red cross) when there's nowhere to stand there or
+ * no way to it */
 static void order_to(Snes *s, int wx, int wy) {
   uint16_t leader = dp_get(s, DP_LEADER);
   if (picking(s)) {                                         /* a right click leaves unit picking and orders */
     if (!picking_idle(s)) return;                           /* (the panel is still opening) */
     exit_picking(s);
   }
-  if (leader == 0xFFFF) return;
-  int lx = sx16(obj(s, leader, 0x00)), ly = sx16(obj(s, leader, 0x04));
-  int dx = wx - (lx + UNIT_MID), dy = wy - (ly + UNIT_MID);   /* from the unit's middle */
-  int h = dx >= 6 ? 1 : dx <= -6 ? -1 : 0;
-  int v = dy <= -20 ? -1 : dy >= 22 ? 1 : 0;                  /* (the ground at its feet is +7) */
-  static const uint16_t table[3][3] = {                      /* [v + 1][h + 1]: 00:8F77's commands */
-    { 0xBFE9, 0xBFE1, 0xBFF0 }, { 0xBFD9, 0xBFC1, 0xBFDD }, { 0xBFF7, 0xBFE5, 0xBFFE },
-  };
-  command(s, leader, table[v + 1][h + 1]);
+  if (leader == 0xFFFF || leader < W_OBJ_POOL || leader >= 0x1C7D) return;
   for (int i = 0; i < R.norders; i++) if (R.orders[i].unit == leader) { drop_order(i); break; }   /* (a new order replaces its old one) */
-  R.show_unit = leader; R.show_type = obj(s, leader, 0x20); R.show_frames = SHOW_ORDER;   /* (an order without a goal shows briefly) */
-  R.show_x = wx; R.show_y = wy;
-  if (h && R.norders < MAX_ORDERS)
-    R.orders[R.norders++] = (Order){ leader, obj(s, leader, 0x20), wx, wy, h, lx, 0 };
+  if (R.norders >= MAX_ORDERS) return;
+  Order *o = &R.orders[R.norders];
+  memset(o, 0, sizeof *o);
+  o->unit = leader; o->type = obj(s, leader, OBJ_UNIT);
+  if (!kaw_path_snap(s, wx, wy, &o->gc, &o->gr) || !plan(s, o)) { refuse(wx, wy); return; }
+  int lo = o->gc * 8, hi = o->gc * 8 + 7;                  /* (its middle in the goal's column) */
+  o->gx = wx < lo ? lo + 4 : wx > hi ? lo + 4 : wx;
+  (void)hi;
+  o->last_x = -1;
+  R.norders++;
 }
 
-/* the move orders: halt each unit once it's there */
-static void order_step(Snes *s) {
-  if (R.show_frames > 0 && (!unit_listed(s, R.show_unit, R.show_type) || --R.show_frames <= 0)) R.show_frames = 0;
-  for (int i = 0; i < R.norders; ) {
-    Order *o = &R.orders[i];
-    if (!unit_listed(s, o->unit, o->type)) { drop_order(i); continue; }     /* (it died) */
-    int lx = sx16(obj(s, o->unit, 0x00));
-    if (lx != o->last_x) { o->last_x = lx; o->still = 0; }
-    else if (++o->still >= ORDER_STUCK) { drop_order(i); continue; }        /* (blocked, or stopped by the game) */
-    lx += UNIT_MID;                                         /* its middle gets to the point */
-    if ((o->dir > 0 && lx >= o->x) || (o->dir < 0 && lx <= o->x)) {
-      halt_unit(s, o->unit);
-      if (R.show_unit == o->unit) R.show_frames = 0;
-      drop_order(i);
-      continue;
+/* one game step of an order; false when it's over */
+static bool order_exec(Snes *s, Order *o) {
+  uint16_t u = o->unit;
+  if (!unit_listed(s, u, o->type)) return false;            /* (it died) */
+  int x = sx16(obj(s, u, OBJ_X)), y = sx16(obj(s, u, OBJ_Y));
+  uint16_t mv = obj(s, u, OBJ_MOVE);
+  bool climbing = obj(s, u, OBJ_HANDLER) == 0x87F5, falling = mv & 0x3000;
+  if (x != o->last_x || y != o->last_y) { o->last_x = x; o->last_y = y; o->still = 0; }
+  else if (!climbing && ++o->still >= ORDER_STUCK) {        /* not moving: fighting (wait), else plan again */
+    o->still = 0;
+    if (!enemy_near(s, x, y) && (++o->replans > MAX_REPLANS || !plan(s, o))) { halt_unit(s, u); refuse(o->gx, o->gr * 8); return false; }
+  }
+  if (climbing || falling) return true;
+  int c, r;
+  if (!kaw_path_unit_node(s, x, y, &c, &r)) return true;    /* (between places, in the hurt pause...) */
+  int j = -1;
+  for (int k = o->at; k < o->n; k++) if (o->route[k].c == c && o->route[k].r == r) { j = k; break; }
+  if (j < 0) {
+    if (o->route[o->at].r == r && abs(o->route[o->at].c - c) <= 1) j = o->at;   /* (between two places) */
+    else {                                                  /* off the route (pushed, knocked): plan again */
+      if (++o->replans > MAX_REPLANS || !plan(s, o)) { halt_unit(s, u); refuse(o->gx, o->gr * 8); return false; }
+      return true;
     }
+  }
+  o->at = j;
+  if (++o->check >= CHECK_EVERY) {                          /* the map changes (a bridge burnt, a trapdoor open) */
+    o->check = 0;
+    if (!kaw_path_still_valid(s, o->route + o->at, o->n - o->at)) {
+      halt_unit(s, u);
+      if (++o->replans > MAX_REPLANS || !plan(s, o)) { refuse(o->gx, o->gr * 8); return false; }
+      return true;
+    }
+  }
+  if (o->at == o->n - 1) {                                  /* the last place: its middle to the point */
+    clear_intent(s, u);
+    int mid = x + UNIT_MID;
+    bool halted = mv & 0x0002;
+    if (abs(mid - o->gx) <= 1 || (!halted && (facing_right(s, u) ? mid >= o->gx : mid <= o->gx))) {
+      halt_unit(s, u);
+      return false;
+    }
+    int d = o->gx > mid ? 1 : -1;
+    if (!walking_way(s, u, d)) walk_way(s, u, d);
+    return true;
+  }
+  KawPathNode nx = o->route[o->at + 1];
+  if (nx.move == KAW_MOVE_UP || nx.move == KAW_MOVE_DOWN) { /* a ladder: over its left column with the intent */
+    int L = nx.c - 1, col = x >> 3;
+    bool up = nx.move == KAW_MOVE_UP;
+    if (col != L) {
+      int d = L > col ? 1 : -1;
+      if (!walking_way(s, u, d)) walk_way(s, u, d);
+    }
+    if (abs(L - col) <= 1) set_intent(s, u, up);            /* (not further: it would take any ladder on the way) */
+    else clear_intent(s, u);
+    return true;
+  }
+  int d = nx.c > c ? 1 : nx.c < c ? -1 : 0;                 /* walk (or drop) to the next place */
+  clear_intent(s, u);
+  if (d && !walking_way(s, u, d)) walk_way(s, u, d);
+  return true;
+}
+
+/* the move orders, each game step */
+static void order_step(Snes *s) {
+  if (R.refused_frames > 0) R.refused_frames--;
+  for (int i = 0; i < R.norders; ) {
+    if (!order_exec(s, &R.orders[i])) { drop_order(i); continue; }
     i++;
   }
 }
@@ -384,28 +484,32 @@ void kaw_rts_frame(Snes *s) {
 }
 
 /* The orders in progress, as segments of the game's screen (map position
- * minus the camera, as the pointer's): from the unit's feet to the point that
- * was clicked, x0 y0 x1 y1. For the front end to draw (a pathfinder would
- * give more points). Returns how many. */
-int kaw_rts_orders(Snes *s, int seg[][4], int max) {
+ * minus the camera, as the pointer's): x0 y0 x1 y1 kind. Each route goes
+ * from the unit's feet through the places where it turns, takes a ladder or
+ * drops, to the point (kind 1 on its last segment: the ring there); a
+ * refused order is a kind 2 entry (a cross at x1 y1). Returns how many. */
+int kaw_rts_orders(Snes *s, int seg[][5], int max) {
   if (!R.on || !in_level(s)) return 0;
   int cx = sx16(dp_get(s, DP_CAMERA_X)), cy = sx16(dp_get(s, DP_CAMERA_Y)), n = 0;
   for (int i = 0; i < R.norders && n < max; i++) {
     const Order *o = &R.orders[i];
-    seg[n][0] = sx16(obj(s, o->unit, 0x00)) - cx + UNIT_MID;
-    seg[n][1] = sx16(obj(s, o->unit, 0x04)) - cy + UNIT_FEET_Y;
-    seg[n][2] = o->x - cx; seg[n][3] = o->y - cy;
-    n++;
-  }
-  if (R.show_frames > 0 && n < max && R.show_unit < 0x2000) {   /* an order without a goal, briefly */
-    bool goal = false;
-    for (int i = 0; i < R.norders; i++) goal |= R.orders[i].unit == R.show_unit;
-    if (!goal) {
-      seg[n][0] = sx16(obj(s, R.show_unit, 0x00)) - cx + UNIT_MID;
-      seg[n][1] = sx16(obj(s, R.show_unit, 0x04)) - cy + UNIT_FEET_Y;
-      seg[n][2] = R.show_x - cx; seg[n][3] = R.show_y - cy;
+    int px = sx16(obj(s, o->unit, OBJ_X)) + UNIT_MID, py = sx16(obj(s, o->unit, OBJ_Y)) + UNIT_FEET_Y;
+    for (int k = o->at + 1; k < o->n && n < max; k++) {
+      bool last = k == o->n - 1;
+      if (!last) {                                          /* (only where the way changes) */
+        const KawPathNode *a = &o->route[k], *b = &o->route[k + 1], *p = &o->route[k - 1];
+        int d0 = a->c - p->c, d1 = b->c - a->c;
+        if (b->move == a->move && a->move == KAW_MOVE_WALK && d0 == d1 && b->r == a->r) continue;
+      }
+      int qx = last ? o->gx : o->route[k].c * 8 + 4, qy = o->route[k].r * 8 - 1;
+      seg[n][0] = px - cx; seg[n][1] = py - cy; seg[n][2] = qx - cx; seg[n][3] = qy - cy; seg[n][4] = last;
       n++;
+      px = qx; py = qy;
     }
+  }
+  if (R.refused_frames > 0 && n < max) {
+    seg[n][0] = seg[n][2] = R.refused_x - cx; seg[n][1] = seg[n][3] = R.refused_y - cy; seg[n][4] = 2;
+    n++;
   }
   return n;
 }

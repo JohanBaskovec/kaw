@@ -90,6 +90,7 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/game/pointer.c` | Menu pointer and buttons: the first clean (plain C) subsystem |
 | `src/game/mouse.c` | The SNES Mouse in levels (reading it, the pointer, the arrow) |
 | `src/game/rts.c` | Mouse & keyboard controls (select, move, free camera) on top of the SNES Mouse |
+| `src/game/path.c` | Pathfinding over the level map for the right-click orders (`docs/PATHFINDING.md`) |
 | `src/game/sandbox.c` | Debugging sandbox: commands that change a running level (`kaw-headless -e`, `docs/SANDBOX.md`) |
 | `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/menus.cjs`, `web/rts.cjs`, `web/touch.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |

@@ -779,7 +779,7 @@ static void draw_zoomed(SDL_FRect fr, float par) {
  * towards it), and a ring with a dot there. Points come as the game's screen
  * coordinates (kaw_rts_orders); through the view (zoom) to the window. Only
  * above the status bar. */
-static void draw_order_one(SDL_FRect fr, float par, const int pts[2][2]) {
+static void draw_order_one(SDL_FRect fr, float par, const int pts[2][2], int kind) {
   float s1 = fr.h / SNES_HEIGHT;
   double fw = fr.w / (s1 * par), z = app.view_on ? app.zoom : 1.0;
   float p[2][2];
@@ -798,6 +798,23 @@ static void draw_order_one(SDL_FRect fr, float par, const int pts[2][2]) {
   float run = spacing * (float)((SDL_GetTicks() / 70) % 8) / 8.0f;        /* the dots march towards the target */
   float dx = p[1][0] - p[0][0], dy = p[1][1] - p[0][1], len = SDL_sqrtf(dx * dx + dy * dy);
   float r = s1 * (5.5f + 0.8f * SDL_sinf((float)SDL_GetTicks() / 140.0f));      /* the ring pulses */
+  if (kind == 2) {                                        /* a refused order: a red cross */
+    float a = s1 * 5;
+    for (int pass = 0; pass < 2; pass++) {
+      if (pass == 0) SDL_SetRenderDrawColor(app.renderer, 15, 15, 15, 210);
+      else SDL_SetRenderDrawColor(app.renderer, 235, 60, 50, 255);
+      float grow = pass == 0 ? edge : 0;
+      for (float t = -a; t <= a; t += dot * 0.6f)
+        for (int k = -1; k <= 1; k += 2) {
+          SDL_FRect d = { p[1][0] + t - dot / 2 - grow, p[1][1] + k * t - dot / 2 - grow, dot + 2 * grow, dot + 2 * grow };
+          SDL_RenderFillRect(app.renderer, &d);
+        }
+    }
+    SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_NONE);
+    SDL_SetRenderClipRect(app.renderer, NULL);
+    return;
+  }
+  if (kind != 1) r = 0;                                   /* (the ring only at the end of the route) */
   for (int pass = 0; pass < 2; pass++) {                  /* outlines, then the dots on top */
     if (pass == 0) SDL_SetRenderDrawColor(app.renderer, 15, 15, 15, 210);
     else SDL_SetRenderDrawColor(app.renderer, 255, 236, 90, 255);
@@ -808,14 +825,16 @@ static void draw_order_one(SDL_FRect fr, float par, const int pts[2][2]) {
       d = (SDL_FRect){ x - dot / 2 - grow, y - dot / 2 - grow, dot + 2 * grow, dot + 2 * grow };
       SDL_RenderFillRect(app.renderer, &d);
     }
-    for (int k = 0; k < 16; k++) {                                              /* the ring */
+    for (int k = 0; k < 16 && kind == 1; k++) {                                 /* the ring */
       float a = (float)k * 6.2831853f / 16;
       float x = p[1][0] + SDL_cosf(a) * r, y = p[1][1] + SDL_sinf(a) * r;
       d = (SDL_FRect){ x - dot / 2 - grow, y - dot / 2 - grow, dot + 2 * grow, dot + 2 * grow };
       SDL_RenderFillRect(app.renderer, &d);
     }
-    d = (SDL_FRect){ p[1][0] - dot - grow, p[1][1] - dot - grow, 2 * dot + 2 * grow, 2 * dot + 2 * grow };   /* the centre */
-    SDL_RenderFillRect(app.renderer, &d);
+    if (kind == 1) {                                                            /* the centre */
+      d = (SDL_FRect){ p[1][0] - dot - grow, p[1][1] - dot - grow, 2 * dot + 2 * grow, 2 * dot + 2 * grow };
+      SDL_RenderFillRect(app.renderer, &d);
+    }
   }
   SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_NONE);
   SDL_SetRenderClipRect(app.renderer, NULL);
@@ -823,11 +842,11 @@ static void draw_order_one(SDL_FRect fr, float par, const int pts[2][2]) {
 
 static void draw_order(SDL_FRect fr, float par) {
   if (!app.running || !app.rts) return;
-  int seg[16][4];
-  int n = kaw_rts_orders(app.snes, seg, 16);
+  int seg[64][5];
+  int n = kaw_rts_orders(app.snes, seg, 64);
   for (int i = 0; i < n; i++) {
     const int pts[2][2] = { { seg[i][0], seg[i][1] }, { seg[i][2], seg[i][3] } };
-    draw_order_one(fr, par, pts);
+    draw_order_one(fr, par, pts, seg[i][4]);
   }
 }
 

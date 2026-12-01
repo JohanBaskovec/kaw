@@ -1,6 +1,9 @@
 # Pathfinding for the mouse & keyboard controls (design)
 
-Status: **design, from research** (December 2026). Nothing implemented yet.
+Status (December 2026): **steps 1-3 done**: the planner (`src/game/path.c`)
+and the route executor (orders in `src/game/rts.c`) are in, with tests
+(`tests/regress.sh`, `pf_*`). Step 4 (changes while walking beyond
+re-planning: waiting for trapdoors, fires) and step 5 (trap objects) are not.
 Goal, as asked: a right click sends a troop to the point by the shortest
 path; it avoids traps and never takes a fatal fall; it refuses to move when
 the point can't be reached; it does move when only enemies are in the way;
@@ -175,6 +178,31 @@ route (ladders and drops included). A refused order: a red cross.
 
 Steps 1-3 are the core; 4-5 can follow separately. Faithful mode is
 untouched (this is only in the mouse & keyboard layer).
+
+## 5b. What's implemented (steps 2-3)
+
+- **Planner** (`kaw_path_find`): A* over standing places with the moves and
+  costs of section 3; a clicked point snaps to the first standing place at or
+  below it through open space (a click inside rock finds nothing), or in the
+  2 columns next to it. `kaw_path_still_valid` re-checks a route against the
+  live map.
+- **Executor** (`order_exec` in `rts.c`), each game step: follows the unit
+  along its route; walks with the game's walk commands, given twice when the
+  unit must turn (the turn bug above); sets the up / down intent only within
+  a column of the ladder (so it doesn't take another one on the way) and
+  clears it otherwise; waits while climbing or falling; halts the unit with
+  its middle on the point. Off the route (or no longer standing on it) it
+  plans again; every 10 steps it re-checks the rest of the route and, if the
+  map changed, halts and plans again; not moving for 3 s it plans again
+  unless an enemy soldier is next to it (a fight). More than 4 re-plans, or
+  none possible: halted, and the red cross.
+- **Drawing:** the route from the unit's feet through its turns, ladders and
+  drops, the ring at the end only; a refused order: a red cross for 1.5 s.
+- **Tests** (level 1, sandbox orders = right clicks): down the ladder to the
+  walkway; over the stone arch, not into the water under it; a click on the
+  water and inside rock refused; a 4-tile drop taken, a 7-tile drop refused;
+  a soldier walking away from the point turns round; the king fights an enemy
+  soldier in his way and goes on.
 
 ## 6. Open questions
 

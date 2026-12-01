@@ -59,6 +59,7 @@ add_library(kaw_game STATIC
   src/game/mouse.c
   src/game/rts.c
   src/game/sandbox.c
+  src/game/path.c
   src/game/camera.c
   src/game/wide.c
   src/game/menus.c
