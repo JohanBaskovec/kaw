@@ -157,6 +157,7 @@ bool kaw_input_may_wait(Snes *s) {
     return fresh & (SNES_PAD_START | SNES_PAD_B);
   }
   if (mode != 1) return true;
+  if (kaw_rts_may_wait(s)) return true;
   uint32_t db = (uint32_t)s->cpu.db << 16;
   uint8_t raw = nat_r8(s, 0x004218);
   if ((raw & 0x0F) != 1 || !nat_r8(s, db | 0x1FB4) || (nat_r8(s, 0x004212) & 1)) return true;

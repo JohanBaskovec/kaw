@@ -38,6 +38,31 @@ void kaw_zoom_view(Snes *s, double zoom, double cx, double cy, double fw, double
 void kaw_mouse_view(Snes *s, bool on, double gx0, double gy0, double zoom, double fw);
 /* the pointer is placed over the whole window (and *hud: over the status bar) */
 bool kaw_mouse_wide(Snes *s, bool *hud);
+/* a point of the frame (frame pixels at zoom 1, the frame fw wide) in the
+ * game's screen coordinates (*hud: over the status bar), through the zoomed
+ * view when it's drawn; and the view's zoom (1 without it) */
+void kaw_mouse_frame_to_game(Snes *s, double fx, double fy, double fw, int *x, int *y, bool *hud);
+double kaw_mouse_view_zoom(Snes *s);
+
+/* Mouse & keyboard controls, like an RTS (src/game/rts.c, docs/MOUSE.md).
+ * Enhanced mode with natives on only, with the SNES Mouse plugged in (the
+ * front end plugs it in and sends it no motion: this layer drives it). The
+ * front end calls kaw_rts_input before each frame it runs: on, the computer's
+ * pointer in the frame (frame pixels at zoom 1 from the frame's top-left,
+ * the frame fw game pixels wide at zoom 1; inside = over the window), the
+ * buttons and keys held. */
+enum { KAW_RTS_LEFT = 1, KAW_RTS_RIGHT = 2, KAW_RTS_MIDDLE = 4 };
+enum { KAW_RTS_KEY_UP = 1, KAW_RTS_KEY_DOWN = 2, KAW_RTS_KEY_LEFT = 4, KAW_RTS_KEY_RIGHT = 8,
+       KAW_RTS_KEY_CENTER = 16, KAW_RTS_KEY_PAUSE = 32 };
+void kaw_rts_input(Snes *s, bool on, double fx, double fy, double fw, bool inside, int buttons, int keys);
+bool kaw_rts_on(Snes *s);
+/* the game's pointer isn't drawn (the computer's is over the play area) */
+bool kaw_rts_hide_pointer(Snes *s);
+/* for mouse.c / pointer.c / input.c */
+bool kaw_rts_may_wait(Snes *s);
+uint16_t kaw_rts_place(Snes *s);
+void kaw_rts_frame(Snes *s);
+bool kaw_rts_menu_pointer(Snes *s, int *x, int *y);
 
 /* translated routines, named after what they do; the comment at each
  * definition gives the original address */
@@ -82,7 +107,7 @@ typedef enum {
   KAW_OPT_WIDESCREEN,   /* 0 / 1 */
   KAW_OPT_ZOOM,         /* percent (100 = normal) */
   KAW_OPT_FULLSCREEN,   /* 0 / 1 */
-  KAW_OPT_INPUT,        /* 0 = joypad, 1 = SNES Mouse */
+  KAW_OPT_INPUT,        /* 0 = joypad, 1 = SNES Mouse, 2 = mouse & keyboard (rts.c) */
   KAW_OPT_MUSIC_SPEED,  /* 1 = music speeds up with the game, 0 = normal tempo */
   KAW_OPT_COUNT
 } KawOption;

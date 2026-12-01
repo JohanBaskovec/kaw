@@ -113,6 +113,7 @@ static void collect_object(Wide *k, uint16_t obj) {
   if (list) {
     uint32_t base = (wr16(s, obj + OBJ_ATTR) & ATTR_PART_TABLE) ? 0x0093B3 : 0x00BE66;
     bool fixed = wr16(s, obj + OBJ_DRAW) & 0x0040;
+    if (fixed && obj == wr16(s, W_MOUSE_POINTER) && kaw_rts_hide_pointer(s)) return;   /* (rts.c) */
     bool hud, pointer = fixed && obj == wr16(s, W_MOUSE_POINTER) && kaw_mouse_wide(s, &hud);
     for (uint16_t x = list;; x = (uint16_t)(x + 9)) {
       uint16_t flags = rom16(s, base + x) & 0x1F;
@@ -169,7 +170,7 @@ static void on_sprites_built(Snes *s, void *user) {
    * sprite pass culls */
   bool hud;
   uint16_t p = wr16(s, W_MOUSE_POINTER);
-  if (kaw_mouse_wide(s, &hud) && !hud && p >= W_OBJ_POOL && p < 0x2000 && !k->hidden) {
+  if (((kaw_mouse_wide(s, &hud) && !hud) || kaw_rts_hide_pointer(s)) && p >= W_OBJ_POOL && p < 0x2000 && !k->hidden) {
     uint8_t *w = snes_wram(s);
     k->hidden = p;
     k->hidden_x = wr16(s, p + OBJ_X);

@@ -133,6 +133,11 @@ static void pointer_move(Snes *s, uint16_t p) {
     s->cpu.x = p;
     nat_call_long(s, CODE_MOUSE_MOTION);
     uint16_t dx = dp_get(s, 0x08), dy = dp_get(s, 0x0A);
+    int ax, ay;
+    if (kaw_rts_menu_pointer(s, &ax, &ay)) {   /* mouse & keyboard: the hot spot where the computer's pointer is */
+      dx = (uint16_t)(ax - POINTER_HOT_X - (int16_t)obj_get(s, p, OBJ_X));
+      dy = (uint16_t)(ay - POINTER_HOT_Y - (int16_t)obj_get(s, p, OBJ_Y));
+    }
     obj_set(s, p, OBJ_X, (uint16_t)(obj_get(s, p, OBJ_X) + dx));
     obj_set(s, p, OBJ_Y, (uint16_t)(obj_get(s, p, OBJ_Y) + dy));
     obj_set(s, p, OBJ_VX, 0); obj_set(s, p, OBJ_VX_FRAC, dx);

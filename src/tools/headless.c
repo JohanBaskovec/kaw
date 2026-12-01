@@ -40,6 +40,14 @@
  *     -V ZOOM            the mouse over the whole zoomed view at ZOOM, as the
  *                        front ends do (with -W: that frame width); -i
  *                        motion is then in frame pixels
+ *     -K FRAME           mouse & keyboard controls (src/game/rts.c) from FRAME on:
+ *                        the SNES Mouse plugged in, driven by -k (prints the
+ *                        leader, the camera and the panel state at the end)
+ *     -k FRAME:X:Y:FLAGS from FRAME on, the computer's pointer at X, Y (frame
+ *                        pixels: the 256 + 2 * wide frame, through the -V
+ *                        view) with FLAGS held: L R M buttons, w a s d keys,
+ *                        c (Space: the camera back on the leader), p (pause);
+ *                        '-' = none
  *     -x SPEED           simulate playing at SPEED (e.g. 2) with "music at
  *                        normal speed": per 1/60 s of simulated real time, run
  *                        SPEED frames and 533 audio samples
@@ -118,7 +126,9 @@ int main(int argc, char **argv) {
   Shot shots[1024]; int nshots = 0;
   Input inputs[256]; int ninputs = 0;
   const char *audio_path = NULL;
-  int mouse = 0, mouse_from = 0;
+  int mouse = 0, mouse_from = 0, rts_from = 0;
+  struct { int frame; double x, y; int buttons, keys; } rts_in[256];
+  int nrts = 0;
   unsigned long hook_addr = 0;
   int wide = 0, state_hash = 0;
   float mouse_view = 0;           /* -V */
@@ -169,6 +179,21 @@ int main(int argc, char **argv) {
     } else if (!strcmp(argv[i], "-a") && i + 1 < argc) audio_path = argv[++i];
     else if (!strcmp(argv[i], "-m")) mouse = 1;
     else if (!strcmp(argv[i], "-M") && i + 1 < argc) mouse_from = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "-K") && i + 1 < argc) rts_from = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "-k") && i + 1 < argc && nrts < 256) {
+      char flags[16] = "";
+      if (sscanf(argv[++i], "%d:%lf:%lf:%15s", &rts_in[nrts].frame, &rts_in[nrts].x, &rts_in[nrts].y, flags) < 3) continue;
+      int b = 0, k = 0;
+      for (const char *c = flags; *c; c++) switch (*c) {
+        case 'L': b |= KAW_RTS_LEFT; break;  case 'R': b |= KAW_RTS_RIGHT; break;
+        case 'M': b |= KAW_RTS_MIDDLE; break;
+        case 'w': k |= KAW_RTS_KEY_UP; break; case 's': k |= KAW_RTS_KEY_DOWN; break;
+        case 'a': k |= KAW_RTS_KEY_LEFT; break; case 'd': k |= KAW_RTS_KEY_RIGHT; break;
+        case 'c': k |= KAW_RTS_KEY_CENTER; break; case 'p': k |= KAW_RTS_KEY_PAUSE; break;
+      }
+      rts_in[nrts].buttons = b; rts_in[nrts].keys = k;
+      nrts++;
+    }
     else if (!strcmp(argv[i], "-x") && i + 1 < argc) speed = atof(argv[++i]);
     else if (!strcmp(argv[i], "-l") && i + 1 < argc) warp_level = atoi(argv[++i]);
     else if (!strcmp(argv[i], "-R") && i + 1 < argc) random_seed = (unsigned)atoi(argv[++i]);
@@ -267,7 +292,13 @@ int main(int argc, char **argv) {
       } else kaw_mouse_view(s, false, 0, 0, 1, 0);
     }
     if (mouse_from && fr == mouse_from) { mouse = 1; snes_set_device(s, 0, SNES_DEVICE_MOUSE); }
-    if (mouse) {
+    if (rts_from && fr >= rts_from) {      /* -K: as the front ends in that mode */
+      static double rx = 128, ry = 90; static int rb, rk;
+      if (fr == rts_from) snes_set_device(s, 0, SNES_DEVICE_MOUSE);
+      for (int k = 0; k < nrts; k++)
+        if (rts_in[k].frame == fr) { rx = rts_in[k].x; ry = rts_in[k].y; rb = rts_in[k].buttons; rk = rts_in[k].keys; }
+      kaw_rts_input(s, true, rx, ry, SNES_WIDTH + 2 * wide, true, rb, rk);
+    } else if (mouse) {
       int dx = ((buttons & SNES_PAD_RIGHT) ? 2 : 0) - ((buttons & SNES_PAD_LEFT) ? 2 : 0);
       int dy = ((buttons & SNES_PAD_DOWN) ? 2 : 0) - ((buttons & SNES_PAD_UP) ? 2 : 0);
       snes_set_mouse(s, 0, dx, dy, ((buttons & SNES_PAD_A) ? 1 : 0) | ((buttons & SNES_PAD_B) ? 2 : 0));
@@ -353,6 +384,15 @@ int main(int argc, char **argv) {
     free(profile);
   }
   if (trace_file) fclose(trace_file);
+  if (rts_from) {
+    const uint8_t *w = snes_wram(s);
+    uint16_t leader = (uint16_t)(w[0xFC] | w[0xFD] << 8);
+    int lx = leader < 0x2000 ? (int16_t)(w[leader] | w[leader + 1] << 8) : 0;
+    int ly = leader < 0x2000 ? (int16_t)(w[leader + 4] | w[leader + 5] << 8) : 0;
+    printf("rts: leader %04X at %d %d, camera %d %d mode %d, panel %d\n", leader, lx, ly,
+           (int16_t)(w[0x9E] | w[0x9F] << 8), (int16_t)(w[0xA2] | w[0xA3] << 8),
+           w[0x1646F] | w[0x16470] << 8, w[0x21] | w[0x22] << 8);
+  }
   if (menus) printf("menus: screen %d, in a level %d\n", kaw_menu_screen(s), kaw_in_level(s) ? 1 : 0);
   if (state_hash) {                     /* FNV-1a over WRAM */
     uint64_t h = 1469598103934665603ull;

@@ -148,6 +148,17 @@ bool kaw_mouse_wide(Snes *s, bool *hud) {
   return V.on && V.have;
 }
 
+void kaw_mouse_frame_to_game(Snes *s, double fx, double fy, double fw, int *x, int *y, bool *hud) {
+  (void)s;
+  if (V.on) fw = V.fw;
+  double hx0 = (fw - SNES_WIDTH) / 2;
+  *hud = fx >= hx0 && fx < hx0 + SNES_WIDTH && fy >= 0xA8;
+  if (*hud || !V.on) { *x = (int)floor(fx - hx0); *y = (int)floor(fy); }
+  else { *x = (int)floor(V.gx0 + fx / V.zoom); *y = (int)floor(V.gy0 + fy / V.zoom); }
+}
+
+double kaw_mouse_view_zoom(Snes *s) { (void)s; return V.on ? V.zoom : 1; }
+
 /* moves the pointer in the frame by (dx, dy) and sets $1FBD / $1FBF; returns
  * the y for the game's row test */
 static uint16_t wide_move(Snes *s, int dx, int dy) {
@@ -191,7 +202,8 @@ static uint16_t wide_move(Snes *s, int dx, int dy) {
  * original goes on after this instruction (stz $0c). */
 void kaw_mouse_scroll(Snes *s) {
   Cpu *c = &s->cpu;
-  if (V.on && V.have) {
+  if ((V.on && V.have) || kaw_rts_on(s)) {
+    if (kaw_rts_on(s)) V.ex = V.ey = 0;
     dp_set(s, 0x0C, (uint16_t)V.ex);
     dp_set(s, 0x0E, (uint16_t)V.ey);
     c->pc = 0xBBC3;
@@ -204,7 +216,7 @@ void kaw_mouse_scroll(Snes *s) {
 
 /* 04:BCEC (jsr): the pointer kept on screen (x 6-$F0, y $0E-$D2) */
 static void clamp(Snes *s) {
-  if (V.on && V.have) { place_pointer(s); return; }   /* (wide_move kept it in the window) */
+  if ((V.on && V.have) || kaw_rts_on(s)) { place_pointer(s); return; }   /* (wide_move kept it in the window) */
   clamp_axis(s, M_X, 0x0006, 0x00F0, 0x0C);
   clamp_axis(s, M_Y, 0x000E, 0x00D2, 0x0E);
   place_pointer(s);
@@ -240,7 +252,12 @@ void kaw_mouse_level(Snes *s) {
   motion(s);
   c->x = m16(s, M_MARKER);                                 /* 04:BE71 */
   obj_set(s, c->x, OBJ_PARTS, 0x0E8B);
-  if (V.on) {                                              /* (the whole window) */
+  if (kaw_rts_on(s)) {                                     /* (mouse & keyboard: rts.c) */
+    y_was = kaw_rts_place(s);
+    dp_set(s, 0x2F, y_was);
+    kaw_rts_frame(s);
+    c->a = m16(s, M_Y);
+  } else if (V.on) {                                       /* (the whole window) */
     y_was = wide_move(s, (int16_t)dp_get(s, 0x08), (int16_t)dp_get(s, 0x0A));
     dp_set(s, 0x2F, y_was);
     c->a = m16(s, M_Y);

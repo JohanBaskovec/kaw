@@ -1,0 +1,268 @@
+/*
+ * Mouse & keyboard controls, like a modern RTS (an enhancement: a third
+ * input type next to the joypad and the SNES Mouse; docs/MOUSE.md).
+ *
+ * The game runs with the SNES Mouse plugged in, so its status bar works as
+ * with the original mouse; the front end sends the computer's pointer (an
+ * absolute position, no capture), its three buttons and some keys
+ * (kaw_rts_input). Each frame the game reads the mouse (04:BB06,
+ * kaw_mouse_level), this layer places the pointer there and:
+ *   - over the status bar, hands the clicks to the game's own handling
+ *     (actions, unit types, the pause box), as the SNES Mouse's buttons;
+ *   - over the play area, turns them into the game's own actions, through
+ *     the routines the joypad and the mouse use:
+ *       left click on a unit: it becomes the leader (its troop follows it;
+ *         a unit that follows another stands for its troop's free unit, as
+ *         04:BEFA does); on the tent: unit picking (as X on the joypad);
+ *       right click: the leader walks towards the point (04:BFD9 / BFDD,
+ *         with the up / down intent 04:BFE1 / BFE5 when it's above or
+ *         below) and halts there (04:BFC1);
+ *       middle drag, the window's edges, W A S D: a free camera (camera
+ *         mode 7, held), back to following the leader when a unit is
+ *         selected or Space is pressed.
+ * Escape / Enter (the pause key) clicks the status bar's pause box.
+ *
+ * The game's logic is untouched: the routines called are the game's own.
+ * The state here (the pointer, the order in progress) is outside the
+ * game's memory.
+ */
+#include <math.h>
+#include <stdlib.h>
+#include "kaw_util.h"
+
+enum {
+  M_BUTTONS = 0x1FBA, M_PRESSED = 0x1FBB, M_X = 0x1FBD, M_Y = 0x1FBF,
+};
+#define CAMERA_MODE 0x7F646F
+#define CAMERA_HOLD 0x7F6471
+#define EDGE 8                  /* frame pixels from the window's edge that scroll */
+#define SCROLL 4                /* camera pixels per frame (keys, edges) */
+#define PICK_RANGE 0x12         /* as 04:BE8C: |dx| + |dy| below this */
+#define ORDER_STUCK 90          /* a move order gives up when the leader hasn't moved for this long */
+
+static struct {
+  bool on;
+  double fx, fy;                /* the pointer in frame pixels at zoom 1 */
+  double fw;                    /* the frame's width (256 without the zoomed view) */
+  bool inside;                  /* over the window */
+  int held, pressed;            /* buttons held / pressed since the game last read them */
+  int keys, keys_pressed;
+  double drag_x, drag_y;        /* middle drag since the game last read it (frame pixels) */
+  double last_fx, last_fy;
+  bool hud;                     /* the pointer is over the status bar */
+  bool free_camera;
+  uint64_t level_frame;         /* the frame kaw_rts_frame last ran (0: not in a level) */
+  /* the move order in progress */
+  uint16_t order_unit;          /* 0: none */
+  int order_x, order_dir, order_last_x, order_still;
+} R;
+
+static uint32_t dbw(Snes *s, uint16_t a) { return ((uint32_t)s->cpu.db << 16) | a; }
+static uint16_t m16(Snes *s, uint16_t a) { return nat_r16(s, dbw(s, a)); }
+static void m16_set(Snes *s, uint16_t a, uint16_t v) { nat_w16(s, dbw(s, a), v); }
+static void m8_set(Snes *s, uint16_t a, uint8_t v) { nat_w8(s, dbw(s, a), v); }
+static uint16_t obj(Snes *s, uint16_t o, uint16_t f) { return nat_r16(s, dbw(s, (uint16_t)(o + f))); }
+static int16_t sx16(uint16_t v) { return (int16_t)v; }
+
+/* a level's frames read the mouse through kaw_rts_frame; elsewhere (menus,
+ * the pause menu) the game reads the SNES Mouse's buttons */
+static bool in_level(Snes *s) { return R.level_frame && snes_frame_count(s) <= R.level_frame + 2; }
+
+void kaw_rts_input(Snes *s, bool on, double fx, double fy, double fw, bool inside, int buttons, int keys) {
+  on = on && snes_native_mode(s) == SNES_NATIVE_ON;
+  if (!on) { R.on = false; R.order_unit = 0; R.free_camera = false; R.level_frame = 0; return; }
+  if (!in_level(s)) { R.pressed = R.keys_pressed = 0; R.drag_x = R.drag_y = 0; }
+  if (!R.on) { R.held = buttons; R.keys = keys; R.pressed = R.keys_pressed = 0; R.last_fx = fx; R.last_fy = fy; }
+  R.on = true;
+  R.pressed |= buttons & ~R.held;
+  R.keys_pressed |= keys & ~R.keys;
+  if ((buttons & KAW_RTS_MIDDLE) && (R.held & KAW_RTS_MIDDLE)) {
+    R.drag_x += fx - R.last_fx;
+    R.drag_y += fy - R.last_fy;
+  }
+  R.held = buttons;
+  R.keys = keys;
+  R.fx = fx; R.fy = fy; R.fw = fw > 0 ? fw : SNES_WIDTH; R.inside = inside;
+  R.last_fx = fx; R.last_fy = fy;
+  /* the SNES Mouse: no motion (the pointer is placed); its buttons in menus */
+  snes_set_mouse(s, 0, 0, 0, in_level(s) ? 0 : buttons & (KAW_RTS_LEFT | KAW_RTS_RIGHT));
+}
+
+/* in menus: the computer's pointer in the menu screen's coordinates */
+bool kaw_rts_menu_pointer(Snes *s, int *x, int *y) {
+  (void)s;
+  if (!R.on) return false;
+  *x = (int)floor(R.fx - (R.fw - SNES_WIDTH) / 2);
+  *y = (int)floor(R.fy);
+  return true;
+}
+
+bool kaw_rts_on(Snes *s) { (void)s; return R.on; }
+
+/* whether this frame's input may reach code that waits for frames: a click
+ * (or the pause key) for the status bar, which the game's own handling
+ * takes (an action can wait) */
+bool kaw_rts_may_wait(Snes *s) {
+  if (!R.on || !in_level(s)) return false;
+  if (R.keys_pressed & KAW_RTS_KEY_PAUSE) return true;
+  int x, y;
+  bool hud;
+  kaw_mouse_frame_to_game(s, R.fx, R.fy, R.fw, &x, &y, &hud);
+  return hud && (R.pressed & KAW_RTS_LEFT);
+}
+
+/* the game's pointer is drawn only over the status bar (the computer's
+ * pointer is the cursor over the play area) */
+bool kaw_rts_hide_pointer(Snes *s) { return R.on && !R.hud && in_level(s); }
+
+/* the pointer in the game's screen coordinates; returns the y for the
+ * game's row test (dp $2F): the status bar's rows only over the status bar */
+uint16_t kaw_rts_place(Snes *s) {
+  int x, y;
+  bool hud;
+  kaw_mouse_frame_to_game(s, R.fx, R.fy, R.fw, &x, &y, &hud);
+  if (R.keys_pressed & KAW_RTS_KEY_PAUSE) { x = 0xE0; y = 0xC8; hud = true; }   /* the pause box */
+  R.hud = hud;
+  m16_set(s, M_X, (uint16_t)x);
+  m16_set(s, M_Y, (uint16_t)y);
+  return hud || y < 0xA8 ? (uint16_t)y : 0x00A7;
+}
+
+/* call a leader command (04:BFC1..BFFE, rtl) with X = the leader */
+static void command(Snes *s, uint16_t leader, uint16_t addr) {
+  s->cpu.x = leader;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+  nat_call_long(s, 0x040000 | addr);
+}
+
+static void camera_follow_leader(Snes *s) {
+  R.free_camera = false;
+  uint16_t mode = nat_r16(s, CAMERA_MODE);
+  if (mode == 6 || mode == 7) nat_w16(s, CAMERA_MODE, 1);
+}
+
+/* left click in the play area at map pixel (wx, wy) */
+static void select_at(Snes *s, int wx, int wy) {
+  if (nat_r16(s, CAMERA_MODE) == 2) return;                 /* unit picking: the status bar picks */
+  uint16_t best = 0xFFFF;
+  int best_d = PICK_RANGE;
+  for (int y = 0x2E; y >= 0; y -= 2) {                      /* as 04:BE8C */
+    uint16_t u = m16(s, (uint16_t)(0x0739 + y));
+    if (u & 0x8000 || u == dp_get(s, DP_LEADER)) continue;
+    int d = abs(sx16(obj(s, u, 0x00)) - wx) + abs(sx16(obj(s, u, 0x04)) - wy);
+    if (d < best_d) { best_d = d; best = u; }
+  }
+  if (best != 0xFFFF) {
+    if (obj(s, best, 0x08)) {                               /* it follows another: its troop's free unit (04:BF59) */
+      s->cpu.x = best;
+      s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+      nat_call_near(s, 0xBF59);
+      uint16_t f = dp_get(s, 0x45);
+      if (f != 0xFFFF) best = f;
+    }
+    dp_set(s, DP_LEADER, best);
+    R.order_unit = 0;
+    camera_follow_leader(s);
+    return;
+  }
+  /* the tent (around the level's entry point dp $E6 / $E8): unit picking,
+   * as X on the joypad (04:C4BF), when the panel is idle */
+  int ex = sx16(dp_get(s, 0xE6)), ey = sx16(dp_get(s, 0xE8));
+  if (wx >= ex - 24 && wx < ex + 40 && wy >= ey - 48 && wy < ey + 12 &&
+      dp_get(s, DP_PANEL_STATE) == 0 && dp_get(s, 0xD2) == 0 && nat_r16(s, CAMERA_MODE) != 2) {
+    nat_w16(s, CAMERA_MODE, 2);
+    dp_set(s, DP_JOY_HELD, (uint16_t)(dp_get(s, DP_JOY_HELD) | 0x0040));
+    dp_set(s, DP_PANEL_STATE, 5);
+    uint16_t panel = m16(s, 0x0126);
+    m16_set(s, (uint16_t)(panel + 0x2E), 0x0158);
+    R.free_camera = false;
+  }
+}
+
+/* right click in the play area: the leader walks towards (wx, wy) */
+static void order_to(Snes *s, int wx, int wy) {
+  uint16_t leader = dp_get(s, DP_LEADER);
+  if (leader == 0xFFFF || nat_r16(s, CAMERA_MODE) == 2 || dp_get(s, DP_PANEL_STATE)) return;
+  int lx = sx16(obj(s, leader, 0x00)), ly = sx16(obj(s, leader, 0x04));
+  int dx = wx - lx, dy = wy - ly;
+  int h = dx >= 8 ? 1 : dx <= -8 ? -1 : 0;
+  int v = dy <= -24 ? -1 : dy >= 16 ? 1 : 0;
+  static const uint16_t table[3][3] = {                      /* [v + 1][h + 1]: 00:8F77's commands */
+    { 0xBFE9, 0xBFE1, 0xBFF0 }, { 0xBFD9, 0xBFC1, 0xBFDD }, { 0xBFF7, 0xBFE5, 0xBFFE },
+  };
+  command(s, leader, table[v + 1][h + 1]);
+  if (h) { R.order_unit = leader; R.order_x = wx; R.order_dir = h; R.order_last_x = lx; R.order_still = 0; }
+  else R.order_unit = 0;
+}
+
+/* the move order: halt the leader once it's there */
+static void order_step(Snes *s) {
+  if (!R.order_unit) return;
+  uint16_t leader = dp_get(s, DP_LEADER);
+  if (leader != R.order_unit) { R.order_unit = 0; return; }
+  int lx = sx16(obj(s, leader, 0x00));
+  if (lx != R.order_last_x) { R.order_last_x = lx; R.order_still = 0; }
+  else if (++R.order_still >= ORDER_STUCK) { R.order_unit = 0; return; }   /* (blocked, or stopped by the game) */
+  if ((R.order_dir > 0 && lx >= R.order_x) || (R.order_dir < 0 && lx <= R.order_x)) {
+    command(s, leader, 0xBFC1);
+    R.order_unit = 0;
+  }
+}
+
+/* the free camera: middle drag, the window's edges, W A S D */
+static void camera_step(Snes *s) {
+  if (R.keys_pressed & KAW_RTS_KEY_CENTER) camera_follow_leader(s);
+  uint16_t mode = nat_r16(s, CAMERA_MODE);
+  if (mode == 2) { R.drag_x = R.drag_y = 0; R.free_camera = false; return; }   /* unit picking looks at the tent */
+  double zoom = kaw_mouse_view_zoom(s);
+  double mx = -R.drag_x / zoom, my = -R.drag_y / zoom;
+  R.drag_x = R.drag_y = 0;
+  int k = R.keys;
+  if (k & KAW_RTS_KEY_LEFT) mx -= SCROLL;
+  if (k & KAW_RTS_KEY_RIGHT) mx += SCROLL;
+  if (k & KAW_RTS_KEY_UP) my -= SCROLL;
+  if (k & KAW_RTS_KEY_DOWN) my += SCROLL;
+  if (R.inside && !(R.held & KAW_RTS_MIDDLE)) {
+    if (R.fx < EDGE) mx -= SCROLL;
+    else if (R.fx >= R.fw - EDGE) mx += SCROLL;
+    if (R.fy < EDGE) my -= SCROLL;
+    else if (R.fy >= SNES_HEIGHT - EDGE) my += SCROLL;
+  }
+  int ix = (int)lround(mx), iy = (int)lround(my);
+  if (ix || iy) R.free_camera = true;
+  if (!R.free_camera) return;
+  int cx = sx16(dp_get(s, DP_CAMERA_X)) + ix, cy = sx16(dp_get(s, DP_CAMERA_Y)) + iy;
+  int x0 = sx16(dp_get(s, DP_LEVEL_MIN_X)), x1 = sx16(dp_get(s, DP_LEVEL_MAX_X));
+  if (cx < x0) cx = x0;
+  if (cx > x1) cx = x1;
+  if (cy < -16) cy = -16;
+  if (cy > 0x14C) cy = 0x14C;
+  dp_set(s, DP_CAMERA_X, (uint16_t)cx);
+  dp_set(s, DP_CAMERA_Y, (uint16_t)cy);
+  nat_w16(s, CAMERA_MODE, 7);                               /* held (0F:EB37 leaves it alone) */
+  nat_w16(s, CAMERA_HOLD, 0x7FFF);
+}
+
+/* each time the game reads the mouse in a level (from kaw_mouse_level, after
+ * kaw_rts_place): the play area's actions, and the buttons the game's own
+ * handling sees (only over the status bar) */
+void kaw_rts_frame(Snes *s) {
+  uint8_t buttons = 0, pressed = 0;
+  R.level_frame = snes_frame_count(s);
+  if (R.hud) {                                              /* (the left button: as the original's clicks) */
+    buttons = (uint8_t)(R.held & KAW_RTS_LEFT);
+    pressed = (uint8_t)(R.pressed & KAW_RTS_LEFT);
+    if (R.keys_pressed & KAW_RTS_KEY_PAUSE) { buttons |= KAW_RTS_LEFT; pressed |= KAW_RTS_LEFT; }
+  } else {
+    int x = sx16(m16(s, M_X)) + sx16(dp_get(s, DP_CAMERA_X));
+    int y = sx16(m16(s, M_Y)) + sx16(dp_get(s, DP_CAMERA_Y));
+    if (R.pressed & KAW_RTS_LEFT) select_at(s, x, y);
+    else if (R.pressed & KAW_RTS_RIGHT) order_to(s, x, y);
+  }
+  m8_set(s, M_BUTTONS, buttons);
+  m8_set(s, M_PRESSED, pressed);
+  R.pressed = 0;
+  order_step(s);
+  camera_step(s);
+  R.keys_pressed = 0;
+}
