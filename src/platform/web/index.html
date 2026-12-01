@@ -449,6 +449,18 @@
   }, { passive: false });
   canvas.addEventListener("touchend", () => { pinch = 0; });
   canvas.addEventListener("wheel", (e) => e.preventDefault(), { passive: false });   /* zoom, not page scroll */
+  // The page does its own full screen (the stage, or the whole page on a touch device, so the controls
+  // stay). SDL's web backend listens for the document going full screen too and takes it for its own
+  // window: it then ignores the canvas being resized and works with the display's size, so the picture
+  // came out stretched or cropped (and stayed so after leaving). A listener on the window, in the capture
+  // phase, runs before SDL's on the document and stops the event there; the browser's resize events (the
+  // layout changing) still resize the canvas as for any other change of size. Not every browser sends one
+  // (the viewport can stay the same size), so one is sent once the layout has settled.
+  ["fullscreenchange", "webkitfullscreenchange"].forEach((n) =>
+    window.addEventListener(n, (e) => {
+      e.stopPropagation();
+      [100, 500].forEach((ms) => setTimeout(() => window.dispatchEvent(new Event("resize")), ms));
+    }, true));
   async function setFullscreen(on) {
     const el = document.body.classList.contains("touch") ? document.documentElement : $("stage");
     try {

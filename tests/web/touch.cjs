@@ -72,6 +72,37 @@ const LEADER = 0xFC, CAM_X = 0x9E, CAM_MODE = 0x1646F, KING = 0x091D;
   if (await page.evaluate(() => Module._kaw_web_input()) !== 2) fail('Touch wasn\'t chosen');
   if (await page.evaluate(() => getComputedStyle(document.getElementById('pad')).display) !== 'none') fail('the on-screen pad is still shown with touch controls');
 
+
+  // Full screen: SDL's web backend used to take the page's full screen for its own window, so the
+  // picture came out stretched / cropped (or gone on a phone). The drawing buffer must follow the
+  // canvas, and the picture must still be drawn, in full screen and after leaving it.
+  {
+    const stageState = async () => {
+      const png = (await page.screenshot()).toString('base64');
+      return page.evaluate(async (png) => {
+        const st = document.getElementById('stage').getBoundingClientRect(), c = document.getElementById('canvas'), cr = c.getBoundingClientRect();
+        const i = new Image(); i.src = 'data:image/png;base64,' + png; await i.decode();
+        const k = i.width / innerWidth, g = document.createElement('canvas'); g.width = i.width; g.height = i.height;
+        const x = g.getContext('2d'); x.drawImage(i, 0, 0);
+        const d = x.getImageData(Math.round(st.left * k), Math.round(st.top * k), Math.round(st.width * k), Math.round(st.height * k)).data;
+        let n = 0; for (let p = 0; p < d.length; p += 4) if (d[p] + d[p + 1] + d[p + 2] > 60) n++;
+        return { lit: 100 * n / (d.length / 4), same: Math.abs(c.width - cr.width) <= 1 && Math.abs(c.height - cr.height) <= 1, size: `${c.width}x${c.height} vs ${Math.round(cr.width)}x${Math.round(cr.height)}` };
+      }, png);
+    };
+    const before = await stageState();
+    await page.click('#fullscreen');
+    await page.waitForTimeout(1500);
+    const full = await stageState();
+    await page.evaluate(() => document.exitFullscreen());
+    await page.waitForTimeout(1500);
+    const after = await stageState();
+    console.log(`full screen: picture ${before.lit.toFixed(0)}% -> ${full.lit.toFixed(0)}% -> ${after.lit.toFixed(0)}%, canvas ${full.size}`);
+    if (!full.same) fail(`in full screen the canvas's drawing buffer doesn't follow its size (${full.size})`);
+    if (!after.same) fail(`after leaving full screen the canvas's drawing buffer doesn't follow its size (${after.size})`);
+    if (full.lit < before.lit * 0.6) fail(`the picture is gone or cut in full screen (${before.lit.toFixed(0)}% -> ${full.lit.toFixed(0)}% lit)`);
+    if (after.lit < before.lit * 0.6) fail(`the picture is gone or cut after leaving full screen (${after.lit.toFixed(0)}% lit)`);
+  }
+
   // game screen (256 x 224) -> client coordinates
   const at = (gx, gy) => page.evaluate(([gx, gy]) => {
     const c = document.getElementById('canvas'), r = c.getBoundingClientRect();

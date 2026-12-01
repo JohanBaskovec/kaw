@@ -55,6 +55,17 @@ selector, the "music at normal speed" switch and a full-screen button. On
 touchscreens an on-screen SNES pad appears (below the game in portrait, beside it
 in landscape); it supports several fingers and sliding across the D-pad.
 
+Full screen on the web is the page's own (the stage, or the whole page on a
+touchscreen so the controls stay). SDL's web backend also listens for the
+document going full screen and takes it for its own window: it then stops
+resizing the canvas and draws for the display's size, which stretched or
+cropped the picture (and on a phone made the game disappear, with the picture
+drawn out of the canvas). The page stops that event at the window, in the
+capture phase, before SDL's listener sees it, and sends a `resize` itself
+once the layout has settled (the viewport doesn't always change). The
+desktop and phone browser tests check the canvas's drawing buffer follows its
+size and the picture is still drawn in full screen and after leaving it.
+
 ## Deploying the web version (Cloudflare)
 
 `main` is the production branch: pushes to it update the live site. Only the
