@@ -318,16 +318,20 @@ static bool plan(Snes *s, Order *o) {
   return o->n > 0;
 }
 
-/* a builder that has filled a hole's column leaves the troop (its target
- * $08 = $8000, $0E bit 7: it walks off and is removed): the order goes on
- * with the nearest builder left in its troop */
-static bool filled(Snes *s, uint16_t u) { return obj(s, u, 0x08) & 0x8000; }
+/* a unit leaving its troop: sent back to the tent (the first action of
+ * every troop: its target $08 = $FFFF, $0E bit 7; the game walks it there,
+ * it can't be cancelled), or a builder that has filled a hole's column
+ * ($08 = $8000: it walks off and is removed) */
+static bool leaving(Snes *s, uint16_t u) { return obj(s, u, 0x08) & 0x8000; }
+
+/* the builder that filled a hole has left: the order goes on with the
+ * nearest builder left in its troop */
 static bool order_pass_on(Snes *s, Order *o) {
   uint16_t g = o->type & 0xFF, best = 0xFFFF;
   int best_d = 1 << 30;
   for (int y = 0; y <= 0x2E; y += 2) {
     uint16_t u = m16(s, (uint16_t)(0x0739 + y));
-    if (u & 0x8000 || u >= 0x2000 || u == o->unit || (obj(s, u, OBJ_UNIT) & 0xFF) != g || filled(s, u)) continue;
+    if (u & 0x8000 || u >= 0x2000 || u == o->unit || (obj(s, u, OBJ_UNIT) & 0xFF) != g || leaving(s, u)) continue;
     int d = abs(sx16(obj(s, u, OBJ_X)) - o->last_x) + abs(sx16(obj(s, u, OBJ_Y)) - o->last_y);
     if (d < best_d) { best_d = d; best = u; }
   }
@@ -346,7 +350,7 @@ static void order_to(Snes *s, int wx, int wy) {
     if (!picking_idle(s)) return;                           /* (the panel is still opening) */
     exit_picking(s);
   }
-  if (leader == 0xFFFF || leader < W_OBJ_POOL || leader >= 0x1C7D) return;
+  if (leader == 0xFFFF || leader < W_OBJ_POOL || leader >= 0x1C7D || leaving(s, leader)) return;
   for (int i = 0; i < R.norders; i++) if (R.orders[i].unit == leader) { drop_order(i); break; }   /* (a new order replaces its old one) */
   if (R.norders >= MAX_ORDERS) return;
   Order *o = &R.orders[R.norders];
@@ -362,7 +366,7 @@ static void order_to(Snes *s, int wx, int wy) {
 
 /* one game step of an order; false when it's over */
 static bool order_exec(Snes *s, Order *o) {
-  if (!unit_listed(s, o->unit, o->type) || ((o->flags & KAW_PATH_FILL_HOLES) && filled(s, o->unit))) {   /* (it died, or filled a hole) */
+  if (!unit_listed(s, o->unit, o->type) || leaving(s, o->unit)) {   /* (it died, went back to the tent or filled a hole) */
     if (!(o->flags & KAW_PATH_FILL_HOLES) || !order_pass_on(s, o)) return false;
     o->at = 0;                                              /* (found again on the route below) */
   }
@@ -547,7 +551,8 @@ int kaw_rts_order_unit(Snes *s, uint16_t unit, int wx, int wy) {
   dp_set(s, DP_LEADER, unit);
   R.refused_frames = 0;
   order_to(s, wx, wy);
-  return R.refused_frames ? 0 : 1;
+  for (int i = 0; i < R.norders; i++) if (R.orders[i].unit == unit) return 1;
+  return 0;
 }
 
 /* (the sandbox's `walk`) the game's own walk command for a unit (1 right, -1

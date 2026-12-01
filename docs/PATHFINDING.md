@@ -205,6 +205,12 @@ untouched (this is only in the mouse & keyboard layer).
   `$08` = `$8000`, `$0E` bit 7: it walks off and is removed) and the order
   goes on with the nearest builder left in the troop. The troop's size isn't
   checked: if it runs out of builders on the way, the order just ends.
+- **Units leaving their troop** (target `$08` with bit 15 set, `$0E` bit 7;
+  tested): sent back to the tent (every troop's first action: `$08` = `$FFFF`;
+  the game walks it home and it can't be cancelled, as in the original), or a
+  builder that filled a hole (`$08` = `$8000`). Their order ends at once (no
+  red cross) and they take no new one. While leaving, the game ignores the
+  walk commands anyway.
 - **Drawing:** the route from the unit's feet through its turns, ladders and
   drops, the ring at the end only; a refused order: a red cross for 1.5 s.
 - **Tests** (level 1, sandbox orders = right clicks): down the ladder to the
@@ -223,5 +229,7 @@ untouched (this is only in the mouse & keyboard layer).
 - Whether builders fill other holes too (a gap over a fatal drop with no
   deadly tiles, a hole wider than the troop): only the deadly-tile case is
   tested and planned for.
-- Unit actions that move units themselves (builders going to a pole,
-  ropes in levels `$0B`-`$15`, pushing) and how they mix with routes.
+- How the other actions mix with routes: builders with their tent action
+  build when they meet a tent pole (the action itself sends them nowhere):
+  what happens when a route passes a pole, or ends on one, is untested.
+  Ropes (levels `$0B`-`$15`) and pushing too.

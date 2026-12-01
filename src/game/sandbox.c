@@ -229,7 +229,7 @@ static void run(Snes *s, const char *cmd) {
   else if (sscanf(cmd, "order:%x:%d:%d", &a, &x0, &y) == 3)
   {
     int k = kaw_rts_order_unit(s, (uint16_t)a, x0, y);
-    say(k > 0 ? "%04X ordered to %d %d" : k == 0 ? "order: %04X to %d %d refused" : "order: %04X (needs mouse & keyboard on)", a, x0, y);
+    say(k > 0 ? "%04X ordered to %d %d" : k == 0 ? "order: %04X to %d %d refused (or it's leaving its troop)" : "order: %04X (needs mouse & keyboard on)", a, x0, y);
   }
   else if (sscanf(cmd, "tiles:%d:%d:%d:%d", &x0, &x1, &y, &y1) == 4) cmd_tiles(s, x0, x1, y, y1);
   else if (sscanf(cmd, "walk:%x:%d", &a, &x0) == 2)

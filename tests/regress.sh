@@ -112,6 +112,7 @@ if [ "$mode" != "--quick" ]; then
   # deadly tiles at x 1144-1159, halted; with their barrels action (the
   # fifth box) they fill it (a builder per column) and the others cross;
   # without it the order is refused
+  recruit_b="-k 1620:195:100:L -k 1624:195:100:- -k 1680:64:208:- -k 1700:64:208:L -k 1704:64:208:-"
   builders="-k 1620:195:100:L -k 1624:195:100:- -k 1680:64:208:- -k 1700:64:208:L -k 1704:64:208:-"
   for u in 1995:1180 1919:1196 1A8D:1212 1ACB:1228 0ACF:1244; do
     builders="$builders -e 1990:move:$u:344 -e 1992:walk:${u%%:*}:0"
@@ -119,6 +120,10 @@ if [ "$mode" != "--quick" ]; then
   barrels="-k 1995:160:208:- -k 2000:160:208:L -k 2004:160:208:-"
   run pf_barrels 300 $pf $builders $barrels -e 2012:order:1995:1100:344 -n 2700
   run pf_no_barrels 300 $pf $builders -e 2012:order:1995:1100:344 -n 2100
+  # a troop sent back to the tent (the first box) on its way to a point: the
+  # game walks it home (right), the order ends at once, a new one is ignored
+  home="-k 2100:32:208:- -k 2105:32:208:L -k 2109:32:208:-"
+  run pf_home 300 $pf $recruit_b -e 2012:order:1995:1700:320 $home -e 2150:order:1995:1700:320 -n 2250
   # an order belongs to its unit: a troop's head walks left (to x 1899, the point's middle 1907, short
   # of the level's pit) and the king is selected while it walks; it must still be halted there
   run rts_order_kept 300 $rts $recruit -k 1990:115:122:R -k 1994:115:122:- -k 2000:230:122:- -k 2003:230:122:L -k 2007:230:122:- -n 2040
@@ -206,6 +211,9 @@ if [ "$mode" != "--quick" ]; then
   rts_check pf_barrels "^rts units: 1A8D@(109[0-9]|110[0-9]) 1ACB@(10[89][0-9]|110[0-9]) 0ACF@(10[89][0-9]|110[0-9]) 091D" "pathfinding: builders with barrels didn't fill the hole and cross it to the point"
   rts_check pf_barrels "^rts orders: 0" "pathfinding: (the builders' order should be over)"
   rts_check pf_no_barrels "^sandbox: order: 1995 to 1100 344 refused" "pathfinding: builders without barrels were ordered over the hole"
+  rts_check pf_home "^rts units: 1995@19[1-2][0-9] " "pathfinding: a troop sent back to the tent during an order didn't head home"
+  rts_check pf_home "^rts orders: 0" "pathfinding: the order of a troop sent back to the tent didn't end"
+  rts_check pf_home "^sandbox: order: 1995 to 1700 320 refused" "pathfinding: a unit going back to the tent took an order"
   rts_check pf_no_barrels "^rts units: 1995@1179 1919@1196 1A8D@1212 1ACB@1228 0ACF@1243 " "pathfinding: builders without barrels moved"
   for n in king early bar; do
     rts_check rts_pick_$n "^rts: leader 091D .* mode 1, panel 0" "unit picking ($n) didn't end with the king selected and the bar showing his actions"

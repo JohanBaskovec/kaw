@@ -64,7 +64,7 @@ bool kaw_rts_on(Snes *s);
  * VBlank in a level, and report through `report`. */
 void kaw_sandbox_install(Snes *s, void (*report)(void *user, const char *line), void *user);
 void kaw_sandbox_command(Snes *s, const char *cmd);
-int kaw_rts_order_unit(Snes *s, uint16_t unit, int wx, int wy);    /* (sandbox: a right click's order: 1, refused 0, -1 RTS off) */
+int kaw_rts_order_unit(Snes *s, uint16_t unit, int wx, int wy);    /* (sandbox: a right click's order: 1, none 0, -1 RTS off) */
 bool kaw_rts_walk_unit(Snes *s, uint16_t unit, int d);              /* (sandbox: the game's walk command) */
 /* the game's pointer isn't drawn (the computer's is over the play area) */
 bool kaw_rts_hide_pointer(Snes *s);
