@@ -6,6 +6,7 @@
  * frames and stay original.
  */
 #include "kaw_util.h"
+#include "kaw_level.h"
 
 /* lda $fe ; dec a ; asl a ; tax */
 static void level_index(Regs *r) {
@@ -30,8 +31,8 @@ void kaw_level_camera_setup(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
   level_index(r);
-  op_lda(r, rd_long(r, 0x03F50C, r->x)); wr_dp(r, DP_CAMERA_X, r->a);
-  op_lda(r, rd_long(r, 0x03F54C, r->x)); wr_dp(r, DP_CAMERA_Y, r->a);
+  op_lda(r, kaw_level_tbl16(s, 0x03F50C, r->x)); wr_dp(r, DP_CAMERA_X, r->a);
+  op_lda(r, kaw_level_tbl16(s, 0x03F54C, r->x)); wr_dp(r, DP_CAMERA_Y, r->a);
   op_lda(r, 0x0001); wr_dp(r, 0x81, r->a);
   op_lda(r, 0x0001); wr_dp(r, 0x63, r->a);
   wr_abs(r, 0x0118, 0, 0);
@@ -48,8 +49,8 @@ void kaw_level_camera_setup(Snes *s) {
   op_lda(r, rd_long(r, 0x0BD968, r->x)); op_tax(r);
   for (int i = 0; i < 4; i++) { op_lda(r, rd_long(r, 0x0BD9A8 + 2 * i, r->x)); nat_w16(s, 0x7F63A1 + 2 * i, r->a); }
   level_index(r);
-  op_lda(r, rd_long(r, 0x0BD528, r->x)); wr_dp(r, 0x55, r->a);
-  op_lda(r, rd_long(r, 0x0BD568, r->x)); wr_dp(r, 0x57, r->a);
+  op_lda(r, kaw_level_tbl16(s, 0x0BD528, r->x)); wr_dp(r, 0x55, r->a);
+  op_lda(r, kaw_level_tbl16(s, 0x0BD568, r->x)); wr_dp(r, 0x57, r->a);
   regs_leave(r);
   nat_rtl(s);
 }
@@ -64,13 +65,13 @@ void kaw_level_tables(Snes *s) {
   wr_dp(r, 0x08, 0);
   op_ldx(r, 0x0000);
   for (;;) {
-    op_lda(r, rd_long(r, 0x0BB288, r->x));
+    op_lda(r, kaw_level_tbl16(s, 0x0BB288, r->x));
     if (f_z(r)) break;
     op_cmp(r, rd_dp(r, DP_LEVEL));
     if (f_z(r)) {
       op_push16(r, r->x);
-      op_lda(r, rd_long(r, 0x0BB28A, r->x)); wr_dp(r, 0x0A, r->a);
-      op_lda(r, rd_long(r, 0x0BB28C, r->x)); wr_dp(r, 0x0C, r->a);
+      op_lda(r, kaw_level_tbl16(s, 0x0BB288, (uint16_t)(r->x + 2))); wr_dp(r, 0x0A, r->a);
+      op_lda(r, kaw_level_tbl16(s, 0x0BB288, (uint16_t)(r->x + 4))); wr_dp(r, 0x0C, r->a);
       op_ldx(r, rd_dp(r, 0x08));
       op_lda(r, rd_dp(r, 0x0A)); nat_w16(s, (0x0007AD + r->x) & 0xFFFFFF, r->a);
       op_lda(r, rd_dp(r, 0x0C)); nat_w16(s, (0x0007BD + r->x) & 0xFFFFFF, r->a);
@@ -214,8 +215,8 @@ void kaw_number_tiles(Snes *s) {
 void kaw_level_entry(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   level_index(r);
-  op_lda(r, rd_long(r, 0x0BB208, r->x)); wr_dp(r, 0xE6, r->a);
-  op_lda(r, rd_long(r, 0x0BB248, r->x)); wr_dp(r, 0xE8, r->a);
+  op_lda(r, kaw_level_tbl16(s, 0x0BB208, r->x)); wr_dp(r, 0xE6, r->a);
+  op_lda(r, kaw_level_tbl16(s, 0x0BB248, r->x)); wr_dp(r, 0xE8, r->a);
   regs_leave(r);
   nat_rtl(s);
 }

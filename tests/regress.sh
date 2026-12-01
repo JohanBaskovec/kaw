@@ -142,6 +142,16 @@ if [ "$mode" != "--quick" ]; then
   run rts_pause 300 $rts -k 1700:128:90:p -k 1704:128:90:- -n 1800
   # the debugging sandbox (docs/SANDBOX.md): the enemies die, a spawned soldier stands on new flat ground
   run sandbox 300 -O -l 1 -G -n 2000 -e 1605:noenemies -e 1610:floor:1700:1900:336 -e 1620:spawn:0504:1880:300 -e 1990:list
+  # level files (docs/EDITOR.md), made with the sandbox (saved first, then played):
+  # level 1 changed (flat ground for the house, a pole, a gold pile), and an empty
+  # level 1 (ground under the tent only, a gold pile)
+  lv="-O -l 1 -G -e 1605:noenemies"
+  "$bin" "$rom" $lv -e 1610:floor:1600:1780:336 -e 1620:pole:1700:320 -e 1620:place:0D38:1650:320:5 \
+    -e 1630:savelevel:"$out/changed.kawlevel" -n 1640 > "$out/level_save.out" 2>&1 || true
+  "$bin" "$rom" $lv -e 1610:newlevel:1:empty -e 1611:floor:1700:2040:344 -e 1612:place:0D38:1800:328:5 \
+    -e 1630:savelevel:"$out/empty.kawlevel" -n 1640 >> "$out/level_save.out" 2>&1 || true
+  run level_changed 300 -O -G -L "$out/changed.kawlevel" -e 1700:poles -e 1700:tiles:1600:1780:328:344 -e 1700:list -n 1701
+  run level_empty 300 -O -G -L "$out/empty.kawlevel" -e 1760:tiles:1600:1720:328:352 -e 1760:list -n 1761
   clicks=""; for f in $(seq 700 40 1100); do clicks="$clicks -k $f:128:112:L -k $((f+3)):128:112:-"; done
   run rts_menu 300 -O -K 2 $clicks -k 1150:80:172:- -k 1200:80:172:L -k 1206:80:172:- -n 1400
 fi
@@ -242,6 +252,16 @@ if [ "$mode" != "--quick" ]; then
   grep -Eq "^sandbox: no more enemies come out; [1-9][0-9]* enemy soldiers die" "$out/sandbox.out" || { echo "sandbox: noenemies didn't kill the enemies"; fail=1; }
   n=$(sed -n '/^sandbox: > list/,$p' "$out/sandbox.out" | grep -c " E$" || true)
   [ "$n" = 1 ] && grep -Eq "^sandbox:   [0-9A-F]{4} x= 1[78][0-9][0-9] y= 320 unit=0008 .* E$" "$out/sandbox.out" || { echo "sandbox: expected only the spawned soldier, standing on the new floor ($n enemies)"; fail=1; }
+  lv_check() {   # NAME PATTERN WHAT
+    grep -Eq "$2" "$out/$1.out" || { echo "level files: $3"; fail=1; }
+  }
+  lv_check level_changed "^sandbox:   pole 2 at 1700 320" "the changed level's new pole isn't in the game's list"
+  lv_check level_changed "^sandbox:  336 #{23}" "the changed level's flat ground isn't in the map"
+  lv_check level_changed "^sandbox:   [0-9A-F]{4} x= 1650 y= 320 unit=[0-9A-F]{4} kind=0016" "the changed level's gold pile isn't there"
+  lv_check level_empty "^sandbox:  344 \.{12}#{3}" "the empty level isn't empty, or its ground is missing"
+  lv_check level_empty "^sandbox:   091D x= 2014 y= 328 .* G$" "the empty level's king isn't standing by the tent"
+  n=$(sed -n '/^sandbox: > list/,$p' "$out/level_empty.out" | grep "^sandbox:   " | grep -vc "kind=0000" || true)
+  [ "$n" = 2 ] || { echo "level files: the empty level should have the king and the gold pile only ($n objects)"; fail=1; }
   [ $fail = 0 ] && echo "sandbox: OK"
 fi
 if [ "$mode" = "--busy" ]; then

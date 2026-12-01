@@ -31,6 +31,13 @@
  *                             its top-left, 16 above the ground): builders
  *                             with their tent action build a tent there
  *   poles                     the level's tent poles
+ *   place:TEMPLATE:X:Y[:GX[:GY]]  an object for the level (spawned now, and
+ *                             in the level saved by savelevel), goal x / y
+ *   entry:X:Y                 the tent (start) for the saved level
+ *   newlevel:BASE[:empty]     start the level saved by savelevel afresh, from
+ *                             level BASE (its map and lists, or an empty map)
+ *   savelevel:PATH            write the level as changed by floor, pole,
+ *                             place, entry (a level file: docs/EDITOR.md)
  *   camera:X:Y                hold the view's top-left at map X, Y
  *   peek:ADDR[:N]             N (default 1) words of WRAM from ADDR (hex,
  *                             bank 7E unless 7Fxxxx)
@@ -43,6 +50,7 @@
 #include <string.h>
 #include "kaw_util.h"
 #include "kaw_path.h"
+#include "kaw_level.h"
 
 #define CODE_GAMEPLAY_WAIT 0x0E822F   /* lda $aa ; cmp #1 ; bcc (the gameplay loop's VBlank wait) */
 #define W_TROOPS W7F(0xFF0D)          /* troops left per unit type (the tent's counts) */
@@ -129,6 +137,25 @@ static void cmd_noenemies(Snes *s) {
 static uint32_t map_at(int col, int row) { return (uint32_t)(row * MAP_COLS + col) * 2; }
 static uint16_t attr(Snes *s, uint16_t tile) { return w16(s, W_TILE_ATTR + ((tile & 0x03FF) << 1)); }
 
+/* the level as changed by the commands, for savelevel: the running level
+ * (the custom level playing, else the game's own) plus the changes */
+static KawLevel g_edit;
+static bool g_editing;
+static KawLevel *edit(Snes *s) {
+  if (!g_editing) {
+    const KawLevel *p = kaw_level_playing();
+    if (p) g_edit = *p;
+    else kaw_level_new(s, &g_edit, w16(s, DP_LEVEL), false);
+    g_editing = true;
+  }
+  return &g_edit;
+}
+static void edit_cell(Snes *s, int c, int r, uint16_t v) {
+  KawLevel *lv = edit(s);
+  lv->map[r * MAP_COLS + c] = v;
+  lv->set[r * MAP_COLS + c] = 1;
+}
+
 static void cmd_floor(Snes *s, int x0, int x1, int y) {
   if (x0 > x1) { int t = x0; x0 = x1; x1 = t; }
   int c0 = x0 / 8, c1 = x1 / 8, r0 = y / 8;
@@ -152,6 +179,7 @@ static void cmd_floor(Snes *s, int x0, int x1, int y) {
       uint16_t t = r < r0 ? empty : r == r0 ? top : fill;
       wram_set(s, W_LEVEL_MAP + map_at(c, r), t);
       wram_set(s, W_MAP_COPY + map_at(c, r), t);
+      edit_cell(s, c, r, t);
     }
   say("floor from x %d to %d at y %d: ground tile %03X (fill %03X), empty %03X", c0 * 8, c1 * 8 + 7, r0 * 8,
       top & 0x3FF, fill & 0x3FF, empty & 0x3FF);
@@ -207,24 +235,26 @@ static void cmd_path(Snes *s, uint16_t o, int px, int py) {
  * 0D:E999. A builder with the tent action standing exactly on a pole, with
  * 3 others there, becomes the tent going up (0D:F860, handler 0E:DC5C); the
  * pole is then taken off the list (x = y = 0) and the old tent goes back to
- * a pole drawn into the map (template 13F8). The pole's picture is map
- * tiles: template 13F8 with its counter at 0 draws it and goes. */
+ * pole drawn into the map (template 13F8, which folds the old tent up). The
+ * pole's picture is map tiles (kaw_level_pole_cells). */
 #define W_POLE_X 0x07AD
 #define W_POLE_Y 0x07BD
 #define W_POLE_SIZE 0x07CF
-#define TEMPLATE_POLE 0x13F8
 
 static void cmd_pole(Snes *s, int x, int y) {
   uint16_t n = w16(s, W_POLE_SIZE);
-  if (n >= 16) { say("pole: the level has 8 poles already"); return; }
+  KawLevel *lv = edit(s);
+  if (n >= 16 || !kaw_level_add_pole(s, lv, x, y)) { say("pole: the level has 8 poles already"); return; }
   wram_set(s, W_POLE_X + n, (uint16_t)x);
   wram_set(s, W_POLE_Y + n, (uint16_t)y);
   wram_set(s, W_POLE_SIZE, (uint16_t)(n + 2));
-  Cpu *c = &s->cpu;
-  dp_set(s, 0x08, (uint16_t)x);
-  dp_set(s, 0x0A, (uint16_t)y);
-  c->x = TEMPLATE_POLE;
-  nat_call_near(s, 0xB7E5);                       /* (its picture) */
+  KawLevelCell cell[10];                              /* (its picture, now) */
+  int nc = kaw_level_pole_cells(s, lv->base, x, y, cell);
+  for (int i = 0; i < nc; i++)
+    if (cell[i].col >= 0 && cell[i].col < MAP_COLS && cell[i].row >= 0 && cell[i].row < MAP_ROWS) {
+      wram_set(s, W_LEVEL_MAP + map_at(cell[i].col, cell[i].row), cell[i].tile);
+      wram_set(s, W_MAP_COPY + map_at(cell[i].col, cell[i].row), cell[i].tile);
+    }
   say("pole %u at %d %d", n / 2u, x, y);
 }
 
@@ -237,17 +267,41 @@ static void cmd_poles(Snes *s) {
   }
 }
 
-static void cmd_spawn(Snes *s, uint16_t tmpl, int x, int y) {
+static uint16_t cmd_spawn(Snes *s, uint16_t tmpl, int x, int y);
+
+static void cmd_place(Snes *s, uint16_t tmpl, int x, int y, int gx, int gy) {
+  KawLevel *lv = edit(s);
+  if (lv->nobj >= KAW_LEVEL_MAX_OBJS) { say("place: the level has %d objects already", lv->nobj); return; }
+  lv->obj[lv->nobj++] = (KawLevelObj){ (uint16_t)x, (uint16_t)y, (uint16_t)gx, (uint16_t)gy, tmpl, -1 };
+  uint16_t o = cmd_spawn(s, tmpl, x, y);
+  if (o != 0xFFFF) { obj_set(s, o, OBJ_GOAL_X, (uint16_t)gx); obj_set(s, o, OBJ_GOAL_Y, (uint16_t)gy); }
+}
+
+static void cmd_savelevel(Snes *s, const char *path) {
+  static uint8_t buf[KAW_LEVEL_CELLS * 2 + 4096];
+  size_t n = kaw_level_save(edit(s), buf, sizeof buf);
+  FILE *f = n ? fopen(path, "wb") : NULL;
+  if (!f) { say("savelevel: can't write %s", path); return; }
+  fwrite(buf, 1, n, f);
+  fclose(f);
+  const KawLevel *lv = edit(s);
+  int cells = 0;
+  for (int i = 0; i < KAW_LEVEL_CELLS; i++) cells += lv->set[i];
+  say("savelevel: %s (%zu bytes: base level %d, %d cells, %d objects, %d poles)", path, n, lv->base, cells, lv->nobj, lv->npole);
+}
+
+static uint16_t cmd_spawn(Snes *s, uint16_t tmpl, int x, int y) {
   Cpu *c = &s->cpu;
   dp_set(s, 0x08, (uint16_t)x);
   dp_set(s, 0x0A, (uint16_t)y);
   c->x = tmpl;
   nat_call_near(s, 0xB7E5);                       /* the object, and its unit type when it's a unit */
   uint16_t o = c->x == 0xFFFF ? dp_get(s, 0x59) : c->x;
-  if (o < W_OBJ_POOL || o >= 0x1C7D) { say("spawn %04X: no object (the pool is full?)", tmpl); return; }
+  if (o < W_OBJ_POOL || o >= 0x1C7D) { say("spawn %04X: no object (the pool is full?)", tmpl); return 0xFFFF; }
   obj_set(s, o, OBJ_X, (uint16_t)x);
   obj_set(s, o, OBJ_Y, (uint16_t)y);
   say("spawned %04X from template %04X at %d %d (unit %04X)", o, tmpl, x, y, obj_get(s, o, OBJ_UNIT));
+  return o;
 }
 
 static void run(Snes *s, const char *cmd) {
@@ -285,6 +339,24 @@ static void run(Snes *s, const char *cmd) {
   }
   else if (sscanf(cmd, "floor:%d:%d:%d", &x0, &x1, &y) == 3) cmd_floor(s, x0, x1, y);
   else if (sscanf(cmd, "spawn:%x:%d:%d", &a, &x0, &y) == 3) cmd_spawn(s, (uint16_t)a, x0, y);
+  else if (!strncmp(cmd, "place:", 6)) {
+    int gx = 0, gy = 0;
+    if (sscanf(cmd, "place:%x:%d:%d:%d:%d", &a, &x0, &y, &gx, &gy) >= 3) cmd_place(s, (uint16_t)a, x0, y, gx, gy);
+    else say("place: TEMPLATE:X:Y[:GX[:GY]]");
+  }
+  else if (sscanf(cmd, "entry:%d:%d", &x0, &y) == 2) {
+    KawLevel *lv = edit(s);
+    lv->entry_x = (uint16_t)x0; lv->entry_y = (uint16_t)y;
+    say("entry (the tent) for the saved level: %d %d", x0, y);
+  }
+  else if (!strncmp(cmd, "savelevel:", 10)) cmd_savelevel(s, cmd + 10);
+  else if (sscanf(cmd, "newlevel:%d", &x0) == 1) {
+    bool empty = strstr(cmd, ":empty") != NULL;
+    if (x0 < 1 || x0 > 32) { say("newlevel: level 1-32"); return; }
+    kaw_level_new(s, &g_edit, x0, empty);
+    g_editing = true;
+    say("new level from level %d%s", x0, empty ? ", empty" : "");
+  }
   else if (sscanf(cmd, "move:%x:%d:%d", &a, &x0, &y) == 3) {
     if (a >= W_OBJ_POOL && a < 0x1C7D) { obj_set(s, (uint16_t)a, OBJ_X, (uint16_t)x0); obj_set(s, (uint16_t)a, OBJ_Y, (uint16_t)y); say("%04X moved to %d %d", a, x0, y); }
     else say("move: %04X isn't an object", a);

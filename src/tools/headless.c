@@ -15,6 +15,8 @@
  *                        move 2 counts a frame
  *     -M FRAME           plug the mouse in at FRAME (a joypad until then)
  *     -a PATH.raw        dump audio (stereo s16le, 32 kHz)
+ *     -L PATH            play this level file (docs/EDITOR.md): its base
+ *                        level is started as with -l
  *     -l LEVEL           start this level ($FE value, e.g. 1 = Real World 1) when
  *                        the game is started (press Start from frame 700)
  *     -p PATH[:FRAME]    write a CPU profile (master cycles per ROM offset, binary
@@ -67,6 +69,7 @@
 #include "sha256.h"
 #include "snes.h"
 #include "kaw_game.h"
+#include "kaw_level.h"
 
 typedef struct { int frame; char path[512]; } Shot;
 
@@ -105,6 +108,7 @@ static void on_trace(void *user, const char *line) {
  * anything reads it (the entry point, 0D:F0E3, reads it before the level
  * intro does), as tools/trace/scripts/warp.lua does */
 static int warp_level;
+static const char *level_path;
 static void warp_hook(Snes *s, void *user) {
   (void)user;
   snes_wram(s)[0xFE] = (uint8_t)warp_level;
@@ -216,6 +220,7 @@ int main(int argc, char **argv) {
     }
     else if (!strcmp(argv[i], "-x") && i + 1 < argc) speed = atof(argv[++i]);
     else if (!strcmp(argv[i], "-l") && i + 1 < argc) warp_level = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "-L") && i + 1 < argc) level_path = argv[++i];
     else if (!strcmp(argv[i], "-R") && i + 1 < argc) random_seed = (unsigned)atoi(argv[++i]);
     else if (!strcmp(argv[i], "-p") && i + 1 < argc) {
       profile_path = argv[++i];
@@ -250,6 +255,18 @@ int main(int argc, char **argv) {
   if (wide) kaw_wide_set(s, wide);
   else if (nzooms || mouse_view > 0 || rts_from) kaw_wide_install(s);  /* zoom renders need the game layer (and rts.c hides the pointer through it) */
   if (nsandbox) kaw_sandbox_install(s, on_sandbox, NULL);
+  if (level_path) {
+    static KawLevel lv;
+    FILE *f = fopen(level_path, "rb");
+    static uint8_t buf[1 << 17];
+    size_t n = f ? fread(buf, 1, sizeof buf, f) : 0;
+    if (f) fclose(f);
+    const char *why = "can't read it";
+    if (!n || !kaw_level_load(s, &lv, buf, n, &why)) { fprintf(stderr, "%s: %s\n", level_path, why); return 1; }
+    kaw_level_play(s, &lv);
+    warp_level = lv.base;
+    printf("level file: %s, base level %d\n", lv.name, lv.base);
+  }
   if (warp_level) {
     static const uint32_t after_reset[] = { 0x0E8066, 0x0E8128, 0x0E8184, 0x0EED66 };
     for (int k = 0; k < 4; k++) snes_set_exec_hook(s, after_reset[k], warp_hook, NULL);

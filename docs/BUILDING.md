@@ -137,6 +137,7 @@ npx wrangler deploy                # Workers (uses wrangler.jsonc)
 ./build/kaw-headless rom/kaw.sfc -D 1350:mem.bin ...        # dump WRAM, VRAM, CGRAM, OAM after a frame
 ./build/kaw-headless rom/kaw.sfc -O -l 1 -G -K 1600 -k 1700:150:108:R -k 1704:150:108:- ...   # mouse & keyboard: right click
 ./build/kaw-headless rom/kaw.sfc -O -l 1 -G -e 1605:noenemies -e 1700:list ...   # the sandbox (docs/SANDBOX.md)
+./build/kaw-headless rom/kaw.sfc -O -G -L my.kawlevel ...                          # play a level file (docs/EDITOR.md)
 ```
 
 ## Tests

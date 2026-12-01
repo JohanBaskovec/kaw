@@ -2,6 +2,7 @@
  * Loading and setup routines, as plain C.
  */
 #include "kaw_game.h"
+#include "kaw_level.h"
 
 /* 04:B6C0 (jsr, a screen script step; X = the script cursor W_SCRIPT_CURSOR):
  * copy a block to VRAM (at the address already set): source = 24-bit
@@ -335,28 +336,28 @@ void kaw_level_units(Snes *s) {
   wram_set(s, W_WAVE_INDEX, 0); wram_set(s, W_WAVE_LAST, 0); wram_set(s, W_SPAWNED, 0);
   for (uint16_t x = 0;; x = (uint16_t)(x + 6)) {           /* waves */
     dp_set(s, 0x45, x);
-    uint16_t lv = nat_r16(s, 0x0BAA82u + x);
+    uint16_t lv = kaw_level_tbl16(s, 0x0BAA82u, x);
     if (!lv) break;
     if (lv != dp_get(s, DP_LEVEL)) continue;
     uint16_t n = dp_get(s, 0x08);
     if (n == 0x28) break;
-    dp_set(s, 0x0A, nat_r16(s, 0x0BAA84u + x));
-    dp_set(s, 0x0C, nat_r16(s, 0x0BAA86u + x));
+    dp_set(s, 0x0A, kaw_level_tbl16(s, 0x0BAA82u, (uint16_t)(x + 2)));
+    dp_set(s, 0x0C, kaw_level_tbl16(s, 0x0BAA82u, (uint16_t)(x + 4)));
     wram_set(s, W_WAVE_TEMPLATE + n, dp_get(s, 0x0A));
     wram_set(s, W_WAVE_LEFT + n, dp_get(s, 0x0C));
     dp_set(s, 0x08, (uint16_t)(n + 2));
   }
   wram_set(s, W_WAVE_LAST, (uint16_t)(dp_get(s, 0x08) - 2));
-  wram_set(s, W_SPAWNED_MAX, nat_r16(s, 0x0BA9C2u + (uint16_t)((dp_get(s, DP_LEVEL) - 1) << 1)));
+  wram_set(s, W_SPAWNED_MAX, kaw_level_tbl16(s, 0x0BA9C2u, (uint16_t)((dp_get(s, DP_LEVEL) - 1) << 1)));
   wram_set(s, 0xF340, 1); wram_set(s, 0xF342, 1); wram_set(s, 0xF344, 1); wram_set(s, 0xF346, 0x0304);
   for (uint16_t x = 8; x != 0x28; x += 2) wram_set(s, (uint32_t)(0xF340 + x), 0);
   uint16_t x = 0;
   for (;;) {                                               /* units */
-    c->a = nat_r16(s, 0x0BB670u + x);
+    c->a = kaw_level_tbl16(s, 0x0BB670u, x);
     if (!c->a) break;
     if (c->a == dp_get(s, DP_LEVEL)) {
       dp_set(s, DP_CUR_OBJ, x);
-      uint16_t t = nat_r16(s, 0x0BB67Au + x);
+      uint16_t t = kaw_level_tbl16(s, 0x0BB670u, (uint16_t)(x + 10));
       dp_set(s, 0x08, t);
       c->a = c->x = t;
       nat_call_long(s, 0x0EBF7D);
@@ -377,10 +378,10 @@ void kaw_level_units(Snes *s) {
         static const uint16_t to[7] = { 0xF228, 0xF250, 0xF278, 0xF2A0, 0xF2C8, 0xF2F0, 0xF318 };
         for (int i = 0; i < 7; i++) wram_set(s, (uint32_t)(to[i] + slot), nat_r16(s, 0x049ED6u + t + 2 * i));
       }
-      obj_set(s, o, OBJ_X, nat_r16(s, 0x0BB672u + x));
-      obj_set(s, o, OBJ_Y, nat_r16(s, 0x0BB674u + x));
-      obj_set(s, o, OBJ_GOAL_X, nat_r16(s, 0x0BB676u + x));
-      obj_set(s, o, OBJ_GOAL_Y, nat_r16(s, 0x0BB678u + x));
+      obj_set(s, o, OBJ_X, kaw_level_tbl16(s, 0x0BB670u, (uint16_t)(x + 2)));
+      obj_set(s, o, OBJ_Y, kaw_level_tbl16(s, 0x0BB670u, (uint16_t)(x + 4)));
+      obj_set(s, o, OBJ_GOAL_X, kaw_level_tbl16(s, 0x0BB670u, (uint16_t)(x + 6)));
+      obj_set(s, o, OBJ_GOAL_Y, kaw_level_tbl16(s, 0x0BB670u, (uint16_t)(x + 8)));
       obj_set(s, o, OBJ_UNIT, dp_get(s, 0x0C));
       obj_set(s, o, OBJ_STATE, 1);
       x = dp_get(s, DP_CUR_OBJ);

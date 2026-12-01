@@ -30,7 +30,11 @@ routines can be called the way it calls them. Each prints what it did
 | `order:OBJ:X:Y` | The unit becomes the leader and gets a right click's order to map X, Y, or says it's refused (needs mouse & keyboard on: `kaw-headless -K`) |
 | `walk:OBJ:D` | The game's own walk command for the unit, no route: D = 1 right, -1 left, 0 halt |
 | `path:OBJ:X:Y` | The route the planner finds for the unit to map X, Y (`docs/PATHFINDING.md`), or why there's none; for builders with barrels, `fill` moves over holes |
-| `pole:X:Y` | A tent pole at map X, Y (a unit's position there: 16 pixels above the ground). Builders with their tent action that walk onto it, 4 or more, build the tent there. At most 8 poles in a level |
+| `pole:X:Y` | A tent pole at map X, Y (a unit's position there: 16 pixels above the ground), with its picture in the map (`docs/EDITOR.md`). Builders with their tent action that walk onto it, 4 or more, build the tent there. At most 8 poles in a level |
+| `place:TEMPLATE:X:Y[:GX[:GY]]` | An object for the level: spawned now, and in the level `savelevel` writes; GX, GY = its goal fields (e.g. a gold pile's amount) |
+| `entry:X:Y` | The tent (the start) of the level `savelevel` writes |
+| `newlevel:BASE[:empty]` | Start the level `savelevel` writes afresh from level BASE: its map and lists, or an empty map and none |
+| `savelevel:PATH` | Write the level as changed by `floor`, `pole`, `place`, `entry` (from the running level: the custom level playing, else the game's own) as a level file, played by `kaw-headless -L PATH` |
 | `poles` | The level's tent poles (and the ones built on) |
 | `camera:X:Y` | Hold the view's top-left at map X, Y (for screenshots: `-s FRAME:FILE.png`) |
 | `peek:ADDR[:N]` | N words (default 1, at most 16) of WRAM from ADDR (hex; bank `7E` unless `7Fxxxx`) |
