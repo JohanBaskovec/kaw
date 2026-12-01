@@ -150,6 +150,19 @@ void kaw_turn_right(Snes *s);         /* 04:C055 */
 void kaw_turn_left(Snes *s);          /* 04:C09E */
 void kaw_joypad_right(Snes *s);       /* 04:C029 */
 void kaw_joypad_left(Snes *s);        /* 04:C034 */
+void kaw_script_advance(Snes *s);      /* 0E:E5F2 */
+void kaw_script_pick(Snes *s);         /* 0E:E5FC */
+void kaw_script_wait(Snes *s);         /* 0E:E614 */
+void kaw_script_state2(Snes *s);       /* 0E:E649 */
+void kaw_script_state3(Snes *s);       /* 0E:E651 */
+void kaw_script_leader(Snes *s);       /* 0E:E666 */
+void kaw_script_text(Snes *s);         /* 0E:E710 */
+void kaw_script_vblank(Snes *s);       /* 0E:E777 */
+void kaw_script_up(Snes *s);           /* 0E:E78A */
+void kaw_script_down(Snes *s);         /* 0E:E7A8 */
+void kaw_script_call(Snes *s);         /* 0E:E7C3 */
+void kaw_script_return(Snes *s);       /* 0E:E7F0 */
+void kaw_clear_text_long(Snes *s);    /* 0E:E75B */
 void kaw_joypad_actions(Snes *s);     /* 04:C48D */
 void kaw_camera_pick(Snes *s);        /* 04:C5C7 */
 bool kaw_input_frame_guard(Snes *s);
