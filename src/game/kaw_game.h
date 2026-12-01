@@ -167,6 +167,7 @@ void kaw_joypad_left(Snes *s);        /* 04:C034 */
 void kaw_make_king(Snes *s);          /* 0E:BCF1 */
 void kaw_tiles_free(Snes *s);         /* 0E:B764 */
 void kaw_spawn_typed(Snes *s);        /* 0E:B7E5 */
+void kaw_unit_leave(Snes *s);         /* 0E:8D67 */
 void kaw_script_advance(Snes *s);      /* 0E:E5F2 */
 void kaw_script_pick(Snes *s);         /* 0E:E5FC */
 void kaw_script_wait(Snes *s);         /* 0E:E614 */

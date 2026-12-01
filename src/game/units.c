@@ -468,3 +468,54 @@ static void spawn_typed(Regs *r) {
   op_lda(r, 0x0001); wr_f(r, r->x, 0x12, r->a);
 }
 void kaw_spawn_typed(Snes *s) { Regs rr = regs_enter(s), *r = &rr; spawn_typed(r); regs_leave(r); nat_rts(s); }
+
+/* 0E:8D67 (jsr, X = a unit leaving): the unit following it in its type's
+ * group (slots DB $0739 + the type's base $0731, from 10 down) that has
+ * this one as its target ($08) gets this one's target instead (dp $0C =
+ * it); then the unit's own slot is cleared, the type's count (DB $0729)
+ * goes down, and when it reaches 0 the type's state (DB $0721) is -1, the
+ * type goes onto the free list (7F:645F, count 7F:645D), dp $06 = 1 and
+ * 7F:65E3 + $41. A target of $8000 or -1 for the follower and the type's
+ * last unit (never seen) hand over. */
+static bool unit_leave(Regs *r) {
+  op_push16(r, r->x);
+  wr_dp(r, 0x0C, 0);
+  op_lda(r, rd_f(r, r->x, 0x08)); wr_dp(r, 0x0A, r->a);
+  wr_dp(r, 0x0E, r->x);
+  op_lda(r, 0x000A); wr_dp(r, 0x08, r->a);
+  for (;;) {
+    op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); op_tay(r);
+    op_lda(r, rd_dp(r, 0x08)); op_clc(r); op_adc(r, rd_abs(r, 0x0731, r->y)); op_tay(r);
+    op_lda(r, rd_abs(r, 0x0739, r->y));
+    if (!f_n(r)) {
+      op_tax(r);
+      op_lda(r, rd_f(r, r->x, 0x08)); op_cmp(r, rd_dp(r, 0x0E));
+      if (f_z(r)) {
+        op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x08, r->a);
+        wr_dp(r, 0x0C, r->x);
+        op_ldx(r, rd_dp(r, 0x0E));
+        op_lda(r, rd_f(r, r->x, 0x08)); op_cmp(r, 0x8000);
+        if (!f_z(r)) op_cmp(r, 0xFFFF);
+        if (f_z(r)) { regs_leave(r); r->s->cpu.pc = 0x8DA2; return false; }   /* (never seen: original) */
+        break;
+      }
+    }
+    op_lda(r, rd_dp(r, 0x08)); op_lda(r, (uint16_t)(r->a - 1)); op_lda(r, (uint16_t)(r->a - 1));
+    wr_dp(r, 0x08, r->a);
+    if (f_n(r)) break;
+  }
+  op_ldx(r, op_pull16(r));                                   /* 8DB6 */
+  op_lda(r, rd_f(r, r->x, 0x20)); wr_dp(r, 0x08, r->a);
+  op_and(r, 0x00FF); op_tay(r);
+  op_lda(r, rd_dp(r, 0x08)); op_lda(r, (uint16_t)((r->a >> 8) | (r->a << 8)));   /* xba */
+  op_and(r, 0x00FF); op_clc(r); op_adc(r, rd_abs(r, 0x0731, r->y)); op_tay(r);
+  op_lda(r, 0xFFFF); wr_abs(r, 0x0739, r->y, r->a);
+  op_lda(r, rd_dp(r, 0x08)); op_and(r, 0x00FF); op_tay(r);
+  op_lda(r, (uint16_t)(rd_abs(r, 0x0729, r->y) - 1)); wr_abs(r, 0x0729, r->y, r->a);
+  if (!f_z(r)) return true;
+  regs_leave(r); r->s->cpu.pc = 0x8DDF; return false;        /* (the type's last unit: never seen, original) */
+}
+void kaw_unit_leave(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  if (unit_leave(r)) { regs_leave(r); nat_rts(s); }
+}
