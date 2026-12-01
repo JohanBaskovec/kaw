@@ -420,3 +420,51 @@ static void make_king(Regs *r) {
   op_lda(r, rd_dp(r, 0x0C)); nat_w16(r->s, (0x7EF318 + r->x) & 0xFFFFFF, r->a);
 }
 void kaw_make_king(Snes *s) { Regs rr = regs_enter(s), *r = &rr; make_king(r); regs_leave(r); nat_rts(s); }
+
+/* 0E:B764 (jsr): whether the 2 x 2 map tiles at map pixel dp $08 - 4,
+ * $0A (the map at 7E:2200 from that row: 7E:2000 + 1 row) are free: the
+ * four tile words into dp $BE, $C0 (row), $C2, $BC (row below); A = 0 when
+ * none has attribute bits 0-1 (7E:E100), else -1. */
+static void tiles_free(Regs *r) {
+  wr_abs(r, 0x1C7D, 0, 0);
+  op_lda(r, rd_dp(r, 0x0A)); op_lsr(r); op_lsr(r); op_and(r, 0x00FE); wr_abs(r, 0x1C7E, 0, r->a);
+  op_lda(r, rd_dp(r, 0x08)); op_lsr(r); op_lsr(r); op_lda(r, (uint16_t)(r->a - 1));
+  op_and(r, 0x01FE); op_ora(r, rd_abs(r, 0x1C7D, 0)); op_clc(r); op_adc(r, 0x2200); op_tay(r);
+  op_lda(r, rd_abs(r, 0x0000, r->y)); wr_dp(r, 0xBE, r->a);
+  op_lda(r, rd_abs(r, 0x0002, r->y)); wr_dp(r, 0xC0, r->a);
+  op_lda(r, rd_abs(r, 0x0200, r->y)); wr_dp(r, 0xC2, r->a);
+  op_lda(r, rd_abs(r, 0x0202, r->y)); wr_dp(r, 0xBC, r->a);
+  static const uint8_t tile[4] = { 0xBE, 0xC0, 0xC2, 0xBC };
+  for (int i = 0; i < 4; i++) {
+    op_lda(r, rd_dp(r, tile[i])); op_and(r, 0x03FF); op_asl(r); op_tay(r);
+    op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x0003);
+    if (!f_z(r)) { op_lda(r, 0xFFFF); return; }
+  }
+  op_lda(r, 0x0000);
+}
+void kaw_tiles_free(Snes *s) { Regs rr = regs_enter(s), *r = &rr; tiles_free(r); regs_leave(r); nat_rts(s); }
+
+/* 0E:B7E5 (jsr, X = an object template whose unit type is wanted): the
+ * object (0E:BD56); then the unit type (8, 10 .. 18) whose record (7E:F340)
+ * is that template becomes its type ($20), $12 = 1. None: X = -1. */
+static void spawn_typed(Regs *r) {
+  wr_dp(r, 0x0E, r->x);
+  jsr_keep(r, 0xBD56);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (f_z(r)) return;
+  wr_dp(r, 0x59, r->x);
+  op_ldx(r, 0x0008);
+  for (;;) {
+    wr_dp(r, 0x0C, r->x);
+    op_lda(r, rd_long(r, 0x7EF340, r->x)); op_cmp(r, rd_dp(r, 0x0E));
+    if (f_z(r)) break;
+    op_ldx(r, (uint16_t)(r->x + 1)); op_ldx(r, (uint16_t)(r->x + 1));
+    op_cmp_v(r, r->x, 0x0014);
+    if (f_z(r)) { op_ldx(r, 0xFFFF); return; }
+  }
+  op_lda(r, rd_dp(r, 0x0C));
+  op_ldx(r, rd_dp(r, 0x59));
+  wr_f(r, r->x, 0x20, r->a);
+  op_lda(r, 0x0001); wr_f(r, r->x, 0x12, r->a);
+}
+void kaw_spawn_typed(Snes *s) { Regs rr = regs_enter(s), *r = &rr; spawn_typed(r); regs_leave(r); nat_rts(s); }
