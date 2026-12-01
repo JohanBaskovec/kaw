@@ -43,6 +43,7 @@ typedef struct {
   uint8_t large;
   uint8_t fixed;                /* screen-fixed (status bar, cursor), not part of the world */
   uint8_t drawn;                /* the game drew it (inside its -18..253 x 0..169 window) */
+  uint8_t place;                /* 0 by its y, 1 the world, 2 the status bar (the mouse pointer) */
 } Spr;
 
 typedef struct {
@@ -59,6 +60,8 @@ typedef struct {
   /* lists in use since the last OAM upload */
   SnesViewSprite world[MAX_SPRITES], hud[64];
   int nworld, nhud;
+  /* the mouse pointer kept out of the game's own sprites (until the upload) */
+  uint16_t hidden, hidden_x, hidden_draw;
 } Wide;
 
 static Wide *g_wide;            /* one machine per process (the front ends run one) */
@@ -93,6 +96,7 @@ static void add(Wide *k, int x, int y, uint16_t tile, int large, bool fixed, boo
   e->large = (uint8_t)(large & 1);
   e->fixed = fixed;
   e->drawn = drawn;
+  e->place = 0;
 }
 
 /* the window 0F:F400 draws (relative to the camera) */
@@ -109,10 +113,19 @@ static void collect_object(Wide *k, uint16_t obj) {
   if (list) {
     uint32_t base = (wr16(s, obj + OBJ_ATTR) & ATTR_PART_TABLE) ? 0x0093B3 : 0x00BE66;
     bool fixed = wr16(s, obj + OBJ_DRAW) & 0x0040;
+    bool hud, pointer = fixed && obj == wr16(s, W_MOUSE_POINTER) && kaw_mouse_wide(s, &hud);
     for (uint16_t x = list;; x = (uint16_t)(x + 9)) {
       uint16_t flags = rom16(s, base + x) & 0x1F;
       if (!flags) { own = rom16(s, 0x0093B3 + x) & 0x0040; break; }
       int large = rom16(s, base + 7 + x);
+      if (pointer) {
+        /* the mouse pointer over the whole window (mouse.c): its full
+         * position, in the play view or on the status bar */
+        int sx = ox + (int8_t)snes_peek(s, 0x00BE67 + x), sy = oy + (int8_t)snes_peek(s, 0x00BE69 + x);
+        add(k, sx, sy, rom16(s, 0x00BE6B + x), large, true, true);
+        k->pending[k->npending - 1].place = hud ? 2 : 1;
+        continue;
+      }
       if (fixed) {
         /* F55F: screen position, 8 bits, offsets always from $BE66 */
         int sx = (uint8_t)(rom16(s, 0x00BE67 + x) + ox), sy = (uint8_t)(rom16(s, 0x00BE69 + x) + oy);
@@ -149,6 +162,22 @@ static void on_sprites_built(Snes *s, void *user) {
     for (uint16_t i = 0x0A; i >= 2; i -= 2) collect_object(k, wr16(s, W_ACTIVE_LIST + i));
     for (uint16_t i = (uint16_t)(end - 2); i >= 0x0C && i < end; i -= 2) collect_object(k, wr16(s, W_ACTIVE_LIST + i));
   }
+  /* the mouse pointer over the play view is drawn from the list above; the
+   * game's own sprites of it (8-bit positions) would land on the status bar
+   * (whose lower part comes from the game's frame): until the sprites are
+   * uploaded, it's made an ordinary object far to the right, which the
+   * sprite pass culls */
+  bool hud;
+  uint16_t p = wr16(s, W_MOUSE_POINTER);
+  if (kaw_mouse_wide(s, &hud) && !hud && p >= W_OBJ_POOL && p < 0x2000 && !k->hidden) {
+    uint8_t *w = snes_wram(s);
+    k->hidden = p;
+    k->hidden_x = wr16(s, p + OBJ_X);
+    k->hidden_draw = wr16(s, p + OBJ_DRAW);
+    uint16_t x = (uint16_t)(wr16(s, DP_CAMERA_X) + 0x4000), d = (uint16_t)(k->hidden_draw & ~0x0040);
+    w[p + OBJ_X] = x & 0xFF; w[p + OBJ_X + 1] = x >> 8;
+    w[p + OBJ_DRAW] = d & 0xFF; w[p + OBJ_DRAW + 1] = d >> 8;
+  }
 }
 
 /* the game draws x in -18..253 (0F:F40F / F4DF); the margins get the rest */
@@ -160,6 +189,13 @@ static bool in_margin(Wide *k, int x) {
  * lists change with it */
 static void on_oam_upload(Snes *s, void *user) {
   Wide *k = user;
+  if (k->hidden) {                               /* the mouse pointer back as it was */
+    uint8_t *w = snes_wram(s);
+    uint16_t p = k->hidden;
+    w[p + OBJ_X] = k->hidden_x & 0xFF; w[p + OBJ_X + 1] = k->hidden_x >> 8;
+    w[p + OBJ_DRAW] = k->hidden_draw & 0xFF; w[p + OBJ_DRAW + 1] = k->hidden_draw >> 8;
+    k->hidden = 0;
+  }
   if (!in_gameplay(s)) k->valid = false;
   if (k->valid) {
     /* the BG2 rows were just uploaded: check that they are the map window we
@@ -184,7 +220,7 @@ static void on_oam_upload(Snes *s, void *user) {
   for (int i = 0; i < k->npending; i++) {
     const Spr *e = &k->pending[i];
     SnesViewSprite v = { e->x, e->y, e->attr, e->large };
-    if (e->fixed && e->y >= HUD_SPRITE_Y) { if (k->nhud < 64) k->hud[k->nhud++] = v; continue; }
+    if (e->place == 2 || (!e->place && e->fixed && e->y >= HUD_SPRITE_Y)) { if (k->nhud < 64) k->hud[k->nhud++] = v; continue; }
     k->world[k->nworld++] = v;
     if (!e->fixed && !e->drawn && in_margin(k, e->x) && (uint16_t)e->y < 0xAA && nm < SNES_WIDE_SPRITES_MAX)
       margin[nm++] = (SnesSprite){ e->x, (uint8_t)e->y, e->attr, e->large };

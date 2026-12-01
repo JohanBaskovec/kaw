@@ -591,6 +591,7 @@ static void draw_zoomed(SDL_FRect fr, float par) {
   /* where the view goes (the followed point stays put, kept inside the level) */
   double fw = fr.w / (s1 * par), gx0, gy0;
   kaw_zoom_view(app.snes, app.zoom, app.cam_x, app.cam_y, fw, &gx0, &gy0);
+  kaw_mouse_view(app.snes, true, gx0, gy0, app.zoom, fw);   /* the pointer goes anywhere in it */
   double gx1 = gx0 + fr.w / sh, gy1 = gy0 + fr.h / sv;
   int ix0 = (int)SDL_floor(gx0), iy0 = (int)SDL_floor(gy0);
   int iw = (int)SDL_ceil(gx1) - ix0, ih = (int)SDL_ceil(gy1) - iy0;
@@ -671,9 +672,11 @@ static void draw_frame(void) {
      * (then the original picture is shown as it is) */
     bool zoomed = zoom_step(ddt) && (app.wide != WIDE_OFF || app.zoom != 1.0f || app.zoom_target != 1.0f);
     if (zoomed) draw_zoomed(dst, par);
-    else SDL_RenderTexture(app.renderer, app.texture, &src, &dst);
-    /* for the mouse: how big a game pixel is on screen */
-    app.game_px_y = dst.h / SNES_HEIGHT * (zoomed ? app.zoom : 1.0f);
+    else { SDL_RenderTexture(app.renderer, app.texture, &src, &dst); kaw_mouse_view(app.snes, false, 0, 0, 1, 0); }
+    /* for the mouse: how big a game pixel is on screen (at zoom 1: over the
+     * zoomed view the pointer moves in the frame, at the same speed whatever
+     * the zoom) */
+    app.game_px_y = dst.h / SNES_HEIGHT;
     app.game_px_x = app.game_px_y * par;
     if (app.message[0] && SDL_GetTicksNS() < app.message_until) {
       SDL_SetRenderScale(app.renderer, 2, 2);

@@ -82,6 +82,14 @@ r=$("$bin" "$rom" -O -G -n 2450 -i 2000:S -i 2004:- -i 2100:D -i 2200:- -i 2210:
 echo "$r" | grep -q "screen 0," || { echo "menus: Main menu didn't go back to the main menu ($r)"; fail=1; }
 r=$("$bin" "$rom" -O -G -n 3000 -i 2000:S -i 2004:- -i 2100:D -i 2200:- -i 2210:A -i 2214:- -i 2500:S -i 2504:- -i 2700:S -i 2704:- -i 2740:S -i 2744:-)
 echo "$r" | grep -q "in a level 1" || { echo "menus: no new game after Main menu ($r)"; fail=1; }
+# the mouse: a click on the status bar's last action box pauses; over the
+# zoomed view (-V) the pointer reaches the window's corners, beside the status
+# bar too (docs/MOUSE.md)
+r=$("$bin" "$rom" -O -l 1 -G -M 1600 -n 1900 -i 1610:DR -i 1720:- -i 1750:A -i 1752:-)
+echo "$r" | grep -q "screen 61952" || { echo "mouse: the last action box didn't open the pause menu ($r)"; fail=1; }
+"$bin" "$rom" -O -l 1 -G -W 64 -V 0.5 -M 1600 -n 2400 -i 1610:L -i 2000:D -i 2300:- -D 2400:"$out/mouse_wide.bin" > /dev/null 2>&1
+read -r px py <<< "$(od -An -td2 -j $((0x1FBD)) -N 4 "$out/mouse_wide.bin")"
+[ "${px:-0}" -lt -300 ] && [ "${py:-0}" -gt 230 ] || { echo "mouse: the pointer didn't reach the zoomed view's bottom-left corner (at $px $py)"; fail=1; }
 for level in 1 14; do
   rc=0; timeout 600 "$bin" "$rom" -O -l $level -n 7000 -R $((level + 100)) $start > "$out/busy_menus_$level.log" 2>&1 || rc=$?
   if [ "$rc" != 0 ]; then echo "level $level: random play with the menus failed or hung (exit $rc)"; fail=1; fi

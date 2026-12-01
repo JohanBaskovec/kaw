@@ -1,8 +1,9 @@
 # Mouse
 
 King Arthur's World supports the **SNES Mouse** (it plugs into port 1, in
-place of the joypad). This port supports it the way the console did; an
-improved mouse mode (pointing directly, with the zoom) comes later.
+place of the joypad). This port supports it the way the console did, and
+with widescreen or zoom the pointer goes anywhere in the window (below). An
+improved mouse mode (pointing directly, without pointer capture) comes later.
 
 ## Using it
 
@@ -38,11 +39,52 @@ console); the front end's own keys (F-keys, zoom, speed) still work.
 The game adds the mouse's motion counts straight to its pointer position:
 one count, one game pixel (04:BD64 converts the sign-magnitude counts,
 0D:ECE0 adds them). The front end turns the computer's motion into counts by
-the size of a game pixel on screen (window size, 4:3 or square pixels, zoom
-and pixel density included), so the game's pointer follows the computer's
-mouse 1:1 with the picture; fractions carry over. A real SNES Mouse reports
+the size of a game pixel on screen at zoom 1 (window size, 4:3 or square
+pixels and pixel density included), so the pointer follows the computer's
+mouse 1:1 with the picture; fractions carry over. Over the zoomed view a
+count is a pixel of the frame at zoom 1 (below), so the pointer moves at the
+same speed on screen whatever the zoom. A real SNES Mouse reports
 about 50 counts per inch at its slow setting, which `KAW_MOUSE_SPEED` can
 imitate if you prefer that feel.
+
+## Over the whole window (widescreen and zoom)
+
+The game keeps its pointer in its 256 x 224 screen coordinates and stops it
+at x 6-$F0, y $0E-$D2 (`04:BCEC`). With widescreen or zoom, gameplay is
+drawn as a view (docs/WIDESCREEN.md) in which the game's screen is only part
+of the window: off centre when the view is kept inside the level near its
+ends, smaller when zoomed out. So the pointer couldn't leave that part.
+
+Now, while the zoomed view is drawn (`kaw_mouse_view`, from the front ends
+as they draw; `kaw-headless -V ZOOM` does the same):
+
+- The pointer lives in the window: in pixels of the frame at zoom 1 (fw x
+  224), kept 6..fw-16, 14..210 as the game's limits are. Each frame
+  (`04:BB06`, `src/game/mouse.c`) it moves by the counts and is turned into
+  the game's coordinates (`$1FBD` / `$1FBF`): over the status bar (its
+  centred 256 columns, from line $A8 down) the status bar's own, so its
+  boxes work as before; elsewhere the play view's through the zoom, which
+  can be beyond 0-255, and below $A8 beside the status bar.
+- The game decides between play area and status bar by the pointer's y
+  (dp `$2F`, compared with $A8 and $BF): it gets the row the pointer is
+  really on ($A7 at most in the play area).
+- Pointing, the arrow, clicking a direction and picking a unit use
+  positions relative to the leader and the camera (`$9E` / `$A2`), so they
+  work anywhere in the view.
+- With the right button held, the game keeps the pointer away from the
+  screen's edges and scrolls by how far past them it goes (`04:BB5D`, into
+  dp `$0C` / `$0E`, added at `04:BBC3`); it now does so at the window's
+  edges (`kaw_mouse_scroll` at `04:BB59`).
+- Drawing (`src/game/wide.c`): the pointer is screen-fixed with 8-bit
+  positions in the game's sprites; the view draws it from its full
+  position, in the play view or on the status bar. While it's over the
+  play view, the game's own sprites of it would land on the status bar
+  (whose lower part comes from the game's frame), so during the sprite pass
+  it's made an ordinary object far to the right (culled), and put back as
+  the sprites are uploaded.
+
+Without widescreen and zoom, and in faithful mode, the pointer is the
+game's own.
 
 ## What the game does (found while building this)
 
@@ -110,3 +152,10 @@ default.
   give a game with the mouse plugged in.
 - Headless: the game can be played from boot with the mouse, and the mouse
   plugged in mid-level (`-M`) is picked up at once.
+- `tests/regress.sh` (in-game menus part): a click on the last action box
+  opens the pause menu; with `-W 64 -V 0.5` the pointer reaches the zoomed
+  view's bottom-left corner, beside the status bar (game coordinates about
+  -496, 304; before, it stopped at 6, 210). Checked by eye with `-Z`
+  screenshots at zoom 1 and 0.5: the arrow in the margins and beside the
+  status bar, the hand on the status bar, no stray pointer on the status
+  bar; and the right button held at the window's left edge scrolls the view.

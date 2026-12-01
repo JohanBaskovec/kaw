@@ -30,6 +30,14 @@ void kaw_zoom_bounds(Snes *s, int *x0, int *x1, int *y0, int *y1);
  * the leader and keeps the view inside the level (the part above the status
  * bar). Front ends and kaw-headless -Z use it alike. */
 void kaw_zoom_view(Snes *s, double zoom, double cx, double cy, double fw, double *gx0, double *gy0);
+/* The SNES Mouse over the whole window (src/game/mouse.c): front ends call
+ * this as they draw a frame: on = the zoomed view is drawn, with the view's
+ * top-left gx0, gy0 (from kaw_zoom_view), the zoom and the frame width fw
+ * (game pixels at zoom 1); off = the game's own 256 x 224 screen. The
+ * mouse's counts are then frame pixels at zoom 1. */
+void kaw_mouse_view(Snes *s, bool on, double gx0, double gy0, double zoom, double fw);
+/* the pointer is placed over the whole window (and *hud: over the status bar) */
+bool kaw_mouse_wide(Snes *s, bool *hud);
 
 /* translated routines, named after what they do; the comment at each
  * definition gives the original address */
@@ -126,6 +134,7 @@ void kaw_mouse_read(Snes *s);         /* 04:C15C (mouse.c) */
 void kaw_mouse_motion(Snes *s);       /* 04:BD64 */
 void kaw_mouse_clamp(Snes *s);        /* 04:BCEC */
 void kaw_mouse_level(Snes *s);        /* 04:BB06 */
+void kaw_mouse_scroll(Snes *s);       /* 04:BB59 (an enhancement) */
 void kaw_joypad_actions(Snes *s);     /* 04:C48D */
 void kaw_camera_pick(Snes *s);        /* 04:C5C7 */
 bool kaw_input_frame_guard(Snes *s);

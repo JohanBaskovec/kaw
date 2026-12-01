@@ -37,6 +37,9 @@
  *                        CGRAM (512 bytes), OAM (544 bytes), in that order
  *     -Z ZOOM:FRAME:PATH.png  save the zoomed view (as the front ends compose it,
  *                        2x, nearest) after FRAME, e.g. -Z 0.5:3000:out.png
+ *     -V ZOOM            the mouse over the whole zoomed view at ZOOM, as the
+ *                        front ends do (with -W: that frame width); -i
+ *                        motion is then in frame pixels
  *     -x SPEED           simulate playing at SPEED (e.g. 2) with "music at
  *                        normal speed": per 1/60 s of simulated real time, run
  *                        SPEED frames and 533 audio samples
@@ -118,6 +121,7 @@ int main(int argc, char **argv) {
   int mouse = 0, mouse_from = 0;
   unsigned long hook_addr = 0;
   int wide = 0, state_hash = 0;
+  float mouse_view = 0;           /* -V */
   int dump_frame = 0; const char *dump_path = NULL;
   int menus = 0, getin = 0;
   struct { float z; int frame; char path[256]; } zooms[16];
@@ -139,6 +143,7 @@ int main(int argc, char **argv) {
     } else if (!strcmp(argv[i], "-t") && i + 1 < argc) trace_file = fopen(argv[++i], "w");
     else if (!strcmp(argv[i], "-T") && i + 1 < argc) trace_left = atol(argv[++i]);
     else if (!strcmp(argv[i], "-W") && i + 1 < argc) wide = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "-V") && i + 1 < argc) mouse_view = (float)atof(argv[++i]);
     else if (!strcmp(argv[i], "-S")) state_hash = 1;
     else if (!strcmp(argv[i], "-O")) menus = 1;
     else if (!strcmp(argv[i], "-G")) getin = 1;
@@ -198,7 +203,7 @@ int main(int argc, char **argv) {
     kaw_menus_install(s, &fe);
   }
   if (wide) kaw_wide_set(s, wide);
-  else if (nzooms) kaw_wide_install(s);  /* zoom renders need the game layer */
+  else if (nzooms || mouse_view > 0) kaw_wide_install(s);  /* zoom renders need the game layer */
   if (warp_level) snes_set_exec_hook(s, 0x0DF63C, warp_hook, NULL);
   if (profile_path) profile = calloc(size, sizeof *profile);
   snes_set_native_mode(s, native);
@@ -251,6 +256,15 @@ int main(int argc, char **argv) {
       bool paused = kaw_menu_screen(s) == KAW_SCREEN_PAUSE;
       if (kaw_in_level(s) && !paused && snes_wram(s)[0x96] == 15) { getin = 0; buttons = 0; }
       else buttons = (fr - 700) % 40 < 3 ? (paused ? SNES_PAD_A : SNES_PAD_START) : 0;
+    }
+    if (mouse_view > 0) {                 /* -V: as the front ends place the view */
+      if (kaw_zoom_ready(s)) {
+        int camx, camy;
+        double gx0, gy0, fw = SNES_WIDTH + 2 * wide;
+        kaw_zoom_camera(s, &camx, &camy);
+        kaw_zoom_view(s, mouse_view, camx, camy, fw, &gx0, &gy0);
+        kaw_mouse_view(s, true, gx0, gy0, mouse_view, fw);
+      } else kaw_mouse_view(s, false, 0, 0, 1, 0);
     }
     if (mouse_from && fr == mouse_from) { mouse = 1; snes_set_device(s, 0, SNES_DEVICE_MOUSE); }
     if (mouse) {

@@ -117,6 +117,7 @@ enum {
   W_SPAWN_CHANCE = 0x1FAD,    /* 0E:9014 spawns when (random & W_SPAWN_MASK) < this */
   W_SPAWN_MASK = 0x1FAF,
   W_MOUSE = 0x1FB1,           /* SNES Mouse driver state, to $1FC1 (docs/MOUSE.md) */
+  W_MOUSE_POINTER = 0x1FC2,   /* the mouse pointer object (an arrow in the play area, a hand on the status bar) */
   W_LEVEL_MAP = 0x2000,       /* 128 x 128 tilemap words (to $9FFF) */
   W_GRID = 0xA000,            /* occupancy grid, object per cell (to $DFFF) */
   W_TILE_ATTR = 0xE100,       /* tile attributes, a word per tile number */

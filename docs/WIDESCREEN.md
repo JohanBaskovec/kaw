@@ -81,6 +81,10 @@ Found while building it:
   dropped: status bar icons are sprites on the same lines as units, so they
   can't be kept still while the level slides.
 
+The one exception is the SNES Mouse's pointer when it's over the whole
+window (docs/MOUSE.md): to draw it, the layer briefly changes the pointer
+object during the sprite pass and puts it back as the sprites are uploaded.
+
 ## Zoom
 
 Mouse wheel, **=** / **-** (desktop), the **− 1× +** buttons or pinch (web)
