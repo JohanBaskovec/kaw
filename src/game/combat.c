@@ -939,3 +939,61 @@ void kaw_special_done(Snes *s) {
   }
   next_object(r);
 }
+
+/* 0E:B257 (state handler): its timer ($1E) counts down; then it wanders
+ * (handler 0E:AFFD, animation $12FA / $30 / 1 / 20, timer 100, collision
+ * type 3). Next object. */
+void kaw_settle(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  uint16_t t = (uint16_t)(rd_f(r, r->x, 0x1E) - 1);
+  wr_f(r, r->x, 0x1E, t); nat_nz16(s, t);
+  if (f_n(r)) {
+    op_lda(r, 0xAFFD); wr_f(r, r->x, 0x24, r->a);
+    op_lda(r, 0x12FA); wr_f(r, r->x, 0x2E, r->a);
+    op_lda(r, 0x0030); wr_f(r, r->x, 0x32, r->a);
+    op_lda(r, 0x0001); wr_f(r, r->x, 0x2A, r->a);
+    op_lda(r, 0x0014); wr_f(r, r->x, 0x2C, r->a);
+    wr_f(r, r->x, 0x28, 0);
+    op_lda(r, 0x0064); wr_f(r, r->x, 0x1E, r->a);
+    op_lda(r, 0x0003); wr_f(r, r->x, 0x38, r->a);
+  }
+  next_object(r);
+}
+
+/* 0E:D4AC (state handler): unless 0E:A061 (offsets -10, -11 in dp $0C /
+ * $0E) says no (-1), 16 pieces (0E:C857), a sound ($9E), and handler
+ * 0E:9E04 with animation 0 / 1 / 15. Next object. */
+void kaw_break_up(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, 0xFFF6); wr_dp(r, 0x0C, r->a);
+  op_lda(r, 0xFFF5); wr_dp(r, 0x0E, r->a);
+  jsr_keep(r, 0xA061);
+  op_cmp(r, 0xFFFF);
+  if (!f_z(r)) {
+    op_lda(r, 0x000F); jsr_keep(r, 0xC857);
+    op_lda(r, 0x009E); jsr_keep(r, 0xC005);
+    op_lda(r, 0x0000); wr_f(r, r->x, 0x32, r->a);
+    op_lda(r, 0x9E04); wr_f(r, r->x, 0x24, r->a);
+    op_lda(r, 0x0001); wr_f(r, r->x, 0x2A, r->a);
+    op_lda(r, 0x000F); wr_f(r, r->x, 0x2C, r->a);
+    wr_f(r, r->x, 0x28, 0);
+  }
+  next_object(r);
+}
+
+/* 0E:85A8 (jsr, X = a unit): its type's hit animation (7E:F2C8) / 2 / 25,
+ * bit 11 of $0E, handler 0E:85D1 */
+static void hit_anim(Regs *r) {
+  op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF);
+  op_push16(r, r->x); op_tax(r);
+  op_lda(r, rd_long(r, 0x7EF2C8, r->x));
+  op_ldx(r, op_pull16(r));
+  wr_f(r, r->x, 0x2E, r->a);
+  wr_f(r, r->x, 0x32, 0);
+  op_lda(r, 0x0002); wr_f(r, r->x, 0x2A, r->a);
+  op_lda(r, 0x0019); wr_f(r, r->x, 0x2C, r->a);
+  wr_f(r, r->x, 0x28, 0);
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0800); wr_f(r, r->x, 0x0E, r->a);
+  op_lda(r, 0x85D1); wr_f(r, r->x, 0x24, r->a);
+}
+void kaw_hit_anim(Snes *s) { Regs rr = regs_enter(s), *r = &rr; hit_anim(r); regs_leave(r); nat_rts(s); }

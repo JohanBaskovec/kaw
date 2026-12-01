@@ -83,11 +83,14 @@ void kaw_install_natives(Snes *s) {
     snes_set_native_jump(s, 0x0ED0EB, kaw_mover_start, "mover_start", SNES_NATIVE_FLAGS_DEAD, next, 1);
     snes_set_native_jump(s, 0x0EC8C7, kaw_special_walk, "special_walk", SNES_NATIVE_FLAGS_DEAD, next, 1);
     snes_set_native_jump(s, 0x0EC8FE, kaw_special_done, "special_done", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0EB257, kaw_settle, "settle", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0ED4AC, kaw_break_up, "break_up", SNES_NATIVE_FLAGS_DEAD, next, 1);
   }
   snes_set_native(s, 0x0EB9BE, kaw_shoot_chance, "shoot_chance", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EBA29, kaw_handler_d4ac, "handler_d4ac", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EB286, kaw_drop, "drop", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E95F3, kaw_burst_at, "burst_at", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E85A8, kaw_hit_anim, "hit_anim", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EDB82, kaw_puff_below, "puff_below", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E9BF6, kaw_type_palette, "type_palette", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EAFCD, kaw_effects, "effects", SNES_NATIVE_RTS);
