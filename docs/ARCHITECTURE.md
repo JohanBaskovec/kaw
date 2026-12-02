@@ -167,16 +167,23 @@ machines are other kinds) each game step (from `home.c`'s step hook,
 `0E:8236`): health (`$36`) going down is a hit (9 + 3 per point lost, at
 most 26 drops), the death handler (`0E:9E04`) a death (56). Drops fly away
 from the nearest unit of the other side, fall, and become stains:
-on a solid map tile (attributes `$0107`) for the rest of the level (it goes
-if that tile changes: a bridge burnt, a door broken), or on a unit they hit
-(it moves and turns with it; gone with the unit). A drop hits a unit only on
+on the ground or a wall for the rest of the level. A drop moves a pixel at
+a time and stops on the first pixel that's solid: a solid map tile
+(attributes `$0107`) where the tile's BG2 picture has a pixel
+(`snes_bg_opaque`), so slopes and the tops of rounded tiles catch it where
+they're drawn, not at the tile's square; the stain is the last free pixel
+before it. It goes if that tile changes (a bridge burnt, a door broken).
+A drop can also land on a unit it hits (the stain moves and turns with it;
+gone with the unit). A drop hits a unit only on
 a visible pixel of its sprites as they're on screen, and a stain on a unit
 shows only where its current animation frame has a pixel
 (`kaw_object_pixel`: `wide.c` knows each sprite's object; the core's
 `snes_sprite_opaque` reads the pixel from VRAM); off screen, its body's box. At most 1600 map stains
 (the oldest go), 14 per unit. It only reads the game's memory, so the game
 plays exactly the same; the front end draws the dots (`kaw_blood_dots`, game
-screen coordinates) through the view, above the status bar. Forgotten when a
+screen coordinates) through the view, above the status bar, only while the
+picture is the level's (`kaw_zoom_ready`: not over the screens after a
+level, which still run as the level). Forgotten when a
 level loads (`0D:E407`). `kaw-headless -b` draws them on its screenshots.
 
 ## Level editor

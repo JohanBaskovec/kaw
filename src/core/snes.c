@@ -172,6 +172,7 @@ void snes_render_view(Snes *s, int x0, int y0, int w, int h, unsigned layers,
   ppu_render_view(s, x0, y0, w, h, layers, spr, nspr, back_last, out, stride);
 }
 void snes_set_draw_lines(Snes *s, int first, int last) { s->draw_first = first; s->draw_last = last; }
+bool snes_bg_opaque(Snes *s, int layer, uint16_t entry, int fx, int fy) { return ppu_bg_opaque(s, layer, entry, fx, fy); }
 bool snes_sprite_opaque(Snes *s, const SnesViewSprite *e, int col, int row) { return ppu_sprite_opaque(s, e, col, row); }
 int snes_sprite_size(Snes *s, const SnesViewSprite *e, int *h) { return ppu_sprite_size(s, e, h); }
 void snes_set_wide_sprites(Snes *s, const SnesSprite *spr, int n) {

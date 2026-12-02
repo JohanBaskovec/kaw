@@ -368,6 +368,11 @@ static void run(Snes *s, const char *cmd) {
     wram_set(s, W_CAMERA_MODE + 2, 0x7FFF);
     say("camera held at %d %d", x0, y);
   }
+  else if (sscanf(cmd, "poke:%x:%x", &a, &b) == 2) {
+    uint32_t base = a >= 0x7E0000 ? a - 0x7E0000 : a;
+    wram_set(s, base, (uint16_t)b);
+    say("%06X = %04X", (unsigned)(0x7E0000 + base), b & 0xFFFF);
+  }
   else if (sscanf(cmd, "peek:%x", &a) == 1) {
     int n = 1;
     const char *p2 = strchr(cmd + 5, ':');

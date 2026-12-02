@@ -46,11 +46,16 @@ static uint32_t rnd(void) { B.rng ^= B.rng << 13; B.rng ^= B.rng >> 17; B.rng ^=
 static float frand(float a, float b) { return a + (b - a) * (float)(rnd() & 0xFFFF) / 65535.0f; }
 
 static uint16_t tile_at(Snes *s, int c, int r) { return wram_get(s, W_LEVEL_MAP + (uint32_t)(r * MAP_COLS + c) * 2); }
-/* (drops are in objects' coordinates: the map pixel at the same point is 4 to the left) */
+/* the ground or a wall at a point: a solid tile's cell, on a pixel its
+ * picture has (a slope's cell is solid all over, its ground only below the
+ * slope's line); the level's map is BG2. (Drops are in objects'
+ * coordinates: the map pixel at the same point is 4 to the left.) */
 static bool solid(Snes *s, int x, int y) {
   x -= 4;
   if (x < 0 || y < 0 || x >= MAP_COLS * 8 || y >= MAP_ROWS * 8) return false;
-  return wram_get(s, W_TILE_ATTR + ((tile_at(s, x >> 3, y >> 3) & 0x03FF) << 1)) & A_SOLID;
+  uint16_t t = tile_at(s, x >> 3, y >> 3);
+  if (!(wram_get(s, W_TILE_ATTR + ((t & 0x03FF) << 1)) & A_SOLID)) return false;
+  return snes_bg_opaque(s, 1, t, x & 7, y & 7);
 }
 
 static bool is_unit(Snes *s, uint16_t o) { return obj_get(s, o, OBJ_KIND) == 1; }
@@ -172,12 +177,22 @@ void kaw_blood_step(Snes *s) {
     float px = p->x, py = p->y;
     p->vy += GRAVITY;
     if (p->vy > 5) p->vy = 5;
-    p->x += p->vx; p->y += p->vy;
+    /* a pixel at a time (a thin ledge isn't jumped over): it stops on the
+     * first pixel of the ground or a wall, the stain on the free one before
+     * it, so it follows a slope's line */
+    int steps = (int)ceilf(fmaxf(fabsf(p->vx), fabsf(p->vy)));
+    if (steps < 1) steps = 1;
+    float fx = px, fy = py;
+    bool hit = false;
+    for (int i = 1; i <= steps && !hit; i++) {
+      float qx = px + p->vx * (float)i / (float)steps, qy = py + p->vy * (float)i / (float)steps;
+      if (solid(s, (int)qx, (int)qy)) { hit = true; p->x = qx; p->y = qy; }
+      else { fx = qx; fy = qy; }
+    }
+    if (!hit) { p->x = px + p->vx; p->y = py + p->vy; }
     bool gone = --p->life <= 0 || p->x < 0 || p->x >= MAP_COLS * 8 || p->y >= MAP_ROWS * 8;
-    if (!gone && solid(s, (int)p->x, (int)p->y)) {             /* the ground or a wall: a stain beside it */
-      float sx = px, sy = py;
-      if (!solid(s, (int)px, (int)p->y)) sx = px, sy = (float)(((int)p->y & ~7) - 1 + (int)(rnd() % 2));   /* (fell on it: on its top) */
-      if (B.on) stain_map(s, sx, sy, (int)p->x, (int)p->y, p);
+    if (!gone && hit) {                                        /* the ground or a wall: a stain beside it */
+      if (B.on) stain_map(s, fx, fy, (int)p->x, (int)p->y, p);
       gone = true;
     } else if (!gone) {
       uint16_t u = unit_hit(s, p->x, p->y, p->victim);
@@ -206,7 +221,7 @@ bool kaw_blood_on(void) { return B.on; }
 /* the drops and stains, in the game's screen coordinates (map position minus
  * the camera), above the status bar's top only; returns how many */
 int kaw_blood_dots(Snes *s, KawBloodDot *out, int max) {
-  if (!B.installed || !B.on || !kaw_in_level(s)) return 0;
+  if (!B.installed || !B.on || !kaw_in_level(s) || !kaw_zoom_ready(s)) return 0;   /* (only over the level's picture: not the screens after it) */
   int cx, cy, n = 0;
   kaw_picture_camera(s, &cx, &cy);                          /* (the picture's camera, not where it's heading) */
   for (int i = 0; i < B.nst && n < max; i++) {

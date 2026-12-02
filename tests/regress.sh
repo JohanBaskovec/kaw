@@ -186,6 +186,8 @@ if [ "$mode" != "--quick" ]; then
   run overlay_pan 300 $pf -e 1620:order:091D:1900:330 -k 1700:200:90:M -k 1701:20:30:M -k 1720:20:30:- -n 1702
   # blood: one of the player's soldiers (third box) dies: the stains go up, some on his troop
   run blood_mine 300 $rts -k 1620:195:100:L -k 1624:195:100:- -k 1680:96:208:- -k 1700:96:208:L -k 1704:96:208:- -e 1999:peek:91D:1 -n 2100 -e 2000:kill:1995
+  # blood isn't drawn over the screens after a level (lost here: outcome 1), the stains still kept
+  run blood_end 300 $rts -e 1605:noenemies -e 1610:spawn:0504:1736:304 -e 1640:kill:1A8D -e 1700:poke:7F6465:1 -n 1900
   # an action chosen again is cancelled: the archers' attack (third box), the builders'
   # barrels (fifth box); the box of the action that's on is reported (the front end's red cross)
   run archers_again 300 $pf $recruit $attack -k 2195:96:208:- -k 2200:96:208:L -k 2204:96:208:- -n 2400
@@ -345,6 +347,9 @@ if [ "$mode" != "--quick" ]; then
   [ "$(grep -cE 'x= 1996 y= 400 unit=0[02468]00 ' "$out/new_troop_order.out")" = 5 ] || { echo "mouse & keyboard: new troops: an order given as the troop came out didn't win"; fail=1; }
   rts_check overlay_pan "^rts orders: 1 [0-9]+,129>108,129!" "overlays: the order's target moved with the game's camera before the picture did"
   rts_check blood_mine "^blood: [0-9]+ drops, [0-9]+ stains, [1-9][0-9]* on units" "blood: a soldier of the player's dying left none on his troop"
+  rts_check blood_mine "^blood shown: [1-9]" "blood: none drawn over the level"
+  rts_check blood_end "^blood: [0-9]+ drops, [1-9][0-9]* stains" "blood: the soldier killed before the level ended left no stains"
+  rts_check blood_end "^blood shown: 0$" "blood: drawn over the screen after the level"
   rts_check archers_hold "^rts cancel box: 2" "archers: the attack's box isn't marked as the one that cancels"
   rts_check archers_again "^rts attacking: 0, volleys" "archers: the attack chosen again didn't stop it"
   rts_check archers_again "^rts cancel box: -1" "archers: a box is still marked after the attack stopped"

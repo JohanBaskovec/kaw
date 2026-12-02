@@ -698,6 +698,23 @@ bool ppu_sprite_opaque(Snes *s, const SnesViewSprite *e, int col, int row) {
   uint16_t w0 = c->vram[a], w1 = c->vram[(a + 8) & 0x7FFF];
   return ((w0 >> shift) & 1) | ((w0 >> (8 + shift)) & 1) | ((w1 >> shift) & 1) | ((w1 >> (8 + shift)) & 1);
 }
+/* snes_bg_opaque (snes.h): whether a BG layer's 8 x 8 tile (a tilemap entry)
+ * has a pixel at fx, fy of itself (flips applied), with the captured PPU
+ * state (else the live one) */
+bool ppu_bg_opaque(Snes *s, int layer, uint16_t e, int fx, int fy) {
+  const Ppu *c = (P->w && P->w->cap_valid) ? P->w->cap : P;
+  int bpp = bg_bpp[c->bgmode & 7][layer & 3];
+  if (!bpp || fx < 0 || fy < 0 || fx > 7 || fy > 7) return false;
+  if (e & 0x4000) fx = 7 - fx;
+  if (e & 0x8000) fy = 7 - fy;
+  uint16_t chr_base = ((c->bgnba[(layer & 3) >> 1] >> ((layer & 1) * 4)) & 0x0F) << 12;
+  uint16_t base = (uint16_t)((chr_base + (e & 0x3FF) * bpp * 4) & 0x7FFF);
+  for (int plane = 0; plane < bpp; plane += 2) {
+    uint16_t w = c->vram[(base + plane * 4 + fy) & 0x7FFF];
+    if ((w >> (7 - fx)) & 0x0101) return true;
+  }
+  return false;
+}
 int ppu_sprite_size(Snes *s, const SnesViewSprite *e, int *h) {
   const Ppu *c = (P->w && P->w->cap_valid) ? P->w->cap : P;
   int size_sel = c->obsel >> 5;

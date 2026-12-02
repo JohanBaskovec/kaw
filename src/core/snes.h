@@ -129,6 +129,9 @@ void snes_render_view(Snes *s, int x0, int y0, int w, int h, unsigned layers,
 void snes_set_draw_lines(Snes *s, int first, int last);
 int snes_sprite_size(Snes *s, const SnesViewSprite *e, int *h);
 bool snes_sprite_opaque(Snes *s, const SnesViewSprite *e, int col, int row);
+/* whether a BG layer's 8 x 8 tile (a tilemap entry: tile, palette, flips) has
+ * a pixel at fx, fy of itself, with the same PPU state */
+bool snes_bg_opaque(Snes *s, int layer, uint16_t entry, int fx, int fy);
 
 /* Moves up to max_frames stereo frames of generated audio into out
  * (interleaved L,R). Returns the number of frames written. */
