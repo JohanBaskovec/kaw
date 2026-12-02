@@ -211,6 +211,28 @@ untouched (this is only in the mouse & keyboard layer).
   builder that filled a hole (`$08` = `$8000`). Their order ends at once (no
   red cross) and they take no new one. While leaving, the game ignores the
   walk commands anyway.
+- **Troops sent home** (first box of every troop, `0E:D4E4`; `src/game/home.c`):
+  the original marks only the leader (`$08` = `$FFFF`, `$0E` bit 7) and the
+  rest follow; each unit then walks straight at the tent's spot (`$E6`/`$E8`;
+  ladder intents by height, no route), and leaves there or the moment it is
+  off the camera's screen (`0E:A549`, via `0E:A563` and the leave routine
+  `0E:8D67`, which also frees the troop's slot when the last one goes).
+  In a castle with floors that doesn't find its way: they circle, still in
+  the bar, until they happen to be off screen. Now (enhanced mode only) the
+  whole troop is released at once, as the last leaving does it: its places
+  in the list (`07:39`), count (`07:29`) and class (`07:21`) go, the slot is
+  put on the freed list (`7F:645D` / `645F`, `7F:65E3` + `$41`), each unit
+  returns to the tent's count (`7F:FF0D`, `0D:EF4B` redraws a counter that
+  was 0), and the leader becomes the nearest unit or the king (`04:D255`).
+  The units go on as *ghosts*: the position byte of their `$20` is `$FF` (the
+  group byte kept for their stats), no target, no troop. `kaw_unit_leave`
+  ignores ghosts (their death would otherwise clear a place in whatever
+  troop has that slot now). They can't be selected (not in the list) and
+  walk to the tent's door (where the king comes out) by the planner's route;
+  on arrival they're freed; with no way home, or stuck (3 s without moving 4
+  times, as for orders), or after 2 minutes, they're freed too, like the
+  original's units that wandered off screen. Faithful mode keeps the
+  original action.
 - **A builder working a catapult** (his secondary handler `0E:D6C7`, the
   catapult object `0E:D80D` targeting him) takes no route: the original's
   "move" there only changes the angle, and he never walks. The right click

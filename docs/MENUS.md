@@ -103,6 +103,11 @@ mode):
   of the game's own pause (`93DF`: brighten, `rts`, `rtl`), so the level
   carries on exactly where it stopped, music included. **Main menu** leaves
   through `817F` from the main flow's stack (recorded at `806A` at boot).
+  The pause screen ignores buttons until the ones held when it opened are
+  released (joypad and mouse). Without that, a Start held a little longer
+  than one game step went on as a press, and the pointer pressed Resume at
+  once (found on a slow machine, where the web test's presses lasted ~27
+  frames).
 
 The front end gives the settings through `KawFrontend` (`kaw_game.h`):
 get / set an option, key names, start a key capture, reset the keys.

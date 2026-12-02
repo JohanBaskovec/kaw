@@ -488,6 +488,7 @@ int main(int argc, char **argv) {
       if (u < 0x1FF0) printf(" %04X@%d", u, (int16_t)(w[u] | w[u + 1] << 8));
     }
     printf("\n");
+    printf("rts ghosts: %d\n", kaw_rts_ghosts());
     printf("rts orders: %d", np);
     for (int i = 0; i < np; i++) printf(" %d,%d>%d,%d%s", seg[i][0], seg[i][1], seg[i][2], seg[i][3], seg[i][4] == 1 ? "!" : seg[i][4] == 2 ? "x" : "");
     printf("\n");

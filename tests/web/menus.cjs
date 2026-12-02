@@ -26,12 +26,13 @@ const fail = (m) => { console.log('FAIL: ' + m); ok = false; };
 
 const frame = (page) => page.evaluate(() => Module._kaw_web_frame_count());
 const screen = (page) => page.evaluate(() => Module._kaw_web_menu_screen());
-// hold buttons until the game reaches frame n
+// hold buttons until the game reaches frame n (at least once: on a slow
+// machine one round trip can take longer than a short press)
 async function until(page, n, mask) {
-  while (await frame(page) < n) {
+  do {
     await page.evaluate((m) => Module._kaw_web_set_buttons(m), mask);
     await page.waitForTimeout(4);
-  }
+  } while (await frame(page) < n);
   await page.evaluate(() => Module._kaw_web_set_buttons(0));
 }
 
@@ -43,7 +44,9 @@ async function pressUntil(page, mask, test, frames) {
     const f = await frame(page);
     if (f > end) return false;
     await until(page, f + 4, mask);
-    await until(page, f + 40, 0);
+    // keep checking while waiting: on a slow machine the next press could
+    // otherwise land on what the last one opened, before it was seen
+    if (await waitFor(page, test, f + 40 - await frame(page))) return true;
   }
 }
 // wait (no buttons) until test() holds, at most `frames` frames

@@ -24,7 +24,7 @@
 #include "kaw_lz.h"
 #include "kaw_path.h"
 
-#define CODE_GAMEPLAY_WAIT 0x0E822Fu
+#define CODE_GAMEPLAY_WAIT 0x0E822Fu   /* the gameplay loop's VBlank wait (a spin: it runs many times a step) */
 #define CAMERA_MODE W7F(0x646F)
 #define CAMERA_HOLD W7F(0x6471)
 #define W_POLE_X 0x07AD
@@ -407,8 +407,9 @@ static void on_frame(Snes *s, void *user) {
     E.nq = 0;
   }
   if (E.mode != KAW_EDITOR_EDITING) return;
-  E.frame++;
-  if (E.msg_frames > 0) E.msg_frames--;
+  bool tick = dp_get(s, DP_VBLANK_COUNT) >= 1;            /* (the pass that leaves the wait: once a game step) */
+  if (tick) E.frame++;
+  if (tick && E.msg_frames > 0) E.msg_frames--;
   for (int i = 0; i < E.nq; i++) {
     Action *a = &E.q[i];
     switch (a->type) {
@@ -421,10 +422,10 @@ static void on_frame(Snes *s, void *user) {
   }
   E.nq = 0;
   /* the camera: the editor's (held: 0F:EB37 leaves it), the whole map */
-  if (E.keys & KAW_EDITOR_KEY_LEFT) E.cam_x -= 4;
-  if (E.keys & KAW_EDITOR_KEY_RIGHT) E.cam_x += 4;
-  if (E.keys & KAW_EDITOR_KEY_UP) E.cam_y -= 4;
-  if (E.keys & KAW_EDITOR_KEY_DOWN) E.cam_y += 4;
+  if (tick && (E.keys & KAW_EDITOR_KEY_LEFT)) E.cam_x -= 4;
+  if (tick && (E.keys & KAW_EDITOR_KEY_RIGHT)) E.cam_x += 4;
+  if (tick && (E.keys & KAW_EDITOR_KEY_UP)) E.cam_y -= 4;
+  if (tick && (E.keys & KAW_EDITOR_KEY_DOWN)) E.cam_y += 4;
   clamp_camera();
   dp_set(s, DP_LEVEL_MIN_X, 0);
   dp_set(s, DP_LEVEL_MAX_X, KAW_LEVEL_COLS * 8 - 256);

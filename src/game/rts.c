@@ -60,8 +60,12 @@ typedef struct {
   KawPathNode route[MAX_ROUTE];
   int n, at;                    /* the route; the node it's at (or last passed) */
   int last_x, last_y, still, replans, check;
+  bool ghost;                      /* a unit sent home (home.c): no troop, no red cross, gone when it fails */
+  int wait, age;
 } Order;
 #define MAX_ORDERS 16
+#define MAX_GHOSTS 24
+#define GHOST_LIFE (30 * 120)    /* steps: no ghost walks for longer than this */
 
 static struct {
   bool on;
@@ -341,7 +345,7 @@ static void aim_step(Snes *s, uint16_t u, int wy) {
 static bool plan(Snes *s, Order *o) {
   int c, r;
   if (!kaw_path_unit_node(s, sx16(obj(s, o->unit, OBJ_X)), sx16(obj(s, o->unit, OBJ_Y)), &c, &r)) return false;
-  o->flags = kaw_path_troop_flags(s, o->unit);
+  o->flags = o->ghost ? 0 : kaw_path_troop_flags(s, o->unit);
   o->at = 0; o->check = 0;
   o->n = kaw_path_find(s, c, r, o->gc, o->gr, o->route, MAX_ROUTE, o->flags);
   return o->n > 0;
@@ -379,7 +383,7 @@ static void order_to(Snes *s, int wx, int wy) {
     if (!picking_idle(s)) return;                           /* (the panel is still opening) */
     exit_picking(s);
   }
-  if (leader == 0xFFFF || leader < W_OBJ_POOL || leader >= 0x1C7D || leaving(s, leader)) return;
+  if (leader == 0xFFFF || leader < W_OBJ_POOL || leader >= 0x1C7D || leaving(s, leader) || kaw_unit_ghost(s, leader)) return;
   if (catapult_builder(s, leader)) {                        /* working the catapult: the order is the aim, he stays */
     for (int i = 0; i < R.norders; i++) if (R.orders[i].unit == leader) { drop_order(i); break; }
     aim_step(s, leader, wy);
@@ -399,9 +403,42 @@ static void order_to(Snes *s, int wx, int wy) {
   R.norders++;
 }
 
+/* a unit still in the world (the active list) with its $20 as the order saw it */
+static int active_index(Snes *s, uint16_t u) {
+  uint16_t n = dp_get(s, DP_ACTIVE_COUNT2);
+  for (uint16_t i = 2; i < n && i < 0x100; i += 2) if (m16(s, (uint16_t)(W_ACTIVE_LIST + i)) == u) return i;
+  return 0;
+}
+static bool ghost_alive(Snes *s, const Order *o) {
+  return o->unit >= W_OBJ_POOL && o->unit < 0x1C7D && obj(s, o->unit, OBJ_UNIT) == o->type && active_index(s, o->unit) != 0;
+}
+/* the object's slot back to the pool (as 0E:A5C2 does at the end), off the active list */
+static void free_unit(Snes *s, uint16_t u) {
+  int i = active_index(s, u);
+  if (!i) return;
+  Cpu *c = &s->cpu;
+  dp_set(s, DP_CUR_OBJ, u);
+  c->x = u; c->y = (uint16_t)i;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  nat_call_near(s, 0x8FF9);
+}
+/* an order that can't go on: the unit halts and (a player's order) the red
+ * cross shows; a ghost just stops, and is freed by its caller */
+static void give_up(Snes *s, Order *o) {
+  halt_unit(s, o->unit);
+  if (!o->ghost) refuse(o->gx, o->gr * 8);
+}
+
 /* one game step of an order; false when it's over */
 static bool order_exec(Snes *s, Order *o) {
-  if (!unit_listed(s, o->unit, o->type) || leaving(s, o->unit)) {   /* (it died, went back to the tent or filled a hole) */
+  if (o->ghost) {
+    if (!ghost_alive(s, o) || ++o->age > GHOST_LIFE) return false;
+    if (o->n == 0) {                                        /* not planned yet: when it stands somewhere */
+      if (o->gc < 0 || (!plan(s, o) && ++o->wait > 90)) return false;
+      if (o->n == 0) return true;
+      o->last_x = -1;
+    }
+  } else if (!unit_listed(s, o->unit, o->type) || leaving(s, o->unit)) {   /* (it died, went back to the tent or filled a hole) */
     if (!(o->flags & KAW_PATH_FILL_HOLES) || !order_pass_on(s, o)) return false;
     o->at = 0;                                              /* (found again on the route below) */
   }
@@ -412,7 +449,7 @@ static bool order_exec(Snes *s, Order *o) {
   if (x != o->last_x || y != o->last_y) { o->last_x = x; o->last_y = y; o->still = 0; }
   else if (!climbing && ++o->still >= ORDER_STUCK) {        /* not moving: fighting (wait), else plan again */
     o->still = 0;
-    if (!enemy_near(s, x, y) && (++o->replans > MAX_REPLANS || !plan(s, o))) { halt_unit(s, u); refuse(o->gx, o->gr * 8); return false; }
+    if (!enemy_near(s, x, y) && (++o->replans > MAX_REPLANS || !plan(s, o))) { give_up(s, o); return false; }
   }
   if (climbing || falling) return true;
   int c, r;
@@ -422,7 +459,7 @@ static bool order_exec(Snes *s, Order *o) {
   if (j < 0) {
     if (o->route[o->at].r == r && abs(o->route[o->at].c - c) <= 1) j = o->at;   /* (between two places) */
     else {                                                  /* off the route (pushed, knocked): plan again */
-      if (++o->replans > MAX_REPLANS || !plan(s, o)) { halt_unit(s, u); refuse(o->gx, o->gr * 8); return false; }
+      if (++o->replans > MAX_REPLANS || !plan(s, o)) { give_up(s, o); return false; }
       return true;
     }
   }
@@ -431,7 +468,7 @@ static bool order_exec(Snes *s, Order *o) {
     o->check = 0;
     if (!kaw_path_still_valid(s, o->route + o->at, o->n - o->at, o->flags)) {
       halt_unit(s, u);
-      if (++o->replans > MAX_REPLANS || !plan(s, o)) { refuse(o->gx, o->gr * 8); return false; }
+      if (++o->replans > MAX_REPLANS || !plan(s, o)) { give_up(s, o); return false; }
       return true;
     }
   }
@@ -470,6 +507,34 @@ static void order_step(Snes *s) {
   if (R.refused_frames > 0) R.refused_frames--;
   for (int i = 0; i < R.norders; ) {
     if (!order_exec(s, &R.orders[i])) { drop_order(i); continue; }
+    i++;
+  }
+}
+
+/* ---- troops sent home (home.c): ghosts walk to the tent ---- */
+static Order G[MAX_GHOSTS];
+static int ng;
+int kaw_rts_ghosts(void) { return ng; }
+
+void kaw_rts_ghost_add(Snes *s, uint16_t u) {
+  if (ng >= MAX_GHOSTS) { free_unit(s, u); return; }         /* (too many at once: this one is gone) */
+  Order *o = &G[ng++];
+  memset(o, 0, sizeof *o);
+  o->ghost = true;
+  o->unit = u; o->type = obj(s, u, OBJ_UNIT);
+  int tx = sx16(dp_get(s, 0xE6)) + 22 + UNIT_MID, ty = sx16(dp_get(s, 0xE8)) + UNIT_FEET_Y;   /* the tent's door: where the king comes out */
+  if (!kaw_path_snap(s, tx, ty, &o->gc, &o->gr)) o->gc = -1;
+  o->gx = tx;
+  o->last_x = -1;
+}
+
+void kaw_rts_ghost_step(Snes *s) {
+  for (int i = 0; i < ng; ) {
+    if (!order_exec(s, &G[i])) {                             /* arrived, stuck, no way or dead: gone */
+      if (ghost_alive(s, &G[i])) free_unit(s, G[i].unit);
+      G[i] = G[--ng];
+      continue;
+    }
     i++;
   }
 }

@@ -120,8 +120,8 @@ if [ "$mode" != "--quick" ]; then
   barrels="-k 1995:160:208:- -k 2000:160:208:L -k 2004:160:208:-"
   run pf_barrels 300 $pf $builders $barrels -e 2012:order:1995:1100:344 -n 2700
   run pf_no_barrels 300 $pf $builders -e 2012:order:1995:1100:344 -n 2100
-  # a troop sent back to the tent (the first box) on its way to a point: the
-  # game walks it home (right), the order ends at once, a new one is ignored
+  # a troop sent back to the tent (the first box) on its way to a point: its
+  # order ends at once (they're ghosts walking home now), a new one is ignored
   home="-k 2100:32:208:- -k 2105:32:208:L -k 2109:32:208:-"
   # a tent pole added (sandbox) in front of five builders with their tent
   # action (the third box), walking left: they gather on it and build, the
@@ -135,6 +135,15 @@ if [ "$mode" != "--quick" ]; then
   run catapult_tap 300 $pf $recruit_b $catapult -k 2410:140:60:R -k 2412:140:60:- -e 2420:peek:9E3:1 -e 2420:list -n 2421
   run catapult_up 300 $pf $recruit_b $catapult -k 2410:140:60:R -k 2470:140:60:- -e 2475:peek:9E3:1 -e 2475:list -n 2476
   run catapult_down 300 $pf $recruit_b $catapult -k 2410:140:160:R -k 2470:140:160:- -e 2475:peek:9E3:1 -e 2475:list -n 2476
+  # a troop sent home (the first box) leaves the bar at once: slot freed, counts back
+  # at the tent, the king the leader; its units walk home as ghosts, no one can
+  # select them, they vanish on arrival; the slot takes a new troop meanwhile
+  gohome="-k 1995:32:208:- -k 2000:32:208:L -k 2004:32:208:-"
+  run home_free 300 $pf $recruit_b $gohome -e 1990:peek:7FFF0D:3 -e 2010:peek:721:4 -e 2010:peek:7FFF0D:3 -e 2010:peek:739:8 -n 2700
+  run home_recruit 300 $pf $recruit_b $gohome -k 2060:195:100:L -k 2064:195:100:- -k 2120:128:208:- -k 2140:128:208:L -k 2144:128:208:- -e 2160:peek:721:4 -e 2160:peek:729:4 -n 2700
+  # a troop stranded where there is no way home (the castle): freed at once, gone in a few seconds
+  castle="-e 1990:move:1995:560:176 -e 1990:move:1919:576:176 -e 1990:move:1A8D:592:176 -e 1990:move:1ACB:608:176 -e 1990:move:0ACF:624:176"
+  run home_stranded 300 $pf $recruit_b $castle $gohome -e 2010:peek:721:4 -n 2500
   run pf_home 300 $pf $recruit_b -e 2012:order:1995:1700:320 $home -e 2150:order:1995:1700:320 -n 2250
   # an order belongs to its unit: a troop's head walks left (to x 1899, the point's middle 1907, short
   # of the level's pit) and the king is selected while it walks; it must still be halted there
@@ -248,7 +257,20 @@ if [ "$mode" != "--quick" ]; then
   rts_check catapult_tap "^sandbox:   1995 x= 1924 y= 328 " "catapult: the builder walked when ordered to aim"
   rts_check catapult_up "^sandbox: 7E09E3: FFF6" "catapult: the right button held above the builder didn't raise the angle to its limit"
   rts_check catapult_down "^sandbox: 7E09E3: FFFF" "catapult: the right button held below the builder didn't lower the angle to its limit"
-  rts_check pf_home "^rts units: 1995@19[1-2][0-9] " "pathfinding: a troop sent back to the tent during an order didn't head home"
+  rts_check home_free "^sandbox: 7FFF0D: 0007 0014 " "home: before the order the tent's builders count wasn't 20"
+  rts_check home_free "^sandbox: 7E0721: FFFF FFFF FFFF 0007" "home: the troop's slot wasn't freed at once"
+  rts_check home_free "^sandbox: 7FFF0D: 0007 0019 " "home: the troop didn't go back to the tent's count"
+  rts_check home_free "^sandbox: 7E0739: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF" "home: the troop's units are still in the selectable list"
+  rts_check home_free "^rts ghosts: 0" "home: the units didn't get home and vanish"
+  rts_check home_free "^rts units: 091D@2014$" "home: only the king should be left in the list"
+  rts_check home_recruit "^sandbox: 7E0721: 0003 FFFF FFFF 0007" "home: the freed slot didn't take a new troop"
+  rts_check home_recruit "^sandbox: 7E0729: 0005 " "home: the new troop isn't whole"
+  rts_check home_recruit "^rts ghosts: 0" "home: the old units didn't vanish"
+  rts_check home_stranded "^sandbox: 7E0721: FFFF FFFF FFFF 0007" "home: the stranded troop's slot wasn't freed at once"
+  rts_check home_stranded "^rts ghosts: 0" "home: the stranded units didn't vanish"
+  rts_check home_stranded "^rts units: 091D@2014$" "home: only the king should be left (stranded)"
+  rts_check pf_home "^rts units: 091D@2014$" "pathfinding: a troop sent back to the tent during an order is still in the list"
+  rts_check pf_home "^rts ghosts: 5" "pathfinding: a troop sent back to the tent during an order didn't head home"
   rts_check pf_home "^rts orders: 0" "pathfinding: the order of a troop sent back to the tent didn't end"
   rts_check pf_home "^sandbox: order: 1995 to 1700 320 refused" "pathfinding: a unit going back to the tent took an order"
   rts_check pf_no_barrels "^rts units: 1995@1179 1919@1196 1A8D@1212 1ACB@1228 0ACF@1243 " "pathfinding: builders without barrels moved"

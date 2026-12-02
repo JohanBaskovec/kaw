@@ -518,6 +518,11 @@ static bool unit_leave(Regs *r) {
   regs_leave(r); r->s->cpu.pc = 0x8DDF; return false;        /* (the type's last unit: never seen, original) */
 }
 void kaw_unit_leave(Snes *s) {
+  if ((obj_get(s, s->cpu.x, OBJ_UNIT) >> 8) == 0xFF) {       /* a ghost (home.c): in no troop, nothing to leave */
+    dp_set(s, 0x0C, 0);
+    nat_rts(s);
+    return;
+  }
   Regs rr = regs_enter(s), *r = &rr;
   if (unit_leave(r)) { regs_leave(r); nat_rts(s); }
 }

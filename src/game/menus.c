@@ -84,6 +84,7 @@ static struct {
   int shown_capture;
   uint64_t menu_frame;         /* last frame the menu loop ran */
   int copy;                    /* the editor screen: the level to copy (COPY_LEVELS) */
+  bool wait_release;           /* the pause menu opened with a button held: no press until it's up */
   int shown_copy;
 } M;
 
@@ -370,6 +371,15 @@ static void menu_frame(Snes *s, void *user) {
   (void)user;
   M.menu_frame = snes_frame_count(s);
   uint16_t scr = wram_get(s, W_MENU_SCREEN);
+  if (M.wait_release) {
+    /* Start (or A) still held from the level: the pointer would press the
+     * button it starts on (Resume) at once and the pause would close. Held
+     * buttons count as already pressed (0E:E98E presses only when
+     * DP_JOY_HELD is 0) until they're all up. */
+    uint16_t b = (uint16_t)((dp_get(s, DP_JOY) & 0xF0C0) | (wram_get(s, 0x1FBB) & 0xFF));   /* (joypad or mouse) */
+    if (b) dp_set(s, DP_JOY_HELD, 1);
+    else { dp_set(s, DP_JOY_HELD, 0); M.wait_release = false; }
+  }
   if (scr != 0 && scr < 0xF000) return;
   if (kaw_editor_pending_start() && (scr == 0 || scr == KAW_SCREEN_EDITOR || scr == KAW_SCREEN_EDITOR_SLOTS)) {
     start_level(s, kaw_editor_pending_start());   /* (the editor's level: asked from the editor or a test) */
@@ -503,6 +513,7 @@ static void pause_faded(Snes *s) {
   nat_w8(s, 0x420C, 0);                          /* HDMA off, as the menu loop does */
   wram_set(s, W_POINTER_MODE, 0);                /* menu input, as at the main menu */
   wram_set(s, W_LEVEL_FLAG, 0);
+  M.wait_release = true;                         /* (Start may still be held) */
   dp_set(s, DP_VBLANK, 0x806A);                  /* the menus' VBlank handler */
   dp_set(s, DP_LEVEL, 0x18);                     /* the menu scene */
   nat_call_long(s, CODE_LOAD_SCENE);
@@ -613,6 +624,7 @@ void kaw_menus_install(Snes *s, const KawFrontend *fe) {
   snes_set_native(s, 0x04B339, fade_out_step, "menu_fade_out", SNES_NATIVE_ALWAYS);
   snes_set_native(s, 0x0EE96F, fade_in_step, "menu_fade_in", SNES_NATIVE_ALWAYS);
   snes_set_native(s, 0x0E93EF, fade_in_step, "pause_fade_in", SNES_NATIVE_ALWAYS);
+  kaw_home_install(s);                           /* (troops sent home: docs/PATHFINDING.md) */
   snes_set_exec_hook(s, CODE_MENU_LOOP, menu_frame, NULL);
   snes_set_exec_hook(s, CODE_MAIN_MENU, boot_context, NULL);
 }

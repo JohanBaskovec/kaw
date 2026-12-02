@@ -65,6 +65,13 @@ bool kaw_rts_on(Snes *s);
  * VBlank in a level, and report through `report`. */
 void kaw_sandbox_install(Snes *s, void (*report)(void *user, const char *line), void *user);
 void kaw_sandbox_command(Snes *s, const char *cmd);
+/* Troops sent home (home.c, rts.c): their units walk to the tent by the planner's routes as "ghosts" */
+void kaw_home_install(Snes *s);
+void kaw_home_action(Snes *s);                         /* 0E:D4E4 */
+bool kaw_unit_ghost(Snes *s, uint16_t u);
+void kaw_rts_ghost_add(Snes *s, uint16_t u);
+void kaw_rts_ghost_step(Snes *s);
+int kaw_rts_ghosts(void);                              /* how many are on their way (tests) */
 int kaw_rts_order_unit(Snes *s, uint16_t unit, int wx, int wy);    /* (sandbox: a right click's order: 1, none 0, -1 RTS off) */
 bool kaw_rts_walk_unit(Snes *s, uint16_t unit, int d);              /* (sandbox: the game's walk command) */
 /* the game's pointer isn't drawn (the computer's is over the play area) */
