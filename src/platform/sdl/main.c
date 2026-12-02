@@ -1332,6 +1332,21 @@ static SDL_AppResult maybe_screenshot(void) {
   return SDL_APP_CONTINUE;
 }
 
+/* Drawing is most of the time a frame takes (the PPU's layers: docs/ROADMAP.md,
+ * "Speed"), so the PPU draws only what will be shown: nothing in the frames
+ * that run before the last one of this screen refresh (above x1); in the
+ * last, the whole picture, or under the zoomed view (which draws the level
+ * from the game's data) the status bar alone, and in the level editor (no
+ * status bar) nothing. Same test as draw_frame's. */
+static void draw_lines(bool shown) {
+  if (!shown) { snes_set_draw_lines(app.snes, 1, 0); return; }
+  bool edit = editing();
+  bool zoomed = kaw_zoom_ready(app.snes) && (edit || app.wide != WIDE_OFF || app.zoom != 1.0f || app.zoom_target != 1.0f);
+  if (!zoomed) snes_set_draw_lines(app.snes, 1, SNES_HEIGHT_MAX);
+  else if (edit) snes_set_draw_lines(app.snes, 1, 0);
+  else snes_set_draw_lines(app.snes, KAW_HUD_SPLIT, SNES_HEIGHT_MAX);
+}
+
 /* Applies speed / music-mode changes to the core and the audio stream. */
 static void apply_speed(void) {
   double sp = current_speed();
@@ -1368,6 +1383,7 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
     app.frame_acc -= frames;
     if (frames > 12) frames = 12;
     for (int i = 0; i < frames; i++) {
+      draw_lines(i == frames - 1);
       if (editing()) snes_set_joypad(app.snes, 0, 0);          /* (the level editor: the game gets no input) */
       else if (!app.mouse_mode) snes_set_joypad(app.snes, 0, keyboard_buttons() | gamepad_buttons() | app.touch_buttons);
       rts_frame_input();

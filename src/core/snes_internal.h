@@ -197,6 +197,7 @@ struct Snes {
   size_t profile_len;
   uint64_t profile_nested;    /* cycles of nested instructions (native calls) */
   uint64_t profile_dma;       /* cycles of DMA transfers, wherever they were started */
+  int draw_first, draw_last;  /* lines the PPU draws (snes_set_draw_lines; the host's) */
 };
 
 /* bus.c */

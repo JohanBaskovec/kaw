@@ -7,6 +7,12 @@ it still runs its 256-pixel view, and the extra columns are drawn from the
 game's own data. Game state with widescreen on and off is identical
 (WRAM compared after 3,000 frames of random play on several levels).
 
+
+**Drawing less:** under the zoomed view the PPU draws only the status bar
+lines (`KAW_HUD_SPLIT` on: the view draws the level from the game's data),
+and frames that run between two screen refreshes (above ×1) draw nothing
+(`snes_set_draw_lines`, set by the front end each frame; the core draws
+everything by default, so headless runs and frame hashes are unchanged).
 ## Using it
 
 - Desktop: on by default, widening to the window's shape; **F6** toggles it.

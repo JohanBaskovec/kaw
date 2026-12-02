@@ -582,6 +582,7 @@ void ppu_render_line(Snes *s, int line) {
       p->w->cap_valid = true;
     }
   }
+  if (line < s->draw_first || line > s->draw_last) return;   /* (not drawn: snes_set_draw_lines) */
   int extra = p->wide;
   uint32_t *dst = &p->framebuffer[(line - 1) * SNES_WIDTH];
   uint32_t *wdst = NULL;                           /* widescreen row, index x + extra */

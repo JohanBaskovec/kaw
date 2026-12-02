@@ -234,15 +234,16 @@ combining the layers 24%), the CPU (interpreted and translated) under 10%,
 sound about 5%. 537 frames a second here; with the PPU drawing only the
 status bar lines, 1154; drawing nothing, 2363. On a phone ×2 isn't reached.
 
-- **Draw only the frames that are shown:** above ×1 several frames run per
-  screen refresh and only the last is seen; the others need no picture
-  (what drawing leaves for later, the zoom's capture of the PPU state and
-  the backdrop per line, still done). *Done when* ×2 costs about as much as
-  ×1 plus the game's own work.
-- **Draw only the status bar in the PPU when the zoomed view is on**
-  (widescreen or zoom: the view draws the level itself from the game's
-  data, and uses only the status bar from the PPU's frame). *Done when* the
-  web version at ×1 uses about half the time it does now.
+- ✅ **Draw only the frames that are shown** (done): above ×1 several frames
+  run per screen refresh and only the last is seen; the others draw no
+  picture (`snes_set_draw_lines`; the zoom's capture of the PPU state and
+  the backdrop per line still happen, so the game runs the same).
+- ✅ **Draw only the status bar in the PPU when the zoomed view is on**
+  (done; widescreen or zoom: the view draws the level itself from the
+  game's data and uses only the status bar from the PPU's frame; the level
+  editor, without a status bar, nothing). Measured on the web with the CPU
+  slowed 6 times (like a phone): widescreen on, ×1 35 → 61 frames a second
+  (full speed), ×2 42 → 114, ×8 39 → 114; widescreen off, ×2 57 → 120.
 - **A faster background renderer:** a tile row at a time instead of a pixel
   at a time, decoded tiles cached; helps every mode, faithful included.
   *Done when* the frame hashes are unchanged and `render_bg` costs a

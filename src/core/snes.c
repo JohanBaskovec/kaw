@@ -9,6 +9,7 @@ Snes *snes_create(void) {
   s->apu.dsp = dsp_create();
   s->port[0].device = SNES_DEVICE_JOYPAD;
   s->port[1].device = SNES_DEVICE_NONE;
+  s->draw_first = 1; s->draw_last = SNES_HEIGHT_MAX;   /* every line */
   return s;
 }
 
@@ -170,6 +171,7 @@ void snes_render_view(Snes *s, int x0, int y0, int w, int h, unsigned layers,
                       const SnesViewSprite *spr, int nspr, int back_last, uint32_t *out, int stride) {
   ppu_render_view(s, x0, y0, w, h, layers, spr, nspr, back_last, out, stride);
 }
+void snes_set_draw_lines(Snes *s, int first, int last) { s->draw_first = first; s->draw_last = last; }
 bool snes_sprite_opaque(Snes *s, const SnesViewSprite *e, int col, int row) { return ppu_sprite_opaque(s, e, col, row); }
 int snes_sprite_size(Snes *s, const SnesViewSprite *e, int *h) { return ppu_sprite_size(s, e, h); }
 void snes_set_wide_sprites(Snes *s, const SnesSprite *spr, int n) {
@@ -241,6 +243,7 @@ void snes_load_state(Snes *s, const void *buf) {
   s->natives = keep.natives; s->native_mode = keep.native_mode; s->in_shadow = keep.in_shadow;
   s->profile = keep.profile; s->profile_len = keep.profile_len; s->profile_nested = keep.profile_nested; s->profile_dma = keep.profile_dma;
   s->ppu.w = keep.ppu.w; s->ppu.wide = keep.ppu.wide; s->ppu.wide_next = keep.ppu.wide_next;
+  s->draw_first = keep.draw_first; s->draw_last = keep.draw_last;
   s->apu_decoupled = keep.apu_decoupled;
   memcpy(s->apu.dsp, (const uint8_t *)buf + sizeof(Snes), dsp_state_size());
 }

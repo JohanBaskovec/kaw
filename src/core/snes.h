@@ -120,6 +120,13 @@ void snes_render_view(Snes *s, int x0, int y0, int w, int h, unsigned layers,
 /* a sprite's size (w returned, h in *h), and whether it has a pixel at a
  * column / row of itself (its top-left as drawn = 0, 0; flips applied), with
  * the PPU state snes_render_view uses */
+/* The lines the PPU draws into the picture (1-based, inclusive; first >
+ * last: none), all of them unless the host says otherwise. A line not drawn
+ * keeps its last picture; everything else a line does (the zoom's capture of
+ * the PPU state, the backdrop) still happens, so the game runs the same.
+ * Front ends draw only what they'll show: none in frames that run between
+ * two screen refreshes, the status bar alone under the zoomed view. */
+void snes_set_draw_lines(Snes *s, int first, int last);
 int snes_sprite_size(Snes *s, const SnesViewSprite *e, int *h);
 bool snes_sprite_opaque(Snes *s, const SnesViewSprite *e, int col, int row);
 
