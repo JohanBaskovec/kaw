@@ -207,6 +207,68 @@ const LEADER = 0xFC, CAM_X = 0x9E, CAM_MODE = 0x1646F, KING = 0x091D;
   if (menu) fail('the context menu isn\'t prevented');
   await page.screenshot({ path: path.join(out, 'rts.png') });
 
+  // the speed buttons (x3 x5 x8 at the frame's top left): held, the game runs faster; let go, x1
+  {
+    const btn = await page.evaluate(() => {
+      const c = document.getElementById('canvas'), r = c.getBoundingClientRect();
+      const w = c.width, h = c.height, aspect = 256 * 7 / 6 / 239;
+      let dw = w, dh = w / aspect;
+      if (dh > h) { dh = h; dw = h * aspect; }
+      const x0 = (w - dw) / 2, y0 = (h - dh) / 2, s1 = dh / 239;
+      const bh = Math.max(12 * s1, 30), bw = bh * 1.45, gap = bh * 0.22;
+      const cx = x0 + gap + 2 * (bw + gap) + bw / 2, cy = y0 + gap + bh / 2;      // x8
+      return [r.left + cx * r.width / w, r.top + cy * r.height / h, Module._kaw_web_speed_button_at(Math.round(cx), Math.round(cy))];
+    });
+    if (btn[2] !== 3) fail(`no x8 button at the top left (found ${btn[2]})`);
+    const leader = await peek(LEADER);
+    const rate = async () => { const f0 = await page.evaluate(() => Module._kaw_web_frame_count()); await page.waitForTimeout(1000); return (await page.evaluate(() => Module._kaw_web_frame_count())) - f0; };
+    const normal = await rate();
+    await page.mouse.move(btn[0], btn[1]);
+    await page.mouse.down();
+    const held = await rate();
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+    const after = await rate();
+    console.log(`frames a second: ${normal} at x1, ${held} holding x8, ${after} let go`);
+    if (held < normal * 2.5) fail(`holding x8 didn't speed the game up (${normal} -> ${held})`);
+    if (after > normal * 1.5) fail(`letting go of x8 didn't go back to x1 (${after})`);
+    if (await peek(LEADER) !== leader) fail('the click on the speed button reached the game (the leader changed)');
+  }
+
+  // an archers' attack (third box) chosen again stops; the box with the action on has a red cross
+  {
+    const red = async () => {
+      const png = (await page.locator('#canvas').screenshot()).toString('base64');
+      return page.evaluate(async (png) => {
+        const i = new Image(); i.src = 'data:image/png;base64,' + png; await i.decode();
+        const g = document.createElement('canvas'); g.width = i.width; g.height = i.height;
+        const x = g.getContext('2d'); x.drawImage(i, 0, 0);
+        const d = x.getImageData(0, Math.round(g.height * 0.8), g.width, Math.round(g.height * 0.2)).data;
+        let n = 0;
+        for (let k = 0; k < d.length; k += 4) if (d[k] > 215 && d[k + 1] < 90 && d[k + 2] < 80) n++;
+        return n;
+      }, png);
+    };
+    await page.keyboard.press(' ');              // the camera back on the leader, by the tent
+    await page.waitForTimeout(800);
+    await click(195, 100);                       // a new troop of archers (it's selected)
+    await page.waitForTimeout(1600);
+    await click(128, 208);
+    await page.waitForTimeout(2500);
+    if ((await peek(0x721 + (await peek(await peek(LEADER) + 0x20) & 0xFF))) !== 3) fail('no troop of archers selected');
+    const before = await red();
+    await click(96, 208);                        // the attack
+    await page.waitForTimeout(1500);
+    const on = await red();
+    await page.screenshot({ path: path.join(out, 'rts_attack.png') });
+    await click(96, 208);                        // again: it stops
+    await page.waitForTimeout(800);
+    const off = await red();
+    console.log(`red cross pixels: ${before} before the attack, ${on} attacking, ${off} after choosing it again`);
+    if (on < before + 40) fail('no red cross on the attack box while the archers hold their attack');
+    if (off > before + 20) fail('the red cross is still shown after choosing the attack again');
+  }
+
   for (const l of logs) console.log(l);
   if (logs.length) ok = false;
   await browser.close();

@@ -76,6 +76,9 @@ void kaw_rts_attack_step(Snes *s);
 void kaw_rts_level_reset(void);
 int kaw_rts_attacking(void);                           /* troops holding an attack (tests) */
 int kaw_rts_volleys(void);                             /* volleys started again since the level began (tests) */
+int kaw_rts_attack_box(uint16_t g);                    /* the box of the attack troop g holds, or -1 */
+void kaw_rts_attack_stop(uint16_t g);
+int kaw_action_cancel_box(Snes *s);                     /* the status bar box (0-6) whose action pressing cancels, or -1 */
 int kaw_rts_ghosts(void);                              /* how many are on their way (tests) */
 int kaw_rts_order_unit(Snes *s, uint16_t unit, int wx, int wy);    /* (sandbox: a right click's order: 1, none 0, -1 RTS off) */
 bool kaw_rts_walk_unit(Snes *s, uint16_t unit, int d);              /* (sandbox: the game's walk command) */

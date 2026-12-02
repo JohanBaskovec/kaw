@@ -134,7 +134,52 @@ static void on_map_loaded(Snes *s, void *user) {
   kaw_rts_level_reset();
 }
 
+/* An action chosen again cancels it (enhanced): the troop's chosen action
+ * (07:19, what 0E:9332 runs each step: builders' tent, door, barrels...) or
+ * the attack archers hold (rts.c) is the box pressed: no action any more
+ * (07:19 = 0), and the action isn't run again. 0E:9302 (jsl, the status
+ * bar's box in DB $011A, the leader in $FC) runs the box's action; an exec
+ * hook there ends it at its rtl (0E:930E) instead. The first box (back to
+ * the tent) and the last (pause) aren't actions that stay. */
+#define CODE_ACTION 0x0E9302u
+#define CODE_ACTION_END 0x930E
+#define BOX_PAUSE 6
+static bool installed;
+
+static uint16_t leader_group(Snes *s) {
+  uint16_t u = dp_get(s, DP_LEADER);
+  if (u < W_OBJ_POOL || u >= 0x1C7D || kaw_unit_ghost(s, u)) return 0xFFFF;
+  uint16_t g = obj_get(s, u, OBJ_UNIT) & 0xFF;
+  return g < 6 && !(g & 1) ? g : 0xFFFF;                     /* (troops 0, 2, 4; not the king's 6) */
+}
+
+static void on_action(Snes *s, void *user) {
+  (void)user;
+  if (s->in_shadow) return;
+  uint16_t g = leader_group(s);
+  if (g == 0xFFFF) return;
+  uint16_t box = nat_r16(s, ((uint32_t)s->cpu.db << 16) | 0x011A);
+  if (box == 0 || box >= BOX_PAUSE) return;
+  if (wram_get(s, TROOP_ACTION + g) == box) wram_set(s, TROOP_ACTION + g, 0);
+  else if (kaw_rts_attack_box(g) == (int)box) kaw_rts_attack_stop(g);
+  else return;
+  s->cpu.pc = CODE_ACTION_END;                                 /* (rtl) */
+}
+
+/* the status bar's box whose action the leader's troop has chosen (pressed
+ * again, it's cancelled: the front end marks it with a red cross), or -1 */
+int kaw_action_cancel_box(Snes *s) {
+  if (!installed || !kaw_in_level(s) || kaw_menu_screen(s) != -1 || nat_r16(s, 0x7F646F) == 2) return -1;   /* (unit picking: the bar shows the unit types) */
+  uint16_t g = leader_group(s);
+  if (g == 0xFFFF) return -1;
+  uint16_t a = wram_get(s, TROOP_ACTION + g);
+  if (a >= 1 && a < BOX_PAUSE) return a;
+  return kaw_rts_attack_box(g);
+}
+
 void kaw_home_install(Snes *s) {
+  installed = true;
+  snes_set_exec_hook(s, CODE_ACTION, on_action, NULL);
   snes_set_native(s, CODE_GO_HOME, kaw_home_action, "go_home", SNES_NATIVE_RTS | SNES_NATIVE_ALWAYS);
   snes_set_exec_hook(s, CODE_GAME_STEP, on_step, NULL);
   snes_set_exec_hook(s, CODE_ATTACK, on_attack, NULL);

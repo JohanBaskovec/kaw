@@ -27,7 +27,11 @@ music speed, keys) and Start in a level opens a **pause menu**; settings are
 saved ([MENUS.md](MENUS.md)). `./build/kaw --faithful path/to/kaw.sfc` runs
 the original game only: no translated code, widescreen, zoom or new menus.
 
-Speed: F4 cycles ×1 → ×1.5 → ×2 → ×3, hold Tab to fast-forward (×3). By default
+Speed: F4 cycles ×1 → ×1.5 → ×2 → ×3 → ×5 → ×8 (the web page's toolbar has the
+same), hold Tab to fast-forward (×3). With mouse & keyboard or touch, the ×3 / ×5
+/ ×8 buttons at the frame's top left (in a level) run the game at that speed
+while held (a mouse button or a finger on one; it doesn't reach the game), and
+back to the chosen speed when let go. By default
 the music keeps its normal tempo while the game runs faster; F5 switches to
 "everything sped up" (music and effects faster and higher-pitched). At ×1,
 timing is exactly the original.

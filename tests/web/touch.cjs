@@ -203,6 +203,30 @@ const LEADER = 0xFC, CAM_X = 0x9E, CAM_MODE = 0x1646F, KING = 0x091D;
   }
   await page.screenshot({ path: path.join(out, 'touch.png') });
 
+  // the speed buttons: a finger on x5 (top left) speeds the game up while it's there, and no tap
+  {
+    const btn = await page.evaluate(() => {
+      const c = document.getElementById('canvas'), r = c.getBoundingClientRect();
+      for (let y = 0; y < 120; y += 2) for (let x = 0; x < c.width; x += 2)
+        if (Module._kaw_web_speed_button_at(x, y) === 2) return [r.left + (x + 12) * r.width / c.width, r.top + (y + 12) * r.height / c.height];
+      return null;
+    });
+    if (!btn) fail('no x5 button at the top left with touch controls');
+    else {
+      const rate = async () => { const f0 = await page.evaluate(() => Module._kaw_web_frame_count()); await page.waitForTimeout(1000); return (await page.evaluate(() => Module._kaw_web_frame_count())) - f0; };
+      const normal = await rate();
+      await touch('touchStart', [{ x: btn[0], y: btn[1] }]);
+      const held = await rate();
+      await touch('touchEnd', []);
+      await page.waitForTimeout(300);
+      const after = await rate();
+      console.log(`speed button x5 (touch): ${normal} -> ${held} -> ${after} frames a second`);
+      if (held < normal * 2) fail(`a finger on x5 didn't speed the game up (${normal} -> ${held})`);
+      if (after > normal * 1.5) fail(`lifting the finger didn't go back to x1 (${after})`);
+      if (await peek(LEADER) !== KING) fail('the finger on the speed button reached the game');
+    }
+  }
+
   for (const l of logs) console.log(l);
   if (logs.length) ok = false;
   await browser.close();

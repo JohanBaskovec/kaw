@@ -123,7 +123,7 @@
       flex-direction: column; align-items: center; gap: 6px; color: #ece6da; font-size: 0.78rem; }
     body.touch .toolbar > span:first-child { display: none; }
     body.touch .toolbar .seg { border-color: #4a443b; }
-    body.touch .toolbar .seg button { color: #ece6da; padding: 4px 7px; font-size: 0.78rem; }
+    body.touch .toolbar .seg button { color: #ece6da; padding: 4px 5px; font-size: 0.78rem; }
     body.touch .toolbar .fs { color: #ece6da; border-color: #4a443b; padding: 3px 10px; font-size: 0.78rem; }
     /* full screen: only the game (the settings are in its Options menu; the phone's back
      * gesture leaves); with touch controls (no pad) it takes the whole screen, at the
@@ -172,6 +172,8 @@
       <button data-speed="15" aria-pressed="false">×1.5</button>
       <button data-speed="20" aria-pressed="false">×2</button>
       <button data-speed="30" aria-pressed="false">×3</button>
+      <button data-speed="50" aria-pressed="false">×5</button>
+      <button data-speed="80" aria-pressed="false">×8</button>
     </span>
     <label><input type="checkbox" id="music" checked> Music at normal speed</label>
     <label class="wide-opt"><input type="checkbox" id="wide" checked> Widescreen</label>
@@ -223,6 +225,8 @@
         <li><b>Options</b> in the game's main menu: widescreen, zoom, full screen, input, music speed, keys.
           <kbd>Start</kbd> in a level opens the pause menu.</li>
         <li>Hold <kbd>Tab</kbd> to fast-forward · <kbd>F4</kbd> speed · <kbd>F6</kbd> widescreen · <kbd>F11</kbd> full screen</li>
+        <li>Mouse &amp; keyboard or Touch: hold <b>x3</b> <b>x5</b> <b>x8</b> at the top left of the game to speed it up while held.
+          Choose a troop's action again to cancel it (a red cross marks the action that's on).</li>
         <li>Mouse wheel, <kbd>+</kbd>/<kbd>−</kbd> or pinch to zoom · <kbd>0</kbd> normal size</li>
         <li><b>Input</b> (toolbar, Options or <kbd>F2</kbd>): <b>SNES Mouse</b> plugs the original mouse in; click the game to use it, <kbd>Esc</kbd> releases the pointer</li>
         <li><b>Mouse &amp; keyboard</b>: left click a unit to select it (its troop follows), or the tent for more troops ·
@@ -590,10 +594,17 @@
   function ringShow(x, y, cls) { lp.style.left = x + "px"; lp.style.top = y + "px"; lp.className = "lp " + cls; }
   function ringHide() { lp.className = "lp"; }
   function fingerEnd(f) { clearTimeout(f.timer); clearTimeout(f.ringTimer); }
+  let speedFinger = null;               // a finger on one of the game's speed buttons (x3 x5 x8, top left): held, that speed
   canvas.addEventListener("pointerdown", (e) => {
     if (e.pointerType !== "touch" || !rtsOn()) return;
     e.preventDefault();
     lastTouch = performance.now();
+    if (speedFinger === null) {
+      const r = canvas.getBoundingClientRect();
+      const k = Module._kaw_web_speed_button_at(Math.round((e.clientX - r.left) * canvas.width / Math.max(1, r.width)),
+                                                Math.round((e.clientY - r.top) * canvas.height / Math.max(1, r.height)));
+      if (k) { speedFinger = e.pointerId; Module._kaw_web_speed_hold(k); return; }
+    }
     if (fingers.size >= 1 || multi) {                      // a second finger: a pinch (or a leftover gesture)
       multi = true;
       fingers.forEach((f) => { fingerEnd(f); if (f.state === "pan") touchSend(f.x, f.y, 0); f.state = "done"; });
@@ -632,6 +643,7 @@
     }
   });
   function touchUp(e, cancelled) {
+    if (e.pointerId === speedFinger) { speedFinger = null; Module._kaw_web_speed_hold(0); return; }
     const f = fingers.get(e.pointerId);
     if (!f) return;
     lastTouch = performance.now();

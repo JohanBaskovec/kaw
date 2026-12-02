@@ -158,11 +158,12 @@ bool kaw_rts_may_wait(Snes *s) {
  * pointer is the cursor over the play area) */
 bool kaw_rts_hide_pointer(Snes *s) { return R.on && !R.hud && in_level(s); }
 
-/* the game draws a pointer where the computer's is: in the menus and over
- * the status bar. The front end hides the computer's cursor then (and
- * shows it over the play area, where it's the only one). */
+/* the computer's cursor is hidden everywhere but over a level's play area:
+ * the game draws its own pointer in the menus and over the status bar, and
+ * the title and story screens need none (a click anywhere goes on). The
+ * front end shows it over the play area, where it's the only one. */
 bool kaw_rts_game_cursor(Snes *s) {
-  return R.on && ((in_level(s) && R.hud) || kaw_menu_screen(s) != -1);
+  return R.on && (!in_level(s) || R.hud || kaw_menu_screen(s) != -1);
 }
 
 /* the pointer in the game's screen coordinates; returns the y for the
@@ -614,6 +615,15 @@ void kaw_rts_attack_step(Snes *s) {
     dp_set(s, 0x08, k08); dp_set(s, 0x0A, k0a); c->x = kx; c->y = ky;
   }
 }
+
+/* the status bar's box of the attack a troop holds (the action's index: $1000
+ * 1, $4000 2, $5000 3), or -1; and ending it (the same box pressed again) */
+int kaw_rts_attack_box(uint16_t g) {
+  if (g >= 0x10 || (g & 1) || !V[g / 2].on) return -1;
+  uint16_t m = V[g / 2].mode;
+  return m == 0x1000 ? 1 : m == 0x4000 ? 2 : m == 0x5000 ? 3 : -1;
+}
+void kaw_rts_attack_stop(uint16_t g) { if (g < 0x10 && !(g & 1)) V[g / 2].on = false; }
 
 /* a move order for a unit of a troop that holds its attack: the attack ends */
 static void attack_end(Snes *s, uint16_t u) {

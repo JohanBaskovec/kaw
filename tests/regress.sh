@@ -155,6 +155,10 @@ if [ "$mode" != "--quick" ]; then
   attack="-k 2025:96:208:- -k 2030:96:208:L -k 2034:96:208:-"
   run archers_hold 300 $pf $recruit -e 2012:order:1995:1500:328 $attack -e 2100:list -e 2500:list -n 2501
   run archers_move 300 $pf $recruit $attack -k 2300:100:100:- -k 2302:100:100:R -k 2306:100:100:- -e 2900:list -n 2901
+  # an action chosen again is cancelled: the archers' attack (third box), the builders'
+  # barrels (fifth box); the box of the action that's on is reported (the front end's red cross)
+  run archers_again 300 $pf $recruit $attack -k 2195:96:208:- -k 2200:96:208:L -k 2204:96:208:- -n 2400
+  run barrels_again 300 $pf $recruit_b -k 1995:160:208:- -k 2000:160:208:L -k 2004:160:208:- -e 2100:peek:719:1 -k 2195:160:208:- -k 2200:160:208:L -k 2204:160:208:- -e 2250:peek:719:1 -n 2251
   # builders (second box) right of the castle's door at x 384 (a wall cell, attribute
   # $380A), ordered past it: refused without their door action (the fourth
   # box); with it they walk into it, the ram breaks it, and they go home
@@ -295,6 +299,11 @@ if [ "$mode" != "--quick" ]; then
   rts_check pf_home "^rts orders: 0" "pathfinding: the order of a troop sent back to the tent didn't end"
   rts_check pf_home "^sandbox: order: 1995 to 1700 320 refused" "pathfinding: a unit going back to the tent took an order"
   rts_check archers_hold "^rts orders: 0" "archers: the attack didn't end the troop's order"
+  rts_check archers_hold "^rts cancel box: 2" "archers: the attack's box isn't marked as the one that cancels"
+  rts_check archers_again "^rts attacking: 0, volleys" "archers: the attack chosen again didn't stop it"
+  rts_check archers_again "^rts cancel box: -1" "archers: a box is still marked after the attack stopped"
+  rts_check barrels_again "^sandbox: 7E0719: 0004" "builders: the barrels action wasn't chosen"
+  rts_check barrels_again "^sandbox: 7E0719: 0000" "builders: the barrels action chosen again wasn't cancelled"
   rts_check archers_hold "^rts attacking: 1, volleys [4-9]" "archers: the attack wasn't repeated"
   [ "$(grep -c '^sandbox:   1995 x= 1900 y= 328 ' "$out/archers_hold.out")" = 2 ] || { echo "archers: the troop didn't stop where it was attacking"; fail=1; }
   rts_check archers_move "^rts attacking: 0" "archers: a move order didn't end the attack"

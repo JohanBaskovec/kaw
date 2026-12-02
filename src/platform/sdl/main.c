@@ -10,7 +10,9 @@
  * F11 or Alt+Enter = fullscreen, F2 = plug the SNES Mouse in / out (as on the
  * console: it replaces the joypad in port 1; the game notices at once), F3 =
  * toggle 4:3 / square pixels, F4 = speed (x1, x1.5, x2,
- * x3), hold Tab = fast-forward (x3), F5 = music at normal speed / everything
+ * x3, x5, x8), hold Tab = fast-forward (x3); with mouse & keyboard or touch,
+ * the x3 / x5 / x8 buttons at the top left run the game at that speed while
+ * held, F5 = music at normal speed / everything
  * sped up, F6 = widescreen on / off, mouse wheel or = / - = zoom in / out,
  * 0 = zoom back to normal, Esc = quit (desktop).
  * Widescreen (on by default) widens the view to the window's shape;
@@ -89,8 +91,13 @@ typedef struct {
   uint64_t frames_run;
   char status[256];
   /* speed */
-  double speed;            /* chosen speed (1, 1.5, 2, 3) */
+  double speed;            /* chosen speed (1, 1.5, 2, 3, 5, 8) */
   bool fast_forward;       /* Tab / touch fast-forward held */
+  int hold_speed;          /* a speed button held (mouse & keyboard, touch): that speed; 0 none */
+  int speed_btn;           /* the speed button the mouse holds (1-3), 0 none */
+  bool prev_left;          /* the left button at the last input (a new press on a button) */
+  bool speed_shown;        /* the speed buttons were drawn, here: */
+  SDL_FRect speed_rect[3];
   bool music_normal;       /* keep music at normal speed when sped up */
   double applied_speed;
   bool applied_music_normal;
@@ -116,7 +123,19 @@ typedef struct {
 
 static App app;
 
-static double current_speed(void) { return app.fast_forward ? 3.0 : app.speed; }
+static double current_speed(void) { return app.hold_speed ? app.hold_speed : app.fast_forward ? 3.0 : app.speed; }
+
+/* the speed buttons (mouse & keyboard, touch): x3, x5, x8 at the frame's top
+ * left, in a level; held, the game runs at that speed */
+static const int SPEED_HOLD[3] = { 3, 5, 8 };
+static int speed_button_at(float x, float y) {      /* window pixels -> 1-3, 0 none */
+  if (!app.speed_shown) return 0;
+  for (int i = 0; i < 3; i++) {
+    const SDL_FRect *r = &app.speed_rect[i];
+    if (x >= r->x && x < r->x + r->w && y >= r->y && y < r->y + r->h) return i + 1;
+  }
+  return 0;
+}
 
 /* ---- ROM loading ---- */
 
@@ -183,6 +202,15 @@ EMSCRIPTEN_KEEPALIVE int kaw_web_load_rom(const uint8_t *data, int size) {
 /* On-screen pad (index.html): SNES button mask, speed in tenths, music mode. */
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_buttons(int mask) { app.touch_buttons = (uint16_t)mask; }
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_speed(int tenths) { app.speed = tenths / 10.0; app.notice_until = SDL_GetTicksNS() + 2000000000ull; }
+/* the speed buttons for a finger (the page's touch handling: a tap only
+ * reaches the game when the finger lifts): which one is at a point of the
+ * canvas, and one held (1-3) or let go (0). The mouse's go through
+ * kaw_web_rts_mouse. */
+EMSCRIPTEN_KEEPALIVE int kaw_web_speed_button_at(int x, int y) { return speed_button_at((float)x, (float)y); }
+EMSCRIPTEN_KEEPALIVE void kaw_web_speed_hold(int k) {
+  app.hold_speed = k >= 1 && k <= 3 ? SPEED_HOLD[k - 1] : 0;
+  if (!k) app.notice_until = SDL_GetTicksNS() + 1000000000ull;
+}
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_fast_forward(int on) { app.fast_forward = on != 0; }
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_music_normal(int on) { app.music_normal = on != 0; }
 EMSCRIPTEN_KEEPALIVE double kaw_web_frame_count(void) { return (double)app.frames_run; }   /* tests */
@@ -403,6 +431,23 @@ static void rts_frame_input(void) {
   b = ((m & SDL_BUTTON_LMASK) ? KAW_RTS_LEFT : 0) | ((m & SDL_BUTTON_RMASK) ? KAW_RTS_RIGHT : 0) |
       ((m & SDL_BUTTON_MMASK) ? KAW_RTS_MIDDLE : 0);
 #endif
+  /* the speed buttons: a new left press on one holds that speed until the
+   * button is let go; the game doesn't get that press, nor edge scrolling
+   * under them */
+  bool left = (b | app.rts_button_latch) & KAW_RTS_LEFT;
+  if (app.speed_btn) {
+    if (!(b & KAW_RTS_LEFT)) { app.speed_btn = 0; app.hold_speed = 0; app.notice_until = SDL_GetTicksNS() + 1000000000ull; }
+    b &= ~KAW_RTS_LEFT; app.rts_button_latch &= ~KAW_RTS_LEFT;
+  } else if (left && !app.prev_left) {
+    int sb = speed_button_at(px, py);
+    if (sb) {
+      app.speed_btn = sb; app.hold_speed = SPEED_HOLD[sb - 1];
+      if (!(b & KAW_RTS_LEFT)) { app.speed_btn = 0; app.hold_speed = 0; }   /* (a click shorter than a frame) */
+      b &= ~KAW_RTS_LEFT; app.rts_button_latch &= ~KAW_RTS_LEFT;
+    }
+  }
+  app.prev_left = left;
+  if (speed_button_at(px, py)) inside = false;
   float s1 = app.frame.h > 0 ? app.frame.h / SNES_HEIGHT_MAX : 1, par = app.frame_par > 0 ? app.frame_par : 1;
   double fx = (px - app.frame.x) / (s1 * par), fy = (py - app.frame.y) / s1;
   double fw = app.frame.w > 0 ? app.frame.w / (s1 * par) : SNES_WIDTH;
@@ -983,6 +1028,62 @@ static void draw_order(SDL_FRect fr, float par) {
   }
 }
 
+/* a cross of squares (outlined) centred at cx, cy, arms a long */
+static void draw_x(float cx, float cy, float a, float dot, float edge, Uint8 r, Uint8 g, Uint8 b) {
+  SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_BLEND);
+  for (int pass = 0; pass < 2; pass++) {
+    if (pass == 0) SDL_SetRenderDrawColor(app.renderer, 15, 15, 15, 220);
+    else SDL_SetRenderDrawColor(app.renderer, r, g, b, 255);
+    float grow = pass == 0 ? edge : 0;
+    for (float t = -a; t <= a; t += dot * 0.5f)
+      for (int k = -1; k <= 1; k += 2) {
+        SDL_FRect d = { cx + t - dot / 2 - grow, cy + k * t - dot / 2 - grow, dot + 2 * grow, dot + 2 * grow };
+        SDL_RenderFillRect(app.renderer, &d);
+      }
+  }
+  SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_NONE);
+}
+
+/* the status bar box whose action the troop has chosen gets a red cross:
+ * pressed again, it cancels the action (kaw_action_cancel_box). The status
+ * bar is the frame's bottom 256 x 239 columns, centred; boxes 32 apart from
+ * x 32, their middle at y 210 */
+static void draw_cancel_cross(SDL_FRect fr, float par) {
+  int box = app.running ? kaw_action_cancel_box(app.snes) : -1;
+  if (box < 0) return;
+  float s1 = fr.h / SNES_HEIGHT_MAX, sx = s1 * par;
+  float cx = fr.x + (fr.w - SNES_WIDTH * sx) / 2 + (32 + 32 * box) * sx, cy = fr.y + (210 - 1) * s1;
+  draw_x(cx, cy, 6.5f * s1, SDL_max(2.5f, 2.2f * s1), SDL_max(1.0f, 0.7f * s1), 235, 60, 50);
+}
+
+/* the speed buttons (mouse & keyboard, touch), at the frame's top left in a
+ * level; the one held lit */
+static void draw_speed_buttons(SDL_FRect fr) {
+  app.speed_shown = app.running && app.rts && !editing() && kaw_in_level(app.snes) && kaw_menu_screen(app.snes) == -1;
+  if (!app.speed_shown) return;
+  float s1 = fr.h / SNES_HEIGHT_MAX;
+  float h = SDL_max(12.0f * s1, 30.0f), w = h * 1.45f, gap = h * 0.22f;
+  SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_BLEND);
+  for (int i = 0; i < 3; i++) {
+    SDL_FRect r = { fr.x + gap + i * (w + gap), fr.y + gap, w, h };
+    app.speed_rect[i] = r;
+    bool on = app.hold_speed == SPEED_HOLD[i];
+    if (on) SDL_SetRenderDrawColor(app.renderer, 217, 164, 58, 230);
+    else SDL_SetRenderDrawColor(app.renderer, 0, 0, 0, 150);
+    SDL_RenderFillRect(app.renderer, &r);
+    SDL_SetRenderDrawColor(app.renderer, 236, 230, 218, on ? 255 : 170);
+    SDL_RenderRect(app.renderer, &r);
+    char t[4] = { 'x', (char)('0' + SPEED_HOLD[i]), 0, 0 };
+    float sc = h * 0.42f / 8;
+    SDL_SetRenderScale(app.renderer, sc, sc);
+    if (on) SDL_SetRenderDrawColor(app.renderer, 21, 19, 15, 255);
+    else SDL_SetRenderDrawColor(app.renderer, 255, 236, 180, 255);
+    SDL_RenderDebugText(app.renderer, (r.x + (w - 16 * sc) / 2) / sc, (r.y + (h - 8 * sc) / 2) / sc, t);
+    SDL_SetRenderScale(app.renderer, 1, 1);
+  }
+  SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_NONE);
+}
+
 /* the level editor's panels (kaw_editor_ui: in the frame's game pixels) */
 static SDL_Texture *editor_tex[64];
 static int editor_tex_version[64];
@@ -1075,8 +1176,9 @@ static void draw_frame(void) {
     bool zoomed = zoom_step(ddt) && (edit || app.wide != WIDE_OFF || app.zoom != 1.0f || app.zoom_target != 1.0f);
     if (zoomed) draw_zoomed(dst, par, !edit);
     else { SDL_RenderTexture(app.renderer, app.texture, &src, &dst); kaw_mouse_view(app.snes, false, 0, 0, 1, 0); app.view_on = false; }
-    if (!edit) draw_order(dst, par);
+    if (!edit) { draw_order(dst, par); draw_cancel_cross(dst, par); draw_speed_buttons(dst); }
     else {
+      app.speed_shown = false;
       kaw_editor_view(app.snes, app.view_on ? app.view_gx0 : 0, app.view_on ? app.view_gy0 : 0, app.view_on ? app.zoom : 0,
                       dst.w / (dst.h / SNES_HEIGHT_MAX * par));
       draw_editor(dst, par);
@@ -1106,7 +1208,8 @@ static void draw_frame(void) {
       else snprintf(t, sizeof t, "x%.0f%s", sp, suffix);
       SDL_SetRenderScale(app.renderer, 2, 2);
       SDL_SetRenderDrawColor(app.renderer, 0, 0, 0, 160);
-      SDL_FRect bg = { dst.x / 2 + 4, dst.y / 2 + 4, 8.0f * (float)strlen(t) + 8, 16 };
+      float below = app.speed_shown ? (app.speed_rect[0].y + app.speed_rect[0].h) / 2 : dst.y / 2;   /* (under the speed buttons) */
+      SDL_FRect bg = { dst.x / 2 + 4, below + 4, 8.0f * (float)strlen(t) + 8, 16 };
       SDL_RenderFillRect(app.renderer, &bg);
       SDL_SetRenderDrawColor(app.renderer, 255, 220, 120, 255);
       SDL_RenderDebugText(app.renderer, bg.x + 4, bg.y + 4, t);
@@ -1257,10 +1360,10 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
     }
     if (e->key.scancode == SDL_SCANCODE_F3) app.square_pixels = !app.square_pixels;
     if (e->key.scancode == SDL_SCANCODE_F4) {
-      static const double levels[] = {1.0, 1.5, 2.0, 3.0};
+      static const double levels[] = {1.0, 1.5, 2.0, 3.0, 5.0, 8.0};
       int k = 0;
-      while (k < 3 && levels[k] != app.speed) k++;
-      app.speed = levels[(k + 1) % 4];
+      while (k < 5 && levels[k] != app.speed) k++;
+      app.speed = levels[(k + 1) % 6];
       app.notice_until = SDL_GetTicksNS() + 2000000000ull;
     }
     if (e->key.scancode == SDL_SCANCODE_F6 && !app.faithful) { app.wide = app.wide ? WIDE_OFF : WIDE_FIT; settings_save(); }
