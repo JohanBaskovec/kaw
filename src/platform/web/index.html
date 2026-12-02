@@ -125,6 +125,14 @@
     body.touch .toolbar .seg { border-color: #4a443b; }
     body.touch .toolbar .seg button { color: #ece6da; padding: 4px 7px; font-size: 0.78rem; }
     body.touch .toolbar .fs { color: #ece6da; border-color: #4a443b; padding: 3px 10px; font-size: 0.78rem; }
+    /* full screen: only the game (the settings are in its Options menu; the phone's back
+     * gesture leaves); with touch controls (no pad) it takes the whole screen, at the
+     * screen's own shape when widescreen is on. (Separate rules: a browser that doesn't
+     * know one of the two pseudo-classes drops the whole rule.) */
+    html:fullscreen body.touch .toolbar { display: none; }
+    html:-webkit-full-screen body.touch .toolbar { display: none; }
+    html:fullscreen body.touch-rts .stage.wide { width: 100vw; aspect-ratio: auto; }
+    html:-webkit-full-screen body.touch-rts .stage.wide { width: 100vw; aspect-ratio: auto; }
   }
 
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 20px; }

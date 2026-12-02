@@ -13,7 +13,10 @@ game's own data. Game state with widescreen on and off is identical
   `KAW_WIDE=off | fit | <pixels per side>` sets it from the environment.
 - Web: the **Widescreen** checkbox (on by default, remembered) makes the stage
   16:9; in full screen it follows the screen. On phones in landscape the stage
-  stays 4:3 because the on-screen controls use the sides.
+  stays 4:3 because the on-screen controls use the sides; with Touch input
+  (no on-screen pad) in full screen it takes the whole screen, at its shape.
+  In full screen on a phone the page's settings bar is hidden (they're all in
+  the game's Options menu but the speed).
 - `kaw-headless -W <pixels>` renders that many extra pixels per side (and
   screenshots are that much wider); `-Z ZOOM:FRAME:PATH.png` saves a zoomed view.
 
