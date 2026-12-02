@@ -145,6 +145,12 @@ if [ "$mode" != "--quick" ]; then
   castle="-e 1990:move:1995:560:176 -e 1990:move:1919:576:176 -e 1990:move:1A8D:592:176 -e 1990:move:1ACB:608:176 -e 1990:move:0ACF:624:176"
   run home_stranded 300 $pf $recruit_b $castle $gohome -e 2010:peek:721:4 -n 2500
   run pf_home 300 $pf $recruit_b -e 2012:order:1995:1700:320 $home -e 2150:order:1995:1700:320 -n 2250
+  # archers (the status bar's fourth box) walking left get their attack (the
+  # third box): they stop where they are and shoot again and again; a move
+  # order (a right click) ends it and they walk
+  attack="-k 2025:96:208:- -k 2030:96:208:L -k 2034:96:208:-"
+  run archers_hold 300 $pf $recruit -e 2012:order:1995:1500:328 $attack -e 2100:list -e 2500:list -n 2501
+  run archers_move 300 $pf $recruit $attack -k 2300:100:100:- -k 2302:100:100:R -k 2306:100:100:- -e 2900:list -n 2901
   # an order belongs to its unit: a troop's head walks left (to x 1899, the point's middle 1907, short
   # of the level's pit) and the king is selected while it walks; it must still be halted there
   run rts_order_kept 300 $rts $recruit -k 1990:115:122:R -k 1994:115:122:- -k 2000:230:122:- -k 2003:230:122:L -k 2007:230:122:- -n 2040
@@ -273,6 +279,11 @@ if [ "$mode" != "--quick" ]; then
   rts_check pf_home "^rts ghosts: 5" "pathfinding: a troop sent back to the tent during an order didn't head home"
   rts_check pf_home "^rts orders: 0" "pathfinding: the order of a troop sent back to the tent didn't end"
   rts_check pf_home "^sandbox: order: 1995 to 1700 320 refused" "pathfinding: a unit going back to the tent took an order"
+  rts_check archers_hold "^rts orders: 0" "archers: the attack didn't end the troop's order"
+  rts_check archers_hold "^rts attacking: 1, volleys [4-9]" "archers: the attack wasn't repeated"
+  [ "$(grep -c '^sandbox:   1995 x= 1900 y= 328 ' "$out/archers_hold.out")" = 2 ] || { echo "archers: the troop didn't stop where it was attacking"; fail=1; }
+  rts_check archers_move "^rts attacking: 0" "archers: a move order didn't end the attack"
+  rts_check archers_move "^sandbox:   1995 x= 1879 y= 328 " "archers: a move order after the attack didn't take them there"
   rts_check pf_no_barrels "^rts units: 1995@1179 1919@1196 1A8D@1212 1ACB@1228 0ACF@1243 " "pathfinding: builders without barrels moved"
   for n in king early bar; do
     rts_check rts_pick_$n "^rts: leader 091D .* mode 1, panel 0" "unit picking ($n) didn't end with the king selected and the bar showing his actions"

@@ -19,10 +19,14 @@
  * skips them), can't be selected, and walk to the tent by the planner's route
  * (rts.c); one that finds no way, or is stuck, is gone after a few seconds.
  * Faithful mode keeps the original action.
+ *
+ * The step hook also holds the archers' attack (rts.c, mouse & keyboard).
  */
 #include "kaw_util.h"
 
 #define CODE_GO_HOME 0x0ED4E4
+#define CODE_ATTACK 0x0E854Cu        /* archers' attack, the troop's volley */
+#define CODE_MAP_LOADED 0x0DE407u    /* a level's map decompressed: the level (re)starts */
 #define CODE_GAME_STEP 0x0E8236u     /* right after the gameplay loop's VBlank wait: once a game step */
 #define TROOP_ACTION 0x0719          /* per troop (group): the action chosen */
 #define TROOP_CLASS 0x0721           /* the class: -1 free, 7 the king */
@@ -109,9 +113,26 @@ static void on_step(Snes *s, void *user) {
   (void)user;
   if (s->in_shadow || dp_get(s, DP_VBLANK) != 0x8045) return;   /* (in a level) */
   kaw_rts_ghost_step(s);
+  kaw_rts_attack_step(s);
+}
+
+/* archers' attack (0E:854C, X = a unit of the troop, $0A = the angle): held in rts.c */
+static void on_attack(Snes *s, void *user) {
+  (void)user;
+  if (s->in_shadow) return;
+  kaw_rts_attack(s, s->cpu.x, dp_get(s, 0x0A));
+}
+
+/* a level loads (a retry too): nothing held from before */
+static void on_map_loaded(Snes *s, void *user) {
+  (void)user;
+  if (s->in_shadow) return;
+  kaw_rts_level_reset();
 }
 
 void kaw_home_install(Snes *s) {
   snes_set_native(s, CODE_GO_HOME, kaw_home_action, "go_home", SNES_NATIVE_RTS | SNES_NATIVE_ALWAYS);
   snes_set_exec_hook(s, CODE_GAME_STEP, on_step, NULL);
+  snes_set_exec_hook(s, CODE_ATTACK, on_attack, NULL);
+  snes_set_exec_hook(s, CODE_MAP_LOADED, on_map_loaded, NULL);
 }

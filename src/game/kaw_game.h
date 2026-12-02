@@ -71,6 +71,11 @@ void kaw_home_action(Snes *s);                         /* 0E:D4E4 */
 bool kaw_unit_ghost(Snes *s, uint16_t u);
 void kaw_rts_ghost_add(Snes *s, uint16_t u);
 void kaw_rts_ghost_step(Snes *s);
+void kaw_rts_attack(Snes *s, uint16_t unit, uint16_t mode);       /* archers' attack held (home.c's hooks) */
+void kaw_rts_attack_step(Snes *s);
+void kaw_rts_level_reset(void);
+int kaw_rts_attacking(void);                           /* troops holding an attack (tests) */
+int kaw_rts_volleys(void);                             /* volleys started again since the level began (tests) */
 int kaw_rts_ghosts(void);                              /* how many are on their way (tests) */
 int kaw_rts_order_unit(Snes *s, uint16_t unit, int wx, int wy);    /* (sandbox: a right click's order: 1, none 0, -1 RTS off) */
 bool kaw_rts_walk_unit(Snes *s, uint16_t unit, int d);              /* (sandbox: the game's walk command) */

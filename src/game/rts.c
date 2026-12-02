@@ -374,6 +374,8 @@ static bool order_pass_on(Snes *s, Order *o) {
   return true;
 }
 
+static void attack_end(Snes *s, uint16_t u);
+
 /* right click in the play area: the leader goes to (wx, wy) by the shortest
  * safe route; refused (a red cross) when there's nowhere to stand there or
  * no way to it */
@@ -390,6 +392,7 @@ static void order_to(Snes *s, int wx, int wy) {
     R.aim_unit = leader; R.aim_y = wy; R.aim_held = 0;
     return;
   }
+  attack_end(s, leader);                                    /* (archers holding an attack: it ends) */
   for (int i = 0; i < R.norders; i++) if (R.orders[i].unit == leader) { drop_order(i); break; }   /* (a new order replaces its old one) */
   if (R.norders >= MAX_ORDERS) return;
   Order *o = &R.orders[R.norders];
@@ -539,6 +542,73 @@ void kaw_rts_ghost_step(Snes *s) {
   }
 }
 
+/* ---- archers' attack, held (home.c hooks it) ----
+ * The original's attack (archers' actions 0E:852B / 8536 / 8541, the angle
+ * in $0A: $1000 / $4000 / $5000, through 0E:854C) halts each archer of the
+ * troop and gives it one shot: its secondary handler goes 8E15 (a staggered
+ * wait), 8E43 (the bow drawn), shoots, and back to 877D. Here the troop's
+ * move orders end when it's used, and the same attack starts again once the
+ * last shot of the volley is gone, for as long as the troop isn't given a
+ * move order (or is gone). */
+#define CLASS_ARCHERS 3
+#define VOLLEY_GAP 8             /* steps between the end of a volley and the next */
+static struct { bool on; uint16_t mode; int wait; } V[8];   /* per troop (group / 2) */
+static int volleys;              /* volleys started again (tests) */
+
+static bool shooting(Snes *s, uint16_t u) {
+  uint16_t h = obj(s, u, OBJ_HANDLER2);
+  return h == 0x8E15 || h == 0x8E43;
+}
+
+/* 0E:854C, X = the troop's unit, $0A = the angle (an exec hook: the original runs) */
+void kaw_rts_attack(Snes *s, uint16_t unit, uint16_t mode) {
+  if (!R.on || unit < W_OBJ_POOL || unit >= 0x1C7D) return;
+  uint16_t g = obj(s, unit, OBJ_UNIT) & 0xFF;
+  if (g >= 0x10 || (g & 1) || nat_r16(s, 0x7E0721u + g) != CLASS_ARCHERS) return;
+  if (!V[g / 2].on || V[g / 2].mode != mode) { V[g / 2].on = true; V[g / 2].mode = mode; V[g / 2].wait = 0; }
+  for (int i = 0; i < R.norders; ) {                          /* they stop where they are */
+    if ((R.orders[i].type & 0xFF) == g) { halt_unit(s, R.orders[i].unit); drop_order(i); continue; }
+    i++;
+  }
+}
+
+/* each game step (bank 0E, home.c): a volley over, the next */
+void kaw_rts_attack_step(Snes *s) {
+  for (uint16_t g = 0; g < 0x10; g += 2) {
+    if (!V[g / 2].on) continue;
+    if (!R.on || nat_r16(s, 0x7E0721u + g) != CLASS_ARCHERS || nat_r16(s, 0x7E0729u + g) == 0) { V[g / 2].on = false; continue; }
+    uint16_t base = nat_r16(s, 0x7E0731u + g), first = 0xFFFF;
+    bool busy = false;
+    for (uint16_t o = 0; o <= 0x0A; o += 2) {
+      uint16_t u = nat_r16(s, 0x7E0739u + base + o);
+      if (u & 0x8000 || u < W_OBJ_POOL || u >= 0x1C7D) continue;
+      if (first == 0xFFFF) first = u;
+      busy |= shooting(s, u);
+    }
+    if (first == 0xFFFF) { V[g / 2].on = false; continue; }
+    if (busy) { V[g / 2].wait = 0; continue; }
+    if (++V[g / 2].wait < VOLLEY_GAP) continue;
+    V[g / 2].wait = 0;
+    Cpu *c = &s->cpu;
+    uint16_t k08 = dp_get(s, 0x08), k0a = dp_get(s, 0x0A), kx = c->x, ky = c->y;
+    dp_set(s, 0x0A, V[g / 2].mode);
+    c->x = first;
+    c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+    nat_call_near(s, 0x854C);
+    volleys++;
+    dp_set(s, 0x08, k08); dp_set(s, 0x0A, k0a); c->x = kx; c->y = ky;
+  }
+}
+
+/* a move order for a unit of a troop that holds its attack: the attack ends */
+static void attack_end(Snes *s, uint16_t u) {
+  uint16_t g = obj(s, u, OBJ_UNIT) & 0xFF;
+  if (g < 0x10 && !(g & 1)) V[g / 2].on = false;
+}
+void kaw_rts_level_reset(void) { memset(V, 0, sizeof V); volleys = 0; R.norders = 0; ng = 0; R.aim_unit = 0; }
+int kaw_rts_volleys(void) { return volleys; }
+int kaw_rts_attacking(void) { int n = 0; for (int i = 0; i < 8; i++) n += V[i].on; return n; }
+
 /* the free camera: middle drag, the window's edges, W A S D */
 static void camera_step(Snes *s) {
   if (R.keys_pressed & KAW_RTS_KEY_CENTER) camera_follow_leader(s);
@@ -663,6 +733,7 @@ int kaw_rts_order_unit(Snes *s, uint16_t unit, int wx, int wy) {
  * left, 0 halt), with no route */
 bool kaw_rts_walk_unit(Snes *s, uint16_t unit, int d) {
   if (unit < W_OBJ_POOL || unit >= 0x1C7D) return false;
+  attack_end(s, unit);
   for (int i = 0; i < R.norders; i++) if (R.orders[i].unit == unit) { drop_order(i); break; }
   if (d) walk_way(s, unit, d); else halt_unit(s, unit);
   return true;

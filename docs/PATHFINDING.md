@@ -237,6 +237,10 @@ untouched (this is only in the mouse & keyboard layer).
   catapult object `0E:D80D` targeting him) takes no route: the original's
   "move" there only changes the angle, and he never walks. The right click
   aims instead (`docs/MOUSE.md`) and drops any order he had.
+- **Archers attacking** stop: their attack ends the troop's orders, and it
+  goes on (volley after volley) until a move order (`docs/MOUSE.md`). Orders,
+  ghosts and held attacks are forgotten when a level loads (`0D:E407`, a
+  retry too).
 - **Drawing:** the route from the unit's feet through its turns, ladders and
   drops, the ring at the end only; a refused order: a red cross for 1.5 s.
 - **Tests** (level 1, sandbox orders = right clicks): down the ladder to the
