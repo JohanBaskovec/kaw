@@ -44,6 +44,7 @@ typedef struct {
   uint8_t fixed;                /* screen-fixed (status bar, cursor), not part of the world */
   uint8_t drawn;                /* the game drew it (inside its -18..253 x 0..169 window) */
   uint8_t place;                /* 0 by its y, 1 the world, 2 the status bar (the mouse pointer) */
+  uint16_t obj;                 /* the object it belongs to */
 } Spr;
 
 typedef struct {
@@ -59,6 +60,8 @@ typedef struct {
   int npending;
   /* lists in use since the last OAM upload */
   SnesViewSprite world[MAX_SPRITES], hud[64];
+  uint16_t world_obj[MAX_SPRITES];       /* each world sprite's object */
+  uint16_t cur_obj;                      /* (the object collect_object is at) */
   int nworld, nhud;
   /* the mouse pointer kept out of the game's own sprites (until the upload) */
   uint16_t hidden, hidden_x, hidden_draw;
@@ -100,6 +103,7 @@ static void add(Wide *k, int x, int y, uint16_t tile, int large, bool fixed, boo
   e->fixed = fixed;
   e->drawn = drawn;
   e->place = 0;
+  e->obj = k->cur_obj;
 }
 
 /* the window 0F:F400 draws (relative to the camera) */
@@ -109,6 +113,7 @@ static bool game_draws(int x, int y) { return x >= -18 && x <= 253 && y >= 0 && 
  * its side effects on the animation) */
 static void collect_object(Wide *k, uint16_t obj) {
   Snes *s = k->s;
+  k->cur_obj = obj;
   int camx = (int16_t)wr16(s, DP_CAMERA_X), camy = (int16_t)wr16(s, DP_CAMERA_Y);
   uint16_t list = wr16(s, obj + OBJ_PARTS);
   int ox = (int16_t)wr16(s, obj + OBJ_X), oy = (int16_t)wr16(s, obj + OBJ_Y);
@@ -225,6 +230,7 @@ static void on_oam_upload(Snes *s, void *user) {
     const Spr *e = &k->pending[i];
     SnesViewSprite v = { e->x, e->y, e->attr, e->large };
     if (e->place == 2 || (!e->place && e->fixed && e->y >= HUD_SPRITE_Y)) { if (k->nhud < 64) k->hud[k->nhud++] = v; continue; }
+    k->world_obj[k->nworld] = e->obj;
     k->world[k->nworld++] = v;
     if (!e->fixed && !e->drawn && in_margin(k, e->x) && (uint16_t)e->y < 0xAA && nm < SNES_WIDE_SPRITES_MAX)
       margin[nm++] = (SnesSprite){ e->x, (uint8_t)e->y, e->attr, e->large };
@@ -358,6 +364,23 @@ void kaw_picture_camera(Snes *s, int *x, int *y) {
   if (g_wide && g_wide->valid) { *x = g_wide->a0; *y = g_wide->a4; return; }
   *x = (int16_t)wr16(s, DP_CAMERA_X);
   *y = (int16_t)wr16(s, DP_CAMERA_Y);
+}
+
+/* whether the point (x, y) of the picture (an object's coordinates minus
+ * kaw_picture_camera) is on a visible pixel of that object's sprites as they
+ * are on screen: 1 yes, 0 no, -1 not known (none drawn: off screen, or no
+ * picture) */
+int kaw_object_pixel(Snes *s, uint16_t obj, int x, int y) {
+  if (!g_wide || !g_wide->valid) return -1;
+  bool any = false;
+  for (int i = 0; i < g_wide->nworld; i++) {
+    if (g_wide->world_obj[i] != obj) continue;
+    const SnesViewSprite *e = &g_wide->world[i];
+    any = true;
+    int h, w = snes_sprite_size(s, e, &h), col = x - e->x, row = y - e->y;
+    if (col >= 0 && row >= 0 && col < w && row < h && snes_sprite_opaque(s, e, col, row)) return 1;
+  }
+  return any ? 0 : -1;
 }
 
 void kaw_wide_set(Snes *s, int extra) {

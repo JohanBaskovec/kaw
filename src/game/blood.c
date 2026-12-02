@@ -124,14 +124,21 @@ static void stain_unit(Snes *s, uint16_t o, float x, float y, const Drop *p) {
   u->shade = p->shade; u->size = p->size;
 }
 
-/* a unit under the point (its body: 12 x 16 from 2 right of its position), not the victim */
+/* a unit under the point, not the victim: on a visible pixel of its sprites
+ * as they're on screen (kaw_object_pixel); one not drawn (off screen), in its
+ * body's box (12 x 16 from 2 right of its position) */
 static uint16_t unit_hit(Snes *s, float x, float y, uint16_t victim) {
   uint16_t n = dp_get(s, DP_ACTIVE_COUNT2);
+  int pcx, pcy;
+  kaw_picture_camera(s, &pcx, &pcy);
   for (uint16_t i = 2; i < n && i < 0x100; i += 2) {
     uint16_t o = wram_get(s, W_ACTIVE_LIST + i);
     if (o == victim || o < W_OBJ_POOL || o >= 0x1C7D || !is_unit(s, o) || obj_get(s, o, OBJ_HANDLER) == H_DYING) continue;
     float ox = (float)(int16_t)obj_get(s, o, OBJ_X), oy = (float)(int16_t)obj_get(s, o, OBJ_Y);
-    if (x >= ox + 2 && x < ox + 14 && y >= oy + 1 && y < oy + 16) return o;
+    if (x < ox - 24 || x >= ox + 40 || y < oy - 24 || y >= oy + 40) continue;   /* (far from it) */
+    int px = kaw_object_pixel(s, o, (int)x - pcx, (int)y - pcy);
+    if (px == 1) return o;
+    if (px < 0 && x >= ox + 2 && x < ox + 14 && y >= oy + 1 && y < oy + 16) return o;
   }
   return 0;
 }
@@ -211,7 +218,9 @@ int kaw_blood_dots(Snes *s, KawBloodDot *out, int max) {
     const UnitStain *u = &B.us[i];
     int ox = (int16_t)obj_get(s, u->obj, OBJ_X), oy = (int16_t)obj_get(s, u->obj, OBJ_Y);
     int dx = facing_right(s, u->obj) == u->right ? u->dx : 15 - u->dx;   /* (it turned: the stain with it) */
-    out[n++] = (KawBloodDot){ (int16_t)(ox + dx - cx), (int16_t)(oy + u->dy - cy), u->size, u->shade };
+    int sx = ox + dx - cx, sy = oy + u->dy - cy;
+    if (kaw_object_pixel(s, u->obj, sx, sy) == 0) continue;   /* (only on the unit's visible pixels, as it's drawn now) */
+    out[n++] = (KawBloodDot){ (int16_t)sx, (int16_t)sy, 1, u->shade };   /* (a pixel: a bigger one would stick out of it) */
   }
   for (int i = 0; i < B.nd && n < max; i++)
     out[n++] = (KawBloodDot){ (int16_t)((int)B.d[i].x - cx), (int16_t)((int)B.d[i].y - cy), B.d[i].size, B.d[i].shade };

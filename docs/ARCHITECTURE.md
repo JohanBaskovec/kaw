@@ -169,7 +169,11 @@ most 26 drops), the death handler (`0E:9E04`) a death (56). Drops fly away
 from the nearest unit of the other side, fall, and become stains:
 on a solid map tile (attributes `$0107`) for the rest of the level (it goes
 if that tile changes: a bridge burnt, a door broken), or on a unit they hit
-(it moves and turns with it; gone with the unit). At most 1600 map stains
+(it moves and turns with it; gone with the unit). A drop hits a unit only on
+a visible pixel of its sprites as they're on screen, and a stain on a unit
+shows only where its current animation frame has a pixel
+(`kaw_object_pixel`: `wide.c` knows each sprite's object; the core's
+`snes_sprite_opaque` reads the pixel from VRAM); off screen, its body's box. At most 1600 map stains
 (the oldest go), 14 per unit. It only reads the game's memory, so the game
 plays exactly the same; the front end draws the dots (`kaw_blood_dots`, game
 screen coordinates) through the view, above the status bar. Forgotten when a

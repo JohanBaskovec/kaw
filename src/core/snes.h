@@ -117,6 +117,11 @@ bool snes_view_ready(const Snes *s);                 /* a capture exists */
 void snes_render_view(Snes *s, int x0, int y0, int w, int h, unsigned layers,
                       const SnesViewSprite *spr, int nspr, int back_last,
                       uint32_t *out, int stride);
+/* a sprite's size (w returned, h in *h), and whether it has a pixel at a
+ * column / row of itself (its top-left as drawn = 0, 0; flips applied), with
+ * the PPU state snes_render_view uses */
+int snes_sprite_size(Snes *s, const SnesViewSprite *e, int *h);
+bool snes_sprite_opaque(Snes *s, const SnesViewSprite *e, int col, int row);
 
 /* Moves up to max_frames stereo frames of generated audio into out
  * (interleaved L,R). Returns the number of frames written. */

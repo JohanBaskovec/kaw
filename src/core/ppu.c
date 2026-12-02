@@ -630,6 +630,34 @@ void ppu_render_line(Snes *s, int line) {
   }
 }
 
+/* snes_sprite_opaque (snes.h): whether a sprite (as snes_render_view takes
+ * them) has a pixel at column col, row row of itself (0, 0 = its top-left as
+ * drawn, flips applied), from the captured PPU state, else the live one */
+bool ppu_sprite_opaque(Snes *s, const SnesViewSprite *e, int col, int row) {
+  const Ppu *c = (P->w && P->w->cap_valid) ? P->w->cap : P;
+  int size_sel = c->obsel >> 5;
+  int w = obj_sizes[size_sel][e->large & 1][0], h = obj_sizes[size_sel][e->large & 1][1];
+  if (col < 0 || row < 0 || col >= w || row >= h) return false;
+  uint8_t tile = e->attr & 0xFF, attr = e->attr >> 8;
+  uint16_t name_base = (c->obsel & 7) << 13;
+  uint16_t name_sel = (((c->obsel >> 3) & 3) + 1) << 12;
+  int sy = (attr & 0x80) ? h - 1 - row : row;
+  int fx = (attr & 0x40) ? w - 1 - col : col;
+  uint16_t base = name_base + ((attr & 1) ? name_sel : 0);
+  int t = (tile & 0xF0) | ((tile + (fx >> 3)) & 0x0F);
+  t = (t + ((sy >> 3) << 4)) & 0xFF;
+  uint16_t a = (base + t * 16 + (sy & 7)) & 0x7FFF;
+  int shift = 7 - (fx & 7);
+  uint16_t w0 = c->vram[a], w1 = c->vram[(a + 8) & 0x7FFF];
+  return ((w0 >> shift) & 1) | ((w0 >> (8 + shift)) & 1) | ((w1 >> shift) & 1) | ((w1 >> (8 + shift)) & 1);
+}
+int ppu_sprite_size(Snes *s, const SnesViewSprite *e, int *h) {
+  const Ppu *c = (P->w && P->w->cap_valid) ? P->w->cap : P;
+  int size_sel = c->obsel >> 5;
+  *h = obj_sizes[size_sel][e->large & 1][1];
+  return obj_sizes[size_sel][e->large & 1][0];
+}
+
 /* snes_render_view (snes.h) */
 void ppu_render_view(Snes *s, int x0, int y0, int w, int h, unsigned layers,
                      const SnesViewSprite *spr, int nspr, int back_last, uint32_t *out, int stride) {

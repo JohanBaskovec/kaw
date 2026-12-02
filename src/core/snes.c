@@ -170,6 +170,8 @@ void snes_render_view(Snes *s, int x0, int y0, int w, int h, unsigned layers,
                       const SnesViewSprite *spr, int nspr, int back_last, uint32_t *out, int stride) {
   ppu_render_view(s, x0, y0, w, h, layers, spr, nspr, back_last, out, stride);
 }
+bool snes_sprite_opaque(Snes *s, const SnesViewSprite *e, int col, int row) { return ppu_sprite_opaque(s, e, col, row); }
+int snes_sprite_size(Snes *s, const SnesViewSprite *e, int *h) { return ppu_sprite_size(s, e, h); }
 void snes_set_wide_sprites(Snes *s, const SnesSprite *spr, int n) {
   PpuWide *w = wide_state(s);
   if (!w) return;

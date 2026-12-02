@@ -226,6 +226,8 @@ uint8_t ppu_read(Snes *s, uint16_t addr);
 void ppu_write(Snes *s, uint16_t addr, uint8_t v);
 void ppu_render_line(Snes *s, int line);
 void ppu_end_frame(Snes *s);
+bool ppu_sprite_opaque(Snes *s, const SnesViewSprite *e, int col, int row);
+int ppu_sprite_size(Snes *s, const SnesViewSprite *e, int *h);
 void ppu_render_view(Snes *s, int x0, int y0, int w, int h, unsigned layers,
                      const SnesViewSprite *spr, int nspr, int back_last, uint32_t *out, int stride);
 void ppu_latch_hv(Snes *s);
