@@ -226,6 +226,20 @@ untouched (this is only in the mouse & keyboard layer).
   order waits while the action is `$80`, and ends when the troop leaves. If
   the troop doesn't gather in time, `0E:DCDA` clears the action, and the
   order plans again without doors (refused, the red cross).
+- **Trapdoor bridges** (tested; Training 1's first puzzle): trapdoors are
+  kind 3 objects, a 2 x 2 cell floor at the object's position (map pixels:
+  x 1840 is column 230), that open and close on their timers; open, the live
+  map has no ground there. Training 1 has three side by side left of the
+  tent (x 1840-1887, row 52, over a deadly pit): they open one after another
+  from the tent's side, stay open, close one after another in the same
+  order, stay closed about 10 s, and open again. The planner counts a
+  trapdoor's cells as ground even while it's open (`kaw_path_trap_open` says
+  which are open now), so an order across an open bridge is accepted. The
+  executor walks as far as it safely can, and when the next place on the
+  route is an open trapdoor it halts there and waits (not counted as stuck),
+  walking on as soon as it closes: start moving while the bridge forms and
+  the troop crosses right behind it. A trapdoor that opens under a unit
+  still drops it (the planner doesn't time the openings).
 - **Units leaving their troop** (target `$08` with bit 15 set, `$0E` bit 7;
   tested): sent back to the tent (every troop's first action: `$08` = `$FFFF`;
   the game walks it home and it can't be cancelled, as in the original), or a

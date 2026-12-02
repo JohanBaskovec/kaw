@@ -25,6 +25,14 @@
  * ram, 0E:DC96 > 0D:F8F7): with KAW_PATH_BREAK_DOORS a door (a wall cell at
  * lower-body height whose attribute has $2008, 0B:EE03) is a way, a
  * KAW_MOVE_DOOR node.
+ *
+ * Trapdoors (kind 3 objects, a 2 x 2 cell floor at the object's position,
+ * map pixels): they open and close on their timers, and bridges are made of
+ * them (Training 1: three side by side, opening one after another, then
+ * closing one after another). An open one is a gap in the live map; the
+ * planner counts its cells as ground all the same (kaw_path_trap_open says
+ * which are open now), and the route executor (rts.c) waits at the edge of
+ * an open one until it closes.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -50,18 +58,53 @@
 #define COST_HURT 45              /* the pause after a fall of 3 tiles or more */
 
 static Snes *S;
+#define MAX_TRAPS 32
+static int traps[MAX_TRAPS][2], ntraps;      /* trapdoors' top-left cells, from the objects */
+static uint64_t traps_frame = ~0ull;
+static void find_traps(Snes *s) {
+  uint64_t f = snes_frame_count(s);
+  if (f == traps_frame) return;
+  traps_frame = f;
+  ntraps = 0;
+  uint16_t n = dp_get(s, DP_ACTIVE_COUNT2);
+  for (uint16_t i = 2; i < n && i < 0x100 && ntraps < MAX_TRAPS; i += 2) {
+    uint16_t o = wram_get(s, W_ACTIVE_LIST + i);
+    if (o < W_OBJ_POOL || o >= 0x1C7D || obj_get(s, o, OBJ_KIND) != 3) continue;
+    traps[ntraps][0] = (int16_t)obj_get(s, o, OBJ_X) >> 3;
+    traps[ntraps][1] = (int16_t)obj_get(s, o, OBJ_Y) >> 3;
+    ntraps++;
+  }
+}
+static bool trap_cell(int c, int r) {
+  for (int i = 0; i < ntraps; i++)
+    if (c >= traps[i][0] && c <= traps[i][0] + 1 && r >= traps[i][1] && r <= traps[i][1] + 1) return true;
+  return false;
+}
 static uint16_t tile(int c, int r) {
   if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return 0;
   return wram_get(S, W_LEVEL_MAP + (uint32_t)(r * COLS + c) * 2);
 }
-static uint16_t attr(int c, int r) {
+static uint16_t live_attr(int c, int r) {
   if (c < 0 || c >= COLS || r < 0) return 0;
   if (r >= ROWS) return 0;                      /* below the map: nothing (a fatal drop) */
   return wram_get(S, W_TILE_ATTR + ((tile(c, r) & 0x03FF) << 1));
 }
+static uint16_t attr(int c, int r) {
+  uint16_t a = live_attr(c, r);
+  if (!(a & 0x0105) && ntraps && trap_cell(c, r)) a = 0x0001;   /* (an open trapdoor: ground when it closes) */
+  return a;
+}
+
+/* the ground under the place (c, r) is a trapdoor that's open now */
+bool kaw_path_trap_open(Snes *s, int c, int r) {
+  S = s;
+  find_traps(s);
+  return trap_cell(c, r) && !(live_attr(c, r) & 0x0105);
+}
 
 bool kaw_path_standable(Snes *s, int c, int r) {
   S = s;
+  find_traps(s);
   if (c < 1 || c >= COLS - 1 || r < 2 || r >= ROWS) return false;
   uint16_t a = attr(c, r), body = attr(c, r - 1);
   if (!(a & A_GROUND) || (a & A_DEADLY) || (attr(c - 1, r) & A_DEADLY)) return false;
@@ -80,6 +123,7 @@ bool kaw_path_unit_node(Snes *s, int x, int y, int *c, int *r) {
  * deadly tiles as the first ground below (within 4 rows) */
 bool kaw_path_hole(Snes *s, int c, int r) {
   S = s;
+  find_traps(s);
   if (c < 1 || c >= COLS - 1 || r < 2 || r >= ROWS - 1) return false;
   if ((attr(c, r) & (A_GROUND | A_WALL)) || (attr(c, r - 1) & (A_GROUND | A_WALL | A_DEADLY))) return false;
   for (int r2 = r + 1; r2 <= r + 4 && r2 < ROWS; r2++) {

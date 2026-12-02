@@ -155,6 +155,10 @@ if [ "$mode" != "--quick" ]; then
   attack="-k 2025:96:208:- -k 2030:96:208:L -k 2034:96:208:-"
   run archers_hold 300 $pf $recruit -e 2012:order:1995:1500:328 $attack -e 2100:list -e 2500:list -n 2501
   run archers_move 300 $pf $recruit $attack -k 2300:100:100:- -k 2302:100:100:R -k 2306:100:100:- -e 2900:list -n 2901
+  # Training 1 ($FE 24): the bridge of three trapdoors left of the tent (x 1840-1887) is open; the
+  # king at its edge is ordered across: accepted, he waits at the edge (x 1891 at frame 1900),
+  # and crosses as it closes, piece by piece, to the point
+  run trap_bridge 300 -O -l 24 -G -K 1600 -k 1600:128:90:- -e 1790:noenemies -e 1790:move:091D:1896:400 -e 1792:walk:091D:0 -e 1800:order:091D:1790:400 -e 1900:peek:91D:1 -n 2400
   # saves (docs/MENUS.md): the machine's portable state, saved in level 1 and loaded in a level 2
   # session, plays on exactly as level 1 does (same WRAM 700 frames later)
   run state_save 300 -O -l 1 -G -e 1700:statesave:"$out/state.bin" -n 2400 -S
@@ -326,6 +330,9 @@ if [ "$mode" != "--quick" ]; then
   rts_check save_load_1 "^rts: leader 091D at 1924 " "saves: Load slot 1 from the main menu didn't put the king back"
   rts_check save_load_1 "^menus: screen -1, in a level 1" "saves: the level loaded from the main menu isn't running"
   rts_check save_load_auto "^rts: leader 091D at 2014 " "saves: the autosave didn't load the level's start"
+  rts_check trap_bridge "^sandbox: 091D ordered to 1790 400" "trapdoors: an order across an open trapdoor bridge was refused"
+  rts_check trap_bridge "^sandbox: 7E091D: 0763" "trapdoors: the king didn't wait at the edge of the open bridge"
+  rts_check trap_bridge "^rts: leader 091D at 17(8[0-9]|9[0-9]) 400" "trapdoors: the king didn't cross the bridge to the point"
   rts_check overlay_pan "^rts orders: 1 [0-9]+,129>108,129!" "overlays: the order's target moved with the game's camera before the picture did"
   rts_check blood_mine "^blood: [0-9]+ drops, [0-9]+ stains, [1-9][0-9]* on units" "blood: a soldier of the player's dying left none on his troop"
   rts_check archers_hold "^rts cancel box: 2" "archers: the attack's box isn't marked as the one that cancels"

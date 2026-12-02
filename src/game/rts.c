@@ -489,6 +489,11 @@ static bool order_exec(Snes *s, Order *o) {
       return true;
     }
   }
+  if (o->at + 1 < o->n && kaw_path_trap_open(s, o->route[o->at + 1].c, o->route[o->at + 1].r)) {
+    halt_unit(s, u);                                        /* a trapdoor in front, open: wait at its edge until it closes */
+    o->still = 0; o->last_x = x; o->last_y = y;             /* (waiting, not stuck) */
+    return true;
+  }
   if (o->at == o->n - 1) {                                  /* the last place: its middle to the point */
     clear_intent(s, u);
     int mid = x + UNIT_MID;
