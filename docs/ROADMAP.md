@@ -244,10 +244,11 @@ status bar lines, 1154; drawing nothing, 2363. On a phone ×2 isn't reached.
   editor, without a status bar, nothing). Measured on the web with the CPU
   slowed 6 times (like a phone): widescreen on, ×1 35 → 61 frames a second
   (full speed), ×2 42 → 114, ×8 39 → 114; widescreen off, ×2 57 → 120.
-- **A faster background renderer:** a tile row at a time instead of a pixel
-  at a time, decoded tiles cached; helps every mode, faithful included.
-  *Done when* the frame hashes are unchanged and `render_bg` costs a
-  fraction of what it does.
+- ✅ **A faster renderer** (done): the background layers a run of pixels at
+  a time (one map entry, flip and tile row per run; rows decoded with a
+  lookup table), the layers combined with one pass over them per pixel
+  (priority ranks), window masks only when used. Frame hashes unchanged;
+  537 → about 950 frames a second here (everything drawn).
 
 ### Faithfulness and the long-term goal
 

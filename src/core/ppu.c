@@ -216,6 +216,20 @@ static const uint8_t bg_bpp[8][4] = {
 };
 
 /* x0..x1: screen columns to draw; src: the margins' tiles (NULL: VRAM) */
+/* a bit plane's byte as 8 pixels: bit 7 (the leftmost pixel) to byte 0's bit 0 */
+static uint64_t spread8(uint8_t b) {
+  static uint64_t t[256];
+  static bool done;
+  if (!done) {
+    for (int v = 0; v < 256; v++) { uint64_t x = 0; for (int i = 0; i < 8; i++) if (v & (0x80 >> i)) x |= 1ull << (i * 8); t[v] = x; }
+    done = true;
+  }
+  return t[b];
+}
+
+/* one BG layer's line: a run of pixels at a time, each run within one 8-pixel
+ * tile row (the map entry, flips, palette and the row's colours are worked
+ * out once per run); mosaic (unused by this game) goes a pixel at a time */
 static void render_bg(Ppu *p, int layer, int line, LayerLine *out, int x0, int x1, const SnesBgSource *src) {
   int mode = p->bgmode & 7;
   int bpp = bg_bpp[mode][layer];
@@ -234,23 +248,28 @@ static void render_bg(Ppu *p, int layer, int line, LayerLine *out, int x0, int x
   int y = (mline + vofs) & 0x3FF;
   int words_per_tile = bpp * 4;
   int pal_base = (mode == 0) ? layer * 32 : 0;
-  int cached_tile = -1, cached_fy = -1;           /* one decoded tile row, reused across its 8 pixels */
+  int cached_tile = -1, cached_fy = -1;           /* one decoded tile row, reused across runs */
   uint8_t row8[8];
 
-  for (int x = x0; x < x1; x++) {
+  for (int x = x0; x < x1; ) {
     uint16_t e;
-    int fx, fy;
+    int fx, fy, run, step;                         /* step: +1, or -1 for a flipped tile */
     if (src && (src->view || x < 0 || x >= SNES_WIDTH || (src->middle && src->map))) {
       /* margin, from the game's own map */
-      if (!src->map) continue;
+      int lim = src->view ? x1 : x < 0 ? (x1 < 0 ? x1 : 0) : x >= SNES_WIDTH ? x1 : (x1 < SNES_WIDTH ? x1 : SNES_WIDTH);
       int mx = src->x + x, my = src->y;
-      if (mx < 0 || my < 0 || mx >= src->w * 8 || my >= src->h * 8) continue;
+      run = 8 - (mx & 7);
+      if (x + run > lim) run = lim - x;
+      if (!src->map || mx < 0 || my < 0 || mx >= src->w * 8 || my >= src->h * 8) { x += run > 0 ? run : 1; continue; }
       const uint8_t *m = src->map + 2 * ((my >> 3) * src->stride + (mx >> 3));
       e = (uint16_t)(m[0] | (m[1] << 8));
       fx = mx & 7; fy = my & 7;
-      if (e & 0x4000) fx = 7 - fx;
+      step = 1;
+      if (e & 0x4000) { fx = 7 - fx; step = -1; }
       if (e & 0x8000) fy = 7 - fy;
     } else {
+      int lim = x1;
+      if (src && x < SNES_WIDTH && lim > SNES_WIDTH) lim = SNES_WIDTH;   /* (the margin after: from the map) */
       int mx = (mos > 1) ? (x - (((x % mos) + mos) % mos)) : x;
       int px = (mx + hofs) & 0x3FF;
       int tx = px / ts, ty = y / ts;
@@ -258,34 +277,43 @@ static void render_bg(Ppu *p, int layer, int line, LayerLine *out, int x0, int x
       if ((tx & 32) && (sc_size & 1)) addr += 0x400;
       if ((ty & 32) && (sc_size & 2)) addr += (sc_size & 1) ? 0x800 : 0x400;
       e = p->vram[addr & 0x7FFF];
+      run = mos > 1 ? 1 : 8 - (px & 7);            /* (to the next 8-pixel boundary: a large tile is two rows of 8) */
+      if (x + run > lim) run = lim - x;
       if (src) {
         bool hidden = false;
         for (int h = 0; h < src->nhide; h++) hidden |= e == src->hide[h];
-        if (hidden) continue;
+        if (hidden) { x += run; continue; }
       }
       fx = px & (ts - 1); fy = y & (ts - 1);
-      if (e & 0x4000) fx = ts - 1 - fx;
+      step = 1;
+      if (e & 0x4000) { fx = ts - 1 - fx; step = -1; }
       if (e & 0x8000) fy = ts - 1 - fy;
     }
     int tile = e & 0x3FF;
     if (big) { tile += (fx >> 3) + ((fy >> 3) << 4); fx &= 7; fy &= 7; }
     if (tile != cached_tile || fy != cached_fy) {
       uint16_t base = (chr_base + tile * words_per_tile) & 0x7FFF;
-      memset(row8, 0, 8);
+      uint64_t r = 0;
       for (int plane = 0; plane < bpp; plane += 2) {
         uint16_t w = p->vram[(base + plane * 4 + fy) & 0x7FFF];
-        for (int i = 0; i < 8; i++)
-          row8[i] |= (uint8_t)((((w >> (7 - i)) & 1) << plane) | (((w >> (15 - i)) & 1) << (plane + 1)));
+        r |= (spread8(w & 0xFF) << plane) | (spread8(w >> 8) << (plane + 1));
       }
+      for (int i = 0; i < 8; i++) row8[i] = (uint8_t)(r >> (i * 8));
       cached_tile = tile; cached_fy = fy;
     }
-    int c = row8[fx];
-    if (!c) continue;
     int pal = (e >> 10) & 7;
-    int idx = (bpp == 8) ? c : pal_base + pal * (1 << bpp) + c;
-    out->color[x + OFS] = p->cgram[idx & 0xFF];
-    out->prio[x + OFS] = (e >> 13) & 1;
-    out->opaque[x + OFS] = 1;
+    int cbase = (bpp == 8) ? 0 : pal_base + pal * (1 << bpp);
+    uint8_t prio = (e >> 13) & 1;
+    uint16_t *col = &out->color[x + OFS];
+    uint8_t *pr = &out->prio[x + OFS], *op = &out->opaque[x + OFS];
+    for (int k = 0; k < run; k++, fx += step) {
+      int c = row8[fx & 7];
+      if (!c) continue;
+      col[k] = p->cgram[(cbase + c) & 0xFF];
+      pr[k] = prio;
+      op[k] = 1;
+    }
+    x += run;
   }
 }
 
@@ -476,9 +504,6 @@ static inline uint32_t to_rgb(uint16_t c, int bright) {
   return 0xFF000000u | (r << 16) | (g << 8) | b;
 }
 
-/* Combines the layers of one line (main / sub screen, priorities, windows,
- * colour math) into XRGB pixels out[0 .. x1-x0-1]. Without the backdrop,
- * pixels no layer covers are 0 (alpha 0). */
 /* XRGB for a 15-bit colour at a brightness, from a table per brightness */
 static uint32_t *rgb_lut[16];
 static const uint32_t *rgb_table(int bright) {
@@ -493,73 +518,94 @@ static const uint32_t *rgb_table(int bright) {
 
 /* Combines the layers of one line (main / sub screen, priorities, windows,
  * colour math) into XRGB pixels out[0 .. x1-x0-1]. Without the backdrop,
- * pixels no layer covers are 0 (alpha 0). */
+ * pixels no layer covers are 0 (alpha 0). The main screen (and the sub
+ * screen, where colour math can use it) are painted layer by layer from the
+ * lowest priority to the highest, the highest opaque one winning: the same
+ * result as looking for the first opaque layer in priority order, without
+ * that search for every pixel. Window masks are made only when used. */
 static void compose(Ppu *p, LayerLine *L, int x0, int x1, uint16_t backdrop, bool with_backdrop, uint32_t *out) {
   int mode = p->bgmode & 7;
   int bright = p->inidisp & 0x0F;
   const uint32_t *lut = rgb_table(bright);
   static uint8_t win[6][LW];
   bool win_on[6];
+  int clip = (p->cgwsel >> 6) & 3, prevent = (p->cgwsel >> 4) & 3;
   for (int l = 0; l < 6; l++) {
-    window_mask(p, l, win[l], x0, x1);
     uint8_t sel = l < 4 ? ((l < 2 ? p->w12sel : p->w34sel) >> ((l & 1) * 4)) & 0xF :
                   l == 4 ? (p->wobjsel & 0xF) : ((p->wobjsel >> 4) & 0xF);
     win_on[l] = sel & 0x0A;                        /* window 1 or 2 enabled */
+    bool used = l < 5 ? ((p->tmw | p->tsw) & (1 << l)) : (clip == 1 || clip == 2 || prevent == 1 || prevent == 2);
+    if (win_on[l] && used) window_mask(p, l, win[l], x0, x1);
+    else win_on[l] = false;                        /* (not used: no mask needed) */
   }
 
   Slot order[16];
   int norder = priority_order(mode, p->bgmode & 8, order);
-  /* the main screen's layers, in priority order */
-  Slot mlist[16];
-  bool mwin[16];
-  int nm = 0;
-  for (int i = 0; i < norder; i++) {
-    int l = order[i].layer;
-    if (!(p->tm & (1 << l))) continue;
-    mwin[nm] = (p->tmw & (1 << l)) && win_on[l];
-    mlist[nm++] = order[i];
+  int n = x1 - x0;
+  static uint16_t mc[LW], sc[LW];
+  static uint8_t ml[LW], mp[LW], sl[LW];
+  /* each layer's priorities as ranks in the priority order (0 first; 255:
+   * not on that screen) */
+  uint8_t mrank[5][4], srank[5][4];
+  memset(mrank, 255, sizeof mrank); memset(srank, 255, sizeof srank);
+  for (int k = 0; k < norder; k++) {
+    int l = order[k].layer, pr = order[k].prio & 3;
+    if (p->tm & (1 << l)) mrank[l][pr] = (uint8_t)k;
+    if (p->ts & (1 << l)) srank[l][pr] = (uint8_t)k;
+  }
+  int lay[5], nl = 0;                              /* the layers on the main screen */
+  for (int l = 0; l < 5; l++) if (p->tm & (1 << l)) lay[nl++] = l;
+  /* the main screen: the opaque layer of the lowest rank */
+  for (int i = 0; i < n; i++) {
+    int i0 = x0 + i + OFS, best = 255, bl = L_BACK;
+    for (int j = 0; j < nl; j++) {
+      int l = lay[j];
+      if (!L[l].opaque[i0]) continue;
+      int r = mrank[l][L[l].prio[i0] & 3];
+      if (r < best && !((p->tmw & (1 << l)) && win_on[l] && win[l][i0])) { best = r; bl = l; }
+    }
+    if (bl == L_BACK) { mc[i] = backdrop; ml[i] = L_BACK; mp[i] = 0; }
+    else { mc[i] = L[bl].color[i0]; ml[i] = (uint8_t)bl; mp[i] = L[bl].objpal[i0]; }
   }
   uint16_t fixed = p->fixed_r | (p->fixed_g << 5) | (p->fixed_b << 10);
-  int clip = (p->cgwsel >> 6) & 3, prevent = (p->cgwsel >> 4) & 3;
   bool cwin_on = win_on[5];
-
-  for (int x = x0; x < x1; x++) {
-    int i0 = x + OFS;
-    /* main screen */
-    int mlayer = L_BACK;
-    uint16_t mc = backdrop;
-    uint8_t mpal = 0;
-    for (int i = 0; i < nm; i++) {
-      int l = mlist[i].layer;
-      if (!L[l].opaque[i0] || L[l].prio[i0] != mlist[i].prio) continue;
-      if (mwin[i] && win[l][i0]) continue;
-      mlayer = l; mc = L[l].color[i0]; mpal = L[l].objpal[i0];
-      break;
+  bool any_math = (p->cgadsub & 0x3F) && prevent != 3;
+  /* the sub screen, if colour math can use it */
+  bool use_sub = p->cgwsel & 2;
+  if (any_math && use_sub) {
+    for (int i = 0; i < n; i++) {
+      int i0 = x0 + i + OFS, best = 255, bl = L_BACK;
+      for (int l = 0; l < 5; l++) {
+        if (!(p->ts & (1 << l)) || !L[l].opaque[i0]) continue;
+        int r = srank[l][L[l].prio[i0] & 3];
+        if (r < best && !((p->tsw & (1 << l)) && win_on[l] && win[l][i0])) { best = r; bl = l; }
+      }
+      if (bl == L_BACK) { sc[i] = fixed; sl[i] = L_BACK; }
+      else { sc[i] = L[bl].color[i0]; sl[i] = (uint8_t)bl; }
     }
+  }
+
+  if (!any_math && clip == 0) {                    /* (no colour math, no clipping: the common case) */
+    for (int i = 0; i < n; i++)
+      out[i] = (ml[i] == L_BACK && !with_backdrop) ? 0 : lut ? lut[mc[i] & 0x7FFF] : to_rgb(mc[i], bright);
+    return;
+  }
+  for (int i = 0; i < n; i++) {
+    int i0 = x0 + i + OFS;
+    uint16_t c = mc[i];
+    int mlayer = ml[i];
     bool cwin = cwin_on && win[5][i0];
     bool black = clip == 3 || (clip == 1 && !cwin) || (clip == 2 && cwin);
     bool nomath = prevent == 3 || (prevent == 1 && !cwin) || (prevent == 2 && cwin);
-    if (black) mc = 0;
-
+    if (black) c = 0;
     int en_bit = (mlayer == L_BACK) ? 5 : mlayer;
     bool math = (p->cgadsub & (1 << en_bit)) && !nomath;
-    if (mlayer == L_OBJ && mpal < 4) math = false;
+    if (mlayer == L_OBJ && mp[i] < 4) math = false;
     if (math) {
-      /* sub screen */
-      int slayer = L_BACK;
-      uint16_t sc = fixed;
-      for (int i = 0; i < norder; i++) {
-        int l = order[i].layer;
-        if (!(p->ts & (1 << l))) continue;
-        if ((p->tsw & (1 << l)) && win[l][i0]) continue;
-        if (!L[l].opaque[i0] || L[l].prio[i0] != order[i].prio) continue;
-        slayer = l; sc = L[l].color[i0];
-        break;
-      }
-      bool use_sub = p->cgwsel & 2;
-      uint16_t add = use_sub ? sc : fixed;
+      int slayer = use_sub ? sl[i] : L_BACK;
+      uint16_t add = use_sub ? sc[i] : fixed;
       bool half = (p->cgadsub & 0x40) && !black && !(use_sub && slayer == L_BACK);
-      int r = mc & 31, g = (mc >> 5) & 31, b = (mc >> 10) & 31;
+      int r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31;
       int ar = add & 31, ag = (add >> 5) & 31, ab = (add >> 10) & 31;
       if (p->cgadsub & 0x80) { r -= ar; g -= ag; b -= ab; if (r < 0) r = 0; if (g < 0) g = 0; if (b < 0) b = 0; }
       else { r += ar; g += ag; b += ab; }
@@ -567,9 +613,9 @@ static void compose(Ppu *p, LayerLine *L, int x0, int x1, uint16_t backdrop, boo
       if (r > 31) r = 31;
       if (g > 31) g = 31;
       if (b > 31) b = 31;
-      mc = r | (g << 5) | (b << 10);
+      c = (uint16_t)(r | (g << 5) | (b << 10));
     }
-    out[x - x0] = (mlayer == L_BACK && !with_backdrop) ? 0 : lut ? lut[mc & 0x7FFF] : to_rgb(mc, bright);
+    out[i] = (mlayer == L_BACK && !with_backdrop) ? 0 : lut ? lut[c & 0x7FFF] : to_rgb(c, bright);
   }
 }
 
