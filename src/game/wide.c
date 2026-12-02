@@ -330,6 +330,40 @@ void kaw_render_tiles(Snes *s, const uint16_t *cells, int w, int h, uint32_t *ou
   g_wide->tiles = NULL;
 }
 
+/* an object's picture from its part list (as collect_object reads it), drawn
+ * by itself with the PPU state the zoom uses (its first `parts` parts; 0 =
+ * all): *x0, *y0 = its top-left from the object's position; transparent
+ * where no sprite covers */
+bool kaw_render_parts(Snes *s, uint16_t list, int parts, uint16_t attr, int *x0, int *y0, int *w, int *h, uint32_t *out, int max_w, int max_h) {
+  if (!kaw_zoom_ready(s) || !list) return false;
+  enum { N = 64 };
+  SnesViewSprite spr[N];
+  int n = 0, lx = 1 << 20, ly = 1 << 20, hx = -(1 << 20), hy = -(1 << 20);
+  uint32_t base = (attr & ATTR_PART_TABLE) ? 0x0093B3 : 0x00BE66;
+  if (parts <= 0 || parts > N) parts = N;
+  for (uint16_t x = list; n < parts; x = (uint16_t)(x + 9)) {
+    uint16_t flags = rom16(s, base + x) & 0x1F;
+    if (!flags) break;
+    uint16_t tile = rom16(s, base + 5 + x);
+    if (flags & 0x0002) tile = (tile & 0xF1FF) | attr;
+    SnesViewSprite *e = &spr[n++];
+    e->x = (int16_t)rom16(s, base + 1 + x); e->y = (int16_t)rom16(s, base + 3 + x);
+    e->attr = tile; e->large = (uint8_t)(rom16(s, base + 7 + x) & 1);
+    int sh, sw = snes_sprite_size(s, e, &sh);
+    if (e->x < lx) lx = e->x;
+    if (e->y < ly) ly = e->y;
+    if (e->x + sw > hx) hx = e->x + sw;
+    if (e->y + sh > hy) hy = e->y + sh;
+  }
+  if (!n || hx - lx > max_w || hy - ly > max_h) return false;
+  for (int i = 0; i < n; i++) { spr[i].x = (int16_t)(spr[i].x - lx); spr[i].y = (int16_t)(spr[i].y - ly); }
+  *x0 = lx; *y0 = ly;                        /* (0F:F40F puts the sprite at y - 1, the PPU draws it a line lower) */
+  *w = hx - lx; *h = hy - ly;
+  memset(out, 0, (size_t)*w * (size_t)*h * 4);
+  snes_render_view(s, 0, 1, *w, *h, 0x10, spr, n, PLAY_LINES, out, *w);
+  return true;
+}
+
 void kaw_zoom_render_hud_top(Snes *s, uint32_t *out, int stride) {
   if (!kaw_zoom_ready(s)) return;
   g_wide->hud_render = true;

@@ -20,6 +20,7 @@ enum { KAW_HUD_TOP = 168, KAW_HUD_SPLIT = 181 };
 bool kaw_zoom_ready(Snes *s);          /* gameplay, and everything needed is there */
 void kaw_zoom_render_world(Snes *s, int x0, int y0, int w, int h, uint32_t *out, int stride);
 void kaw_render_tiles(Snes *s, const uint16_t *cells, int w, int h, uint32_t *out, int stride);
+bool kaw_render_parts(Snes *s, uint16_t list, int parts, uint16_t attr, int *x0, int *y0, int *w, int *h, uint32_t *out, int max_w, int max_h);
 void kaw_zoom_render_hud_top(Snes *s, uint32_t *out, int stride);
 void kaw_zoom_camera(Snes *s, int *x, int *y);   /* map position of screen column 0, line 0 */
 /* the level's extent in map pixels: a zoomed view is kept inside it */
@@ -94,6 +95,24 @@ void kaw_blood_counts(int *drops, int *stains, int *on_units);   /* (tests) */
 void kaw_blood_test_spray(Snes *s, uint16_t obj);                 /* (tests) */
 int kaw_rts_ghosts(void);                              /* how many are on their way (tests) */
 int kaw_rts_order_unit(Snes *s, uint16_t unit, int wx, int wy);    /* (sandbox: a right click's order: 1, none 0, -1 RTS off) */
+bool kaw_rts_order_exact(Snes *s, uint16_t unit, int gc, int gr, int gx);  /* an order to node (gc, gr), the middle stopping at gx (build.c) */
+bool kaw_rts_order_goal(uint16_t unit, int *gx);                   /* the unit has an order: where its middle stops */
+void kaw_rts_refuse_at(int x, int y);                              /* the red cross at a map point */
+/* builders place what they build (build.c, enhanced, mouse & keyboard /
+ * touch): the catapult, tent and ladder boxes show a ghost of it that a left
+ * click places; the head goes there and the game builds it */
+typedef struct { int x, y, w, h; const uint32_t *px; uint8_t state; } KawGhost;   /* state 0 ok, 1 can't, 2 placed */
+int kaw_build_ghosts(Snes *s, KawGhost *out, int max);
+bool kaw_build_action(Snes *s, uint16_t g, uint16_t box);
+bool kaw_build_placing(void);
+void kaw_build_pointer(Snes *s, int wx, int wy, bool inside);
+void kaw_build_click(Snes *s, int wx, int wy);
+void kaw_build_cancel(void);
+void kaw_build_step(Snes *s);
+void kaw_build_reset(void);
+void kaw_build_install(void);
+int kaw_build_box(uint16_t g);
+void kaw_build_status(Snes *s, char *buf, int size);
 bool kaw_rts_walk_unit(Snes *s, uint16_t unit, int d);              /* (sandbox: the game's walk command) */
 /* the game's pointer isn't drawn (the computer's is over the play area) */
 bool kaw_rts_hide_pointer(Snes *s);

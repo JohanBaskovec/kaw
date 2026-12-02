@@ -123,18 +123,31 @@ if [ "$mode" != "--quick" ]; then
   # a troop sent back to the tent (the first box) on its way to a point: its
   # order ends at once (they're ghosts walking home now), a new one is ignored
   home="-k 2100:32:208:- -k 2105:32:208:L -k 2109:32:208:-"
-  # a tent pole added (sandbox) in front of five builders with their tent
-  # action (the third box), walking left: they gather on it and build, the
-  # tent moves there ($E6 = $0726 = 1830)
+  # a tent pole added (sandbox) left of five builders; their tent (the third
+  # box) placed on it (build.c: the ghost snaps to the pole): they walk there,
+  # gather on it and build, the tent moves there ($E6 = $0726 = 1830)
   tent="-k 1995:96:208:- -k 2000:96:208:L -k 2004:96:208:-"
-  run sandbox_pole 300 $pf $recruit_b $tent -e 2010:pole:1830:328 -e 2012:order:1995:1700:320 -e 3000:poles -e 3000:peek:E6:2 -n 3001
+  run sandbox_pole 300 $pf $recruit_b -e 1990:pole:1830:328 $tent -k 2030:60:120:- -k 2050:60:120:L -k 2054:60:120:- -k 2056:200:20:- -e 3199:poles -e 3199:peek:E6:2 -n 3200
   # the catapult (builders' second box): a right click on the builder working it
   # aims instead of walking: above his head the angle goes up (a tap one step,
   # held to the limit -10 = $FFF6), below it down (to -1 = $FFFF); he stays
-  catapult="-k 1995:64:208:- -k 2000:64:208:L -k 2004:64:208:- -k 2400:140:60:-"
-  run catapult_tap 300 $pf $recruit_b $catapult -k 2410:140:60:R -k 2412:140:60:- -e 2420:peek:C8D:1 -e 2420:list -n 2421
-  run catapult_up 300 $pf $recruit_b $catapult -k 2410:140:60:R -k 2470:140:60:- -e 2475:peek:C8D:1 -e 2475:list -n 2476
-  run catapult_down 300 $pf $recruit_b $catapult -k 2410:140:160:R -k 2470:140:160:- -e 2475:peek:C8D:1 -e 2475:list -n 2476
+  # (the catapult placed where the troop stands, at x 1984: built by 2300, its builder at 1960)
+  catapult="-k 1995:64:208:- -k 2000:64:208:L -k 2004:64:208:- -k 2010:196:120:- -k 2020:196:120:L -k 2024:196:120:- -k 2400:140:60:-"
+  run catapult_tap 300 $pf $recruit_b $catapult -k 2410:140:60:R -k 2412:140:60:- -e 2420:catapults -e 2420:list -n 2421
+  run catapult_up 300 $pf $recruit_b $catapult -k 2410:140:60:R -k 2470:140:60:- -e 2475:catapults -e 2475:list -n 2476
+  run catapult_down 300 $pf $recruit_b $catapult -k 2410:140:160:R -k 2470:140:160:- -e 2475:catapults -e 2475:list -n 2476
+  # builders place what they build (build.c): the box shows a ghost under the
+  # pointer, red where it can't go (a ladder in the tree at x 1920); placed,
+  # the troop walks there and the game builds it: a catapult at x 1928, a
+  # ladder at x 1880 (its tiles in columns 1872-1887, rows 320-343); the same
+  # box again, or a right click, cancels; a move order instead forgets it
+  ladder="-k 1995:192:208:- -k 2000:192:208:L -k 2004:192:208:-"
+  run build_catapult 300 $pf $recruit_b -k 1995:64:208:- -k 2000:64:208:L -k 2004:64:208:- -k 2030:140:120:- -k 2050:140:120:L -k 2054:140:120:- -k 2056:200:20:- -e 2052:catapults -e 2500:catapults -n 2501
+  run build_ladder 300 $pf $recruit_b $ladder -k 2030:90:125:- -k 2050:90:125:L -k 2054:90:125:- -k 2056:200:20:- -e 2699:tiles:1872:1887:320:343 -n 2700
+  run build_red 300 $pf $recruit_b $ladder -k 2030:130:125:- -n 2041
+  run build_again 300 $pf $recruit_b $ladder -k 2030:130:125:- -k 2040:192:208:- -k 2045:192:208:L -k 2049:192:208:- -n 2060
+  run build_right 300 $pf $recruit_b $ladder -k 2030:90:125:- -k 2040:90:125:R -k 2044:90:125:- -n 2060
+  run build_moved 300 $pf $recruit_b $ladder -k 2030:90:125:- -k 2050:90:125:L -k 2054:90:125:- -k 2070:230:120:R -k 2074:230:120:- -n 2700 -e 2699:tiles:1872:1887:320:343
   # a troop sent home (the first box) leaves the bar at once: slot freed, counts back
   # at the tent, the king the leader; its units walk home as ghosts, no one can
   # select them, they vanish on arrival; the slot takes a new troop meanwhile
@@ -307,10 +320,22 @@ if [ "$mode" != "--quick" ]; then
   rts_check sandbox_pole "^sandbox: pole 2 at 1830 328" "sandbox: the pole wasn't added"
   rts_check sandbox_pole "^sandbox:   pole 2: built on" "sandbox: the builders didn't build on the added pole"
   rts_check sandbox_pole "^sandbox: 7E00E6: 0726 0148" "sandbox: the tent didn't move to the added pole"
-  rts_check catapult_tap "^sandbox: 7E0C8D: FFFA" "catapult: a right click above the builder didn't raise the angle by one step"
-  rts_check catapult_tap "^sandbox:   1995 x= 1997 y= 328 " "catapult: the builder walked when ordered to aim"
-  rts_check catapult_up "^sandbox: 7E0C8D: FFF6" "catapult: the right button held above the builder didn't raise the angle to its limit"
-  rts_check catapult_down "^sandbox: 7E0C8D: FFFF" "catapult: the right button held below the builder didn't lower the angle to its limit"
+  rts_check catapult_tap "^sandbox: catapult at 1984 328 angle FFFA" "catapult: a right click above the builder didn't raise the angle by one step"
+  rts_check catapult_tap "^sandbox:   1995 x= 1960 y= 328 " "catapult: the builder walked when ordered to aim"
+  rts_check catapult_up "^sandbox: catapult at 1984 328 angle FFF6" "catapult: the right button held above the builder didn't raise the angle to its limit"
+  rts_check catapult_down "^sandbox: catapult at 1984 328 angle FFFF" "catapult: the right button held below the builder didn't lower the angle to its limit"
+  rts_check build_catapult "^sandbox: 0 catapults" "builders: the catapult was built before the troop got to its place"
+  rts_check build_catapult "^sandbox: catapult at 1928 328 " "builders: the catapult wasn't built where it was placed"
+  rts_check build_catapult "^build: placing 0$" "builders: the catapult's ghost stayed after it was built"
+  rts_check build_ladder "^sandbox:  320 H#" "builders: the ladder wasn't built where it was placed"
+  rts_check build_ladder "^sandbox:  336 Hb" "builders: the ladder wasn't built where it was placed (its foot)"
+  rts_check build_red "^build: placing 5 at 1920 328 no" "builders: the ladder's ghost in the tree isn't red"
+  rts_check build_again "^build: placing 0$" "builders: the ladder's box again didn't cancel the placing"
+  rts_check build_again "^rts cancel box: -1" "builders: the ladder's box is still marked after it was cancelled"
+  rts_check build_right "^build: placing 0$" "builders: a right click didn't cancel the placing"
+  rts_check build_right "^rts orders: 0" "builders: the right click that cancelled the placing gave an order"
+  rts_check build_moved "^build: placing 0$" "builders: the ladder placed is still there after a move order elsewhere"
+  rts_check build_moved "^sandbox:  320 \\.\\." "builders: the ladder was built after a move order elsewhere"
   rts_check home_free "^sandbox: 7FFF0D: 0007 0014 " "home: before the order the tent's builders count wasn't 20"
   rts_check home_free "^sandbox: 7E0721: FFFF FFFF FFFF 0007" "home: the troop's slot wasn't freed at once"
   rts_check home_free "^sandbox: 7FFF0D: 0007 0019 " "home: the troop didn't go back to the tent's count"

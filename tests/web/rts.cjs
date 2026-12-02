@@ -269,6 +269,51 @@ const LEADER = 0xFC, CAM_X = 0x9E, CAM_MODE = 0x1646F, KING = 0x091D;
     if (off > before + 20) fail('the red cross is still shown after choosing the attack again');
   }
 
+  // builders place what they build: the catapult's box shows its ghost under the pointer
+  // (drawn over the map), a click places it, the troop walks there and builds it
+  {
+    const ghosts = () => page.evaluate(() => Module._kaw_web_build_ghosts());
+    const catapults = () => page.evaluate(() => {
+      let n = 0;
+      const end = Module._kaw_web_peek16(0x5F);
+      for (let i = 2; i < end && i < 0x100; i += 2) if (Module._kaw_web_peek16(Module._kaw_web_peek16(0x665 + i) + 0x24) === 0xD80D) n++;
+      return n;
+    });
+    const shot = async () => (await page.locator('#canvas').screenshot());
+    await click(32, 208);                        // the archers go home (a troop's place free for the builders)
+    await page.waitForTimeout(3000);             // (the tent takes no click just after)
+    await page.keyboard.press(' ');
+    await page.waitForTimeout(800);
+    await page.evaluate(() => Module._kaw_web_poke16(0x1FF0F, 5));   // (this level has no builders: 5 in the tent, 7F:FF0F)
+    const s16 = (v) => (v << 16) >> 16;          // the tent on screen: its place ($E6 / $E8) from the camera ($9E / $A2)
+    const tx = s16(await peek(0xE6)) - s16(await peek(0x9E)) - 5, ty = s16(await peek(0xE8)) - s16(await peek(0xA2)) - 14;
+    await click(tx, ty - 30);                    // a new troop: builders (the tent's roof: archers stand at its door; its panel, second icon)
+    await page.waitForTimeout(1600);
+    await click(64, 208);
+    await page.waitForTimeout(2500);
+    if ((await peek(0x721 + (await peek(await peek(LEADER) + 0x20) & 0xFF))) !== 1) fail('no troop of builders selected');
+    await click(64, 208);                        // the catapult's box: placing
+    await page.waitForTimeout(300);
+    const [mx, my] = await at(140, 120);
+    await page.mouse.move(mx, my);
+    await page.waitForTimeout(500);
+    const g1 = await ghosts();
+    await page.screenshot({ path: path.join(out, 'rts_ghost.png') });
+    console.log(`ghosts while placing: ${g1}`);
+    if (Math.floor(g1 / 10) !== 1 || g1 % 10 === 2) fail(`no ghost under the pointer while placing the catapult (${g1})`);
+    const n0 = await catapults();
+    await page.mouse.down(); await page.waitForTimeout(80); await page.mouse.up();
+    await page.mouse.move(mx, my - 60);
+    await page.waitForTimeout(300);
+    const g2 = await ghosts();
+    if (g2 !== 12) fail(`the placed catapult's ghost isn't shown (${g2})`);
+    let built = false;
+    for (let i = 0; i < 40 && !built; i++) { await page.waitForTimeout(500); built = (await catapults()) > n0; }
+    await page.screenshot({ path: path.join(out, 'rts_built.png') });
+    console.log(`catapult built: ${built}, ghosts after: ${await ghosts()}`);
+    if (!built) fail('the builders didn\'t build the catapult where it was placed');
+  }
+
   for (const l of logs) console.log(l);
   if (logs.length) ok = false;
   await browser.close();

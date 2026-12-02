@@ -118,6 +118,7 @@ static void on_step(Snes *s, void *user) {
   if (s->in_shadow || dp_get(s, DP_VBLANK) != 0x8045) return;   /* (in a level) */
   kaw_rts_ghost_step(s);
   kaw_rts_attack_step(s);
+  kaw_build_step(s);
   kaw_blood_step(s);
 }
 
@@ -133,6 +134,7 @@ static void on_map_loaded(Snes *s, void *user) {
   (void)user;
   if (s->in_shadow) return;
   kaw_rts_level_reset();
+  kaw_build_reset();
   kaw_blood_reset();
 }
 
@@ -161,7 +163,9 @@ static void on_action(Snes *s, void *user) {
   uint16_t g = leader_group(s);
   if (g == 0xFFFF) return;
   uint16_t box = nat_r16(s, ((uint32_t)s->cpu.db << 16) | 0x011A);
-  if (box == 0 || box >= BOX_PAUSE) return;
+  if (box >= BOX_PAUSE) return;
+  if (kaw_build_action(s, g, box)) { s->cpu.pc = CODE_ACTION_END; return; }   /* (builders placing what they build: build.c) */
+  if (box == 0) return;
   if (wram_get(s, TROOP_ACTION + g) == box) wram_set(s, TROOP_ACTION + g, 0);
   else if (kaw_rts_attack_box(g) == (int)box) kaw_rts_attack_stop(g);
   else return;
@@ -174,6 +178,8 @@ int kaw_action_cancel_box(Snes *s) {
   if (!installed || !kaw_in_level(s) || kaw_menu_screen(s) != -1 || nat_r16(s, 0x7F646F) == 2) return -1;   /* (unit picking: the bar shows the unit types) */
   uint16_t g = leader_group(s);
   if (g == 0xFFFF) return -1;
+  int b = kaw_build_box(g);
+  if (b >= 0) return b;
   uint16_t a = wram_get(s, TROOP_ACTION + g);
   if (a >= 1 && a < BOX_PAUSE) return a;
   return kaw_rts_attack_box(g);
@@ -182,6 +188,7 @@ int kaw_action_cancel_box(Snes *s) {
 void kaw_home_install(Snes *s) {
   installed = true;
   kaw_blood_install();
+  kaw_build_install();
   snes_set_exec_hook(s, CODE_ACTION, on_action, NULL);
   snes_set_native(s, CODE_GO_HOME, kaw_home_action, "go_home", SNES_NATIVE_RTS | SNES_NATIVE_ALWAYS);
   snes_set_exec_hook(s, CODE_GAME_STEP, on_step, NULL);

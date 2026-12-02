@@ -215,6 +215,16 @@ EMSCRIPTEN_KEEPALIVE void kaw_web_set_fast_forward(int on) { app.fast_forward = 
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_music_normal(int on) { app.music_normal = on != 0; }
 EMSCRIPTEN_KEEPALIVE double kaw_web_frame_count(void) { return (double)app.frames_run; }   /* tests */
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_blood(int on) { kaw_blood_set(on != 0); }
+EMSCRIPTEN_KEEPALIVE void kaw_web_poke16(int a, int v) {                                                       /* tests: a WRAM word */
+  if (!app.running || a < 0 || a > 0x1FFFE) return;
+  uint8_t *w = snes_wram(app.snes);
+  w[a] = (uint8_t)v; w[a + 1] = (uint8_t)(v >> 8);
+}
+EMSCRIPTEN_KEEPALIVE int kaw_web_build_ghosts(void) {   /* tests: ghosts shown x 10 + the first one's state */
+  KawGhost g[5];
+  int n = app.running ? kaw_build_ghosts(app.snes, g, 5) : 0;
+  return n * 10 + (n ? g[0].state : 0);
+}
 EMSCRIPTEN_KEEPALIVE void kaw_web_test_blood(int obj) { if (app.running) kaw_blood_test_spray(app.snes, (uint16_t)obj); }   /* tests */
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_wide(int on) { if (!app.faithful) app.wide = on ? WIDE_FIT : WIDE_OFF; }
 /* before the game starts: the original game only (no extras) */
@@ -1134,6 +1144,41 @@ static void draw_blood(SDL_FRect fr, float par) {
   SDL_SetRenderClipRect(app.renderer, NULL);
 }
 
+/* the builders' ghosts (build.c): what they'll build, under the pointer
+ * (red where it can't be built) or where it was placed (fainter), through
+ * the view like the blood */
+static void draw_ghosts(SDL_FRect fr, float par) {
+  static KawGhost gh[5];
+  static SDL_Texture *tex[5];
+  static int tex_w[5], tex_h[5];
+  int n = app.running ? kaw_build_ghosts(app.snes, gh, 5) : 0;
+  if (!n) return;
+  float s1 = fr.h / SNES_HEIGHT_MAX;
+  double fw = fr.w / (s1 * par), z = app.view_on ? app.zoom : 1.0;
+  SDL_Rect clip = { (int)fr.x, (int)fr.y, (int)fr.w + 1, (int)((KAW_HUD_TOP - 1) * s1) };
+  SDL_SetRenderClipRect(app.renderer, &clip);
+  for (int i = 0; i < n; i++) {
+    if (!tex[i] || tex_w[i] != gh[i].w || tex_h[i] != gh[i].h) {
+      if (tex[i]) SDL_DestroyTexture(tex[i]);
+      tex[i] = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, gh[i].w, gh[i].h);
+      if (!tex[i]) continue;
+      tex_w[i] = gh[i].w; tex_h[i] = gh[i].h;
+      SDL_SetTextureBlendMode(tex[i], SDL_BLENDMODE_BLEND);
+      SDL_SetTextureScaleMode(tex[i], SDL_SCALEMODE_NEAREST);
+    }
+    SDL_UpdateTexture(tex[i], NULL, gh[i].px, gh[i].w * 4);
+    double fx, fy;
+    if (app.view_on) { fx = (gh[i].x - app.view_gx0) * z; fy = (gh[i].y - app.view_gy0) * z; }
+    else { fx = gh[i].x + (fw - SNES_WIDTH) / 2; fy = gh[i].y; }
+    SDL_FRect d = { fr.x + (float)(fx * s1 * par), fr.y + (float)(fy * s1), (float)(gh[i].w * z * s1 * par), (float)(gh[i].h * z * s1) };
+    if (gh[i].state == 1) SDL_SetTextureColorMod(tex[i], 255, 70, 60);
+    else SDL_SetTextureColorMod(tex[i], 255, 255, 255);
+    SDL_SetTextureAlphaMod(tex[i], gh[i].state == 2 ? 100 : 165);
+    SDL_RenderTexture(app.renderer, tex[i], NULL, &d);
+  }
+  SDL_SetRenderClipRect(app.renderer, NULL);
+}
+
 /* the status bar box whose action the troop has chosen gets a red cross:
  * pressed again, it cancels the action (kaw_action_cancel_box). The status
  * bar is the frame's bottom 256 x 239 columns, centred; boxes 32 apart from
@@ -1266,7 +1311,7 @@ static void draw_frame(void) {
     bool zoomed = zoom_step(ddt) && (edit || app.wide != WIDE_OFF || app.zoom != 1.0f || app.zoom_target != 1.0f);
     if (zoomed) draw_zoomed(dst, par, !edit);
     else { SDL_RenderTexture(app.renderer, app.texture, &src, &dst); kaw_mouse_view(app.snes, false, 0, 0, 1, 0); app.view_on = false; }
-    if (!edit) { draw_blood(dst, par); draw_order(dst, par); draw_cancel_cross(dst, par); draw_speed_buttons(dst); }
+    if (!edit) { draw_blood(dst, par); draw_ghosts(dst, par); draw_order(dst, par); draw_cancel_cross(dst, par); draw_speed_buttons(dst); }
     else {
       app.speed_shown = false;
       kaw_editor_view(app.snes, app.view_on ? app.view_gx0 : 0, app.view_on ? app.view_gy0 : 0, app.view_on ? app.zoom : 0,

@@ -235,6 +235,7 @@ void kaw_save_after_load(Snes *s) {
   kaw_level_play(s, NULL);
   kaw_rts_level_reset();
   kaw_blood_reset();
+  kaw_build_reset();
   uint16_t n = dp_get(s, DP_ACTIVE_COUNT2);                  /* troops on their way home: on their way again */
   for (uint16_t i = 2; i < n && i < 0x100; i += 2) {
     uint16_t o = wram_get(s, W_ACTIVE_LIST + i);

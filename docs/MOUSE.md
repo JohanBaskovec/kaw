@@ -52,6 +52,7 @@ keyboard; remembered; `KAW_MOUSE=2` on the desktop). Not in faithful mode.
 | Builders' door action (their fourth box), then a right click past a door | Their route may go through castle doors: they walk into the door, the game's own ram breaks it, and then they go home (the ram is used up, as in the original). Without the action, a door is a wall and an order behind it is refused (`docs/PATHFINDING.md`). |
 | An action chosen again | Cancels it: the troop's chosen action (`7E:0719[g]`, what `0E:9332` runs each step: builders' tent, door, barrels...) goes back to none, or the archers' held attack stops. A red cross (drawn by the front end, `kaw_action_cancel_box`) marks the box whose action is on. Choosing another action replaces it, as in the original. An exec hook on `0E:9302` (the box's action; DB `$011A` = the box) returns at its `rtl` (`930E`) instead of running the action again (`home.c`). Enhanced mode, any input. |
 | Archers' attack (their second to fourth boxes) | The troop stops where it is (its move order ends) and shoots, and goes on shooting, a volley after another, until one of its archers gets a move order (a right click), or the troop is gone. (In the original one box was one volley, and the troop walked on.) The original's attack (`0E:854C`, the angle in `$0A`: `$1000` / `$4000` / `$5000`) gives each archer one shot: its secondary handler goes `8E15` (a staggered wait), `8E43` (the bow drawn), shoots, then back to `877D`. An exec hook on `854C` notes the troop and angle; each game step (`0E:8236`), when no archer of it is in `8E15` / `8E43` any more, 8 steps later the same `854C` runs again. Mouse & keyboard only. |
+| Builders' **catapult**, **tent** or **ladder** (their second, third and sixth boxes) | The box doesn't build at once: a ghost of the thing (the catapult, the tent, a 2 x 3 tile ladder, in the level's own graphics) follows the pointer, red where it can't be built. A left click places it: the troop's head walks there by the planner's route (the ghost stays, fainter) and, once it's there, the game builds it as it always does. A right click or the same box again cancels (the box has the red cross meanwhile); another box, or a move order elsewhere, forgets what was placed. Touch: a tap shows the ghost there, a second tap there places it, a long press cancels. The rules are the game's own (`src/game/build.c`): the catapult needs 3 builders, no hazard or wall around its place and 5 cells of solid ground ahead; the tent only goes on a tent pole (the ghost snaps to the nearest one), with 4 builders; the ladder needs 4 empty rows above solid ground in its two columns (one builder builds it and leaves the troop, as in the original). Red also when the troop is too small or there's no way there. In the original the thing was built where the troop's head stood when the box was pressed. Mouse & keyboard and touch only (enhanced). |
 | **Right click** the catapult's builder | Aims the catapult (builders' second box builds it; one builder works it). In the original "move" never walks him: up / down only raise and lower the angle, a step each. So a right click clearly **above** his head raises the angle one step, **below** it lowers it, and in the dead zone beside him (12 pixels around his middle) it does nothing; no route, no red cross. **Held**, it repeats (after about a quarter of a second, 15 steps a second) towards the pointer, up to the limits (`-1` to `-10`). A tap on a phone (long press) is one step. The catapult object (`0E:D80D`, target = the builder) reads his up / down intent bits (`$0E` bits 14 / 15) each step, as the joypad or a direction click sets them (`04:BFE1` / `BFE5`), and clears them. |
 | **Middle drag**, the window's **edges**, **W A S D** | A free camera, kept where it's left (within the level's limits). The edge scrolls from the window's very last pixel (browsers say the pointer "left" there; the last position is kept; on the desktop, just past the edge counts too). Not over the status bar. |
 | **Space** | The camera follows the leader again. |
@@ -98,6 +99,7 @@ can't do). In Touch mode the on-screen pad is hidden.
 |---|---|
 | **Tap** | left click: a unit, the tent, the status bar |
 | **Long press** (450 ms, finger still) | right click: the leader walks there. A ring fills at the finger from 150 ms on and pops when the order is given (and the phone buzzes where it can) |
+| **Tap**, **tap** again (builders placing) | the ghost of the catapult, tent or ladder there, then placed there (a long press cancels) |
 | **One-finger drag** | middle drag: the camera follows the finger |
 | **Two-finger drag** | the same, following the fingers' middle (8 pixels of slop first, so a pinch that drifts a little doesn't scroll) |
 | **Pinch** | the zoom (as before); it and the two-finger pan can go on together |
@@ -257,6 +259,14 @@ default.
   the browser with its own mouse and keyboard events (the toolbar's Input,
   the tent, a troop, the king, a right click and its path drawn then gone,
   A, Space, a middle drag, no context menu).
+  Builders placing what they build: `build_*` in `tests/regress.sh` (a
+  catapult placed at x 1928 and built there, none before the troop gets
+  there, its ghost gone after; a ladder at x 1880, its tiles in the map; the
+  ladder's ghost red in a tree; the box again and a right click cancel; a
+  move order elsewhere forgets it; `sandbox_pole`: the tent placed on an
+  added pole and built there; `catapult_*`: the catapult placed where the
+  troop stands, then aimed), and `tests/web/rts.cjs` (the catapult's box,
+  the ghost under the browser's pointer, a click, the catapult built).
   Unit picking: `rts_pick_*` in `tests/regress.sh` (the king, a click while
   the panel opens, the tent again and the status bar's icon each leave it;
   without the fix the last one left the king selected with the recruits

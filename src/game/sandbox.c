@@ -192,6 +192,19 @@ static void cmd_floor(Snes *s, int x0, int x1, int y) {
 
 /* the doors: map cells whose attribute has $2008 (what the builders' ram
  * looks for, 0B:EE03), as runs down each column: pixel x, y top..bottom, attribute */
+/* the catapults (handler 0E:D80D): place, angle ($0C: -1 to -10), its builder ($08) */
+static void cmd_catapults(Snes *s) {
+  int n = 0;
+  uint16_t end = dp_get(s, DP_ACTIVE_COUNT2);
+  for (uint16_t i = 2; i < end && i < 0x100; i += 2) {
+    uint16_t o = w16(s, W_ACTIVE_LIST + i);
+    if (obj_get(s, o, OBJ_HANDLER) != 0xD80D) continue;
+    say("catapult at %d %d angle %04X builder %04X", (int16_t)obj_get(s, o, OBJ_X), (int16_t)obj_get(s, o, OBJ_Y), obj_get(s, o, 0x0C), obj_get(s, o, OBJ_TARGET));
+    n++;
+  }
+  say("%d catapults", n);
+}
+
 static void cmd_doors(Snes *s) {
   int n = 0;
   for (int c = 0; c < MAP_COLS; c++)
@@ -422,6 +435,7 @@ static void run(Snes *s, const char *cmd) {
   }
   else if (sscanf(cmd, "tiles:%d:%d:%d:%d", &x0, &x1, &y, &y1) == 4) cmd_tiles(s, x0, x1, y, y1);
   else if (!strcmp(cmd, "doors")) cmd_doors(s);
+  else if (!strcmp(cmd, "catapults")) cmd_catapults(s);
   else if (!strncmp(cmd, "statesave:", 10) || !strncmp(cmd, "stateload:", 10)) cmd_state(s, cmd[5] == 's', cmd + 10);
   else if (sscanf(cmd, "walk:%x:%d", &a, &x0) == 2)
     say(kaw_rts_walk_unit(s, (uint16_t)a, x0) ? "%04X walks %d" : "walk: %04X isn't an object", a, x0);

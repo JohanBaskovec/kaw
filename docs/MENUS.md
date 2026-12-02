@@ -71,7 +71,7 @@ How (`src/game/save.c`, `src/core/state.c`):
   (`0E:E92B`) puts it into the machine and the CPU goes on from where the
   save says.
 - Our own additions keep some state outside the game's memory: on a load,
-  route orders, held attacks and blood are forgotten, troops on their way
+  route orders, held attacks, things placed by builders and blood are forgotten, troops on their way
   home picked up again (`rts.c`), a custom level stops.
 - The file: `KAWSAVE` 0, a version word, chunks (4-letter id, 32-bit length):
   `INFO` (how it goes on, autosave, level `$FE`, time), `ROMC` (the ROM

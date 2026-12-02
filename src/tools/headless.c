@@ -487,6 +487,24 @@ int main(int argc, char **argv) {
                   int x = dots[i].x + dx + (ww - SNES_WIDTH) / 2, y = dots[i].y + dy - 1;
                   if (x >= 0 && x < ww && y >= 0 && y < 0xA8) img[y * ww + x] = shade[dots[i].shade & 3];
                 }
+            static KawGhost gh[8];                 /* and the builders' ghosts (build.c): half see-through, red where they can't go */
+            int ng = kaw_build_ghosts(s, gh, 8);
+            for (int i = 0; i < ng; i++)
+              for (int yy = 0; yy < gh[i].h; yy++)
+                for (int xx = 0; xx < gh[i].w; xx++) {
+                  uint32_t c = gh[i].px[yy * gh[i].w + xx];
+                  if (!(c >> 24)) continue;
+                  int x = gh[i].x + xx + (ww - SNES_WIDTH) / 2, y = gh[i].y + yy - 1;
+                  if (x < 0 || x >= ww || y < 0 || y >= 0xA8) continue;
+                  uint32_t d = img[y * ww + x];
+                  int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                  if (gh[i].state == 1) { r = 255; g = g / 3; b = b / 3; }
+                  int a = gh[i].state == 2 ? 96 : 160;
+                  r = (r * a + (int)((d >> 16) & 255) * (255 - a)) / 255;
+                  g = (g * a + (int)((d >> 8) & 255) * (255 - a)) / 255;
+                  b = (b * a + (int)(d & 255) * (255 - a)) / 255;
+                  img[y * ww + x] = (uint32_t)(r << 16 | g << 8 | b);
+                }
             fb = img;
           }
           png_write_xrgb(shots[k].path, fb, ww, SNES_HEIGHT_MAX); }
@@ -539,6 +557,7 @@ int main(int argc, char **argv) {
     { int pcx, pcy; kaw_picture_camera(s, &pcx, &pcy); printf("picture camera: %d %d\n", pcx, pcy); }
     { int bd, bs, bu; kaw_blood_counts(&bd, &bs, &bu); printf("blood: %d drops, %d stains, %d on units\n", bd, bs, bu);
       static KawBloodDot dots[3000]; printf("blood shown: %d\n", kaw_blood_dots(s, dots, 3000)); }
+    { char bs[256]; kaw_build_status(s, bs, sizeof bs); printf("%s\n", bs); }
     printf("rts orders: %d", np);
     for (int i = 0; i < np; i++) printf(" %d,%d>%d,%d%s", seg[i][0], seg[i][1], seg[i][2], seg[i][3], seg[i][4] == 1 ? "!" : seg[i][4] == 2 ? "x" : "");
     printf("\n");

@@ -41,6 +41,7 @@ routines can be called the way it calls them. Each prints what it did
 | `poke:ADDR:V` | write the word V (hex) to WRAM at ADDR (as peek), e.g. `poke:7F6465:1` ends a level as won |
 | `tiles:X0:X1:Y0:Y1` | The map there as ASCII by tile attribute: `.` empty, `#` solid, `%` solid with bit 1, `H` ladder, `b` burns (not solid), `X` blocks, `?` other |
 | `doors` | The doors (map cells whose attribute has `$2008`, what the builders' ram breaks): x, y, attribute, and how many |
+| `catapults` | The catapults (handler `0E:D80D`): position, angle (`$0C`, -1 to -10), the builder working it |
 | `statesave:PATH` / `stateload:PATH` | The machine's portable state (as in save files) to / from a file |
 
 OBJ and TEMPLATE are hex, as `list` and `templates` print them.

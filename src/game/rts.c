@@ -764,6 +764,7 @@ void kaw_rts_frame(Snes *s) {
     if (R.hud_press > 0) exit_picking(s);                   /* (not when the leader fell in a fight: the panel stays) */
     else R.pick_leader = dp_get(s, DP_LEADER);
   }
+  if (R.hud) kaw_build_pointer(s, 0, 0, false);
   if (R.hud) {                                              /* (the left button: as the original's clicks) */
     pressed = (uint8_t)(R.pressed & KAW_RTS_LEFT);
     buttons = (uint8_t)((R.held & KAW_RTS_LEFT) | pressed);   /* (a click shorter than a frame) */
@@ -774,7 +775,10 @@ void kaw_rts_frame(Snes *s) {
     kaw_picture_camera(s, &pcx, &pcy);
     int x = sx16(m16(s, M_X)) + pcx;
     int y = sx16(m16(s, M_Y)) + pcy;
-    if (R.pressed & KAW_RTS_LEFT) select_at(s, x, y);
+    kaw_build_pointer(s, x, y, R.inside);
+    if (kaw_build_placing() && (R.pressed & KAW_RTS_LEFT)) kaw_build_click(s, x, y);   /* (builders placing what they build: build.c) */
+    else if (kaw_build_placing() && (R.pressed & KAW_RTS_RIGHT)) kaw_build_cancel();
+    else if (R.pressed & KAW_RTS_LEFT) select_at(s, x, y);
     else if (R.pressed & KAW_RTS_RIGHT) order_to(s, x, y);
     else if ((R.held & KAW_RTS_RIGHT) && R.aim_unit && R.aim_unit == dp_get(s, DP_LEADER) && catapult_builder(s, R.aim_unit)) {
       R.aim_held++;                                         /* (held: the aim repeats, following the pointer) */
@@ -832,6 +836,32 @@ int kaw_rts_order_unit(Snes *s, uint16_t unit, int wx, int wy) {
   for (int i = 0; i < R.norders; i++) if (R.orders[i].unit == unit) return 1;
   return catapult_builder(s, unit) ? 1 : 0;                 /* (an aim, not a route) */
 }
+
+/* (build.c) an order for a unit to place (gc, gr), its middle stopping at
+ * gx; it becomes the leader. False when there's no way there. */
+bool kaw_rts_order_exact(Snes *s, uint16_t unit, int gc, int gr, int gx) {
+  if (!R.on || unit < W_OBJ_POOL || unit >= 0x1C7D || leaving(s, unit)) return false;
+  dp_set(s, DP_LEADER, unit);
+  camera_follow_leader(s);
+  attack_end(s, unit);
+  for (int i = 0; i < R.norders; i++) if (R.orders[i].unit == unit) { drop_order(i); break; }
+  if (R.norders >= MAX_ORDERS) return false;
+  Order *o = &R.orders[R.norders];
+  memset(o, 0, sizeof *o);
+  o->unit = unit; o->type = obj(s, unit, OBJ_UNIT);
+  o->gc = gc; o->gr = gr; o->gx = gx;
+  if (!plan(s, o)) return false;
+  o->last_x = -1;
+  R.norders++;
+  return true;
+}
+
+bool kaw_rts_order_goal(uint16_t unit, int *gx) {
+  for (int i = 0; i < R.norders; i++) if (R.orders[i].unit == unit) { *gx = R.orders[i].gx; return true; }
+  return false;
+}
+
+void kaw_rts_refuse_at(int x, int y) { refuse(x, y); }
 
 /* (the sandbox's `walk`) the game's own walk command for a unit (1 right, -1
  * left, 0 halt), with no route */
