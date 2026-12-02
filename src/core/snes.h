@@ -203,6 +203,16 @@ void snes_set_exec_hook(Snes *s, uint32_t addr, SnesExecHook fn, void *user);
 size_t snes_state_size(void);
 void snes_save_state(const Snes *s, void *buf);
 void snes_load_state(Snes *s, const void *buf);
+/* The machine's state as portable bytes, for save files (state.c): fixed
+ * little-endian fields, versioned, the same on every platform and build;
+ * without the host's parts (ROM, buffers, frame count, ports, settings).
+ * write returns the size (out NULL: the size it needs; too small: 0). read
+ * changes nothing if the bytes aren't a valid state. The snapshot versions
+ * work on a snes_save_state buffer instead of the running machine. */
+size_t snes_state_write(const Snes *s, uint8_t *out, size_t cap);
+bool snes_state_read(Snes *s, const uint8_t *in, size_t len);
+size_t snes_snapshot_write(const void *snapshot, uint8_t *out, size_t cap);
+bool snes_snapshot_read(void *snapshot, const uint8_t *in, size_t len);
 
 /* Debug access. */
 uint8_t snes_peek(Snes *s, uint32_t addr);          /* no side effects for RAM/ROM */

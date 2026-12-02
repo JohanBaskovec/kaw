@@ -768,8 +768,71 @@ static void open_pending_level(void) {
 }
 #endif
 
+/* ---- saves (src/game/save.c): slot 0 = the autosave, 1-6 the player's ---- */
+#ifdef __EMSCRIPTEN__
+/* in the browser's storage, as the saved levels (synchronous: the menus list them) */
+EM_JS(int, web_save_store, (int slot, const uint8_t *data, int n), {
+  try {
+    let s = ""; const b = HEAPU8.subarray(data, data + n);
+    for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+    localStorage.setItem("kaw-save-" + slot, btoa(s));
+    return 1;
+  } catch (e) { return 0; }
+});
+EM_JS(int, web_save_fetch, (int slot, uint8_t *data, int max), {
+  try {
+    const v = localStorage.getItem("kaw-save-" + slot);
+    if (!v) return 0;
+    const s = atob(v);
+    if (s.length > max) return 0;
+    for (let i = 0; i < s.length; i++) HEAPU8[data + i] = s.charCodeAt(i);
+    return s.length;
+  } catch (e) { return 0; }
+});
+static bool save_store(void *u, int slot, const uint8_t *d, size_t n) {
+  (void)u;
+  if (web_save_store(slot, d, (int)n)) return true;
+  show_message("The browser's storage is full: the game wasn't saved", 4);
+  return false;
+}
+static size_t save_fetch(void *u, int slot, uint8_t *d, size_t max) { (void)u; return (size_t)web_save_fetch(slot, d, (int)max); }
+#else
+/* files beside the settings: autosave.kawsave, save-1.kawsave ... */
+static char *save_path(int slot) {
+  char *dir = SDL_GetPrefPath("kaw", "King Arthur's World");
+  if (!dir) return NULL;
+  char *path = NULL;
+  if (slot == 0) SDL_asprintf(&path, "%sautosave.kawsave", dir);
+  else SDL_asprintf(&path, "%ssave-%d.kawsave", dir, slot);
+  SDL_free(dir);
+  return path;
+}
+static bool save_store(void *u, int slot, const uint8_t *d, size_t n) {
+  (void)u;
+  char *p = save_path(slot);
+  bool ok = p && SDL_SaveFile(p, d, n);
+  SDL_free(p);
+  if (!ok) show_message("Couldn't write the save file", 4);
+  return ok;
+}
+static size_t save_fetch(void *u, int slot, uint8_t *d, size_t max) {
+  (void)u;
+  char *p = save_path(slot);
+  size_t n = 0;
+  void *data = p ? SDL_LoadFile(p, &n) : NULL;
+  SDL_free(p);
+  if (!data) return 0;
+  if (n > max) n = 0;
+  else SDL_memcpy(d, data, n);
+  SDL_free(data);
+  return n;
+}
+#endif
+
 static void install_menus(void) {
   static const KawFrontend fe = { NULL, fe_get, fe_set, fe_key_name, fe_capture, fe_capturing, fe_reset_keys };
+  static const KawSaveHost saves = { NULL, save_store, save_fetch, NULL };
+  kaw_save_set_host(&saves);
   kaw_menus_install(app.snes, &fe);
 #ifdef __EMSCRIPTEN__
   static const KawEditorHost host = { NULL, host_store, host_fetch, host_download, host_upload };

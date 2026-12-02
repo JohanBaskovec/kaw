@@ -79,6 +79,37 @@ struct DspState *dsp_create(void) {
 }
 void dsp_destroy(struct DspState *d) { free(d); }
 
+/* the portable state (state.c): everything but the interpolation table */
+void dsp_state_write(const struct DspState *d, StateW *w) {
+  st_put(w, d->regs, 128);
+  for (int i = 0; i < 8; i++) {
+    const Voice *v = &d->v[i];
+    for (int k = 0; k < 12; k++) st_u16(w, (uint16_t)v->buf[k]);
+    st_u32(w, (uint32_t)v->buf_pos); st_u16(w, v->brr_addr); st_u32(w, (uint32_t)v->brr_offset);
+    st_u16(w, v->counter); st_u32(w, (uint32_t)v->env); st_u32(w, (uint32_t)v->env_mode);
+    st_u32(w, (uint32_t)v->kon_delay); st_u32(w, (uint32_t)v->out); st_u8(w, v->end_pending);
+  }
+  st_u32(w, (uint32_t)d->counter); st_u32(w, (uint32_t)d->noise); st_u8(w, d->new_kon);
+  st_u32(w, (uint32_t)d->echo_pos);
+  for (int i = 0; i < 8; i++) { st_u32(w, (uint32_t)d->echo_hist[i][0]); st_u32(w, (uint32_t)d->echo_hist[i][1]); }
+  st_u32(w, (uint32_t)d->echo_hist_pos);
+}
+void dsp_state_read(struct DspState *d, StateR *r) {
+  st_get(r, d->regs, 128);
+  for (int i = 0; i < 8; i++) {
+    Voice *v = &d->v[i];
+    for (int k = 0; k < 12; k++) v->buf[k] = (int16_t)st_g16(r);
+    v->buf_pos = (int)st_g32(r) % 12; if (v->buf_pos < 0) v->buf_pos = 0;
+    v->brr_addr = st_g16(r); v->brr_offset = (int)st_g32(r);
+    v->counter = st_g16(r); v->env = (int)st_g32(r); v->env_mode = (int)st_g32(r);
+    v->kon_delay = (int)st_g32(r); v->out = (int)st_g32(r); v->end_pending = st_g8(r) != 0;
+  }
+  d->counter = (int)st_g32(r); d->noise = (int)st_g32(r); d->new_kon = st_g8(r);
+  d->echo_pos = (int)st_g32(r);
+  for (int i = 0; i < 8; i++) { d->echo_hist[i][0] = (int)st_g32(r); d->echo_hist[i][1] = (int)st_g32(r); }
+  d->echo_hist_pos = (int)st_g32(r) & 7;
+}
+
 void dsp_reset(struct DspState *d) {
   int16_t g[512];
   memcpy(g, d->gauss, sizeof g);

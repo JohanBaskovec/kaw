@@ -19,7 +19,7 @@ add_library(kaw_core STATIC
   src/core/bus.c
   src/core/cpu.c
   src/core/dma.c
-  src/core/dsp.c
+  src/core/state.c src/core/dsp.c
   src/core/input.c
   src/core/ppu.c
   src/core/snes.c
@@ -62,7 +62,7 @@ add_library(kaw_game STATIC
   src/game/path.c
   src/game/level.c
   src/game/lz.c
-  src/game/home.c src/game/blood.c
+  src/game/home.c src/game/blood.c src/game/save.c
   src/game/editor.c
   src/game/camera.c
   src/game/wide.c

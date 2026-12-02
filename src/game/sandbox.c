@@ -206,6 +206,22 @@ static void cmd_doors(Snes *s) {
   say("%d door columns", n);
 }
 
+/* the machine's portable state (snes_state_write / read) to / from a file */
+static void cmd_state(Snes *s, bool save, const char *path) {
+  static uint8_t buf[1 << 20];
+  if (save) {
+    size_t n = snes_state_write(s, buf, sizeof buf);
+    FILE *f = n ? fopen(path, "wb") : NULL;
+    if (f) { fwrite(buf, 1, n, f); fclose(f); }
+    say(f ? "state saved: %s (%zu bytes)" : "statesave: can't write %s", path, n);
+    return;
+  }
+  FILE *f = fopen(path, "rb");
+  size_t n = f ? fread(buf, 1, sizeof buf, f) : 0;
+  if (f) fclose(f);
+  say(n && snes_state_read(s, buf, n) ? "state loaded: %s" : "stateload: not a state: %s", path);
+}
+
 /* the map by attribute: . empty, # solid, % solid with bit 1, H ladder, b burns
  * (not solid), X blocks, ? other */
 static void cmd_tiles(Snes *s, int x0, int x1, int y0, int y1) {
@@ -401,6 +417,7 @@ static void run(Snes *s, const char *cmd) {
   }
   else if (sscanf(cmd, "tiles:%d:%d:%d:%d", &x0, &x1, &y, &y1) == 4) cmd_tiles(s, x0, x1, y, y1);
   else if (!strcmp(cmd, "doors")) cmd_doors(s);
+  else if (!strncmp(cmd, "statesave:", 10) || !strncmp(cmd, "stateload:", 10)) cmd_state(s, cmd[5] == 's', cmd + 10);
   else if (sscanf(cmd, "walk:%x:%d", &a, &x0) == 2)
     say(kaw_rts_walk_unit(s, (uint16_t)a, x0) ? "%04X walks %d" : "walk: %04X isn't an object", a, x0);
   else if (sscanf(cmd, "path:%x:%d:%d", &a, &x0, &y) == 3) cmd_path(s, (uint16_t)a, x0, y);

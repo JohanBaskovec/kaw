@@ -174,6 +174,27 @@ typedef struct KawFrontend {
   void (*reset_keys)(void *user);
 } KawFrontend;
 void kaw_menus_install(Snes *s, const KawFrontend *fe);
+/* Saves (src/game/save.c, docs/MENUS.md): slot 0 is the autosave (written as
+ * each level starts), 1-6 the player's. The front end stores the files: */
+#define KAW_SAVE_SLOTS 6
+enum { KAW_RESUME_PAUSE = 1, KAW_RESUME_HERE = 0 };
+typedef struct KawSaveHost {
+  void *user;
+  bool (*store)(void *user, int slot, const uint8_t *data, size_t n);
+  size_t (*fetch)(void *user, int slot, uint8_t *data, size_t max);   /* 0: none */
+  int64_t (*now)(void *user);                                         /* seconds since 1970 (NULL: the C library's) */
+} KawSaveHost;
+typedef struct { bool used, autosave; int resume, level; int64_t time; } KawSaveInfo;
+void kaw_save_set_host(const KawSaveHost *host);
+void kaw_save_install(Snes *s);
+bool kaw_save_allowed(Snes *s);                         /* in a game level (not a custom one, not the editor) */
+bool kaw_save_snapshot(Snes *s, int slot, const void *snapshot, int level);   /* a snes_save_state buffer into slot 1-6 */
+const KawSaveInfo *kaw_save_info(Snes *s, int slot);
+bool kaw_save_any(Snes *s);
+bool kaw_save_fetch(Snes *s, int slot);                 /* read a slot to load ... */
+const uint8_t *kaw_save_fetched(size_t *n, int *resume);   /* ... its portable state */
+void kaw_save_after_load(Snes *s);                      /* our own state after a load */
+const char *kaw_level_name(int level);                  /* "Real World 2" ($FE), menus.c */
 /* The menu pointer and buttons (src/game/pointer.c): 0E:E98E, 0E:EA67 */
 void kaw_hud_counts(Snes *s);         /* 04:D046 */
 void kaw_find_tile_pairs(Snes *s);    /* 0D:E858 */
@@ -396,7 +417,8 @@ extern const uint16_t KAW_SNES_BUTTON[KAW_KEY_COUNT];   /* SNES_PAD_* bit for ea
 /* test hook: the menu screen shown (0 = main menu, KAW_SCREEN_* = ours,
  * other = the game's own), or -1 outside the menus (or not installed) */
 enum { KAW_SCREEN_OPTIONS = 0xF000, KAW_SCREEN_KEYS = 0xF100, KAW_SCREEN_PAUSE = 0xF200,
-       KAW_SCREEN_EDITOR = 0xF300, KAW_SCREEN_EDITOR_SLOTS = 0xF400 };
+       KAW_SCREEN_EDITOR = 0xF300, KAW_SCREEN_EDITOR_SLOTS = 0xF400,
+       KAW_SCREEN_SAVE = 0xF500, KAW_SCREEN_LOAD = 0xF600, KAW_SCREEN_CONFIRM = 0xF700 };
 /* out of a level to the main menu, now (at a hook in the gameplay loop) */
 bool kaw_menus_quit_now(Snes *s);
 int kaw_menu_screen(Snes *s);

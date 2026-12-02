@@ -155,6 +155,20 @@ if [ "$mode" != "--quick" ]; then
   attack="-k 2025:96:208:- -k 2030:96:208:L -k 2034:96:208:-"
   run archers_hold 300 $pf $recruit -e 2012:order:1995:1500:328 $attack -e 2100:list -e 2500:list -n 2501
   run archers_move 300 $pf $recruit $attack -k 2300:100:100:- -k 2302:100:100:R -k 2306:100:100:- -e 2900:list -n 2901
+  # saves (docs/MENUS.md): the machine's portable state, saved in level 1 and loaded in a level 2
+  # session, plays on exactly as level 1 does (same WRAM 700 frames later)
+  run state_save 300 -O -l 1 -G -e 1700:statesave:"$out/state.bin" -n 2400 -S
+  run state_load 300 -O -l 2 -G -e 1700:stateload:"$out/state.bin" -n 2400 -S
+  # the pause menu (clicks): Save, slot 1 (the king moved to 1900 first), Back; the autosave is
+  # written as the level starts. Then in new runs, from the main menu: Load slot 1, Load the
+  # autosave; and in the first run's place: Load slot 1 from the pause menu
+  savedir="$out/saves"; rm -rf "$savedir"; mkdir -p "$savedir"
+  clicks=""; for f in $(seq 700 40 1100); do clicks="$clicks -k $f:128:112:L -k $((f+3)):128:112:-"; done
+  cl() { echo "-k $1:$2:$3:- -k $(($1+4)):$2:$3:L -k $(($1+8)):$2:$3:-"; }
+  savep="$rts -Y $savedir -e 1650:move:091D:1900:328 -k 1700:128:90:p -k 1704:128:90:- $(cl 1800 80 104) $(cl 1880 44 32)"
+  "$bin" "$rom" $savep $(cl 1960 44 160) $(cl 2020 80 128) $(cl 2080 44 52) -n 2300 > "$out/save_pause.out" 2>&1 || true
+  run save_load_1 300 -O -K 2 $clicks -Y $savedir $(cl 1150 80 48) $(cl 1250 44 52) -n 1500
+  run save_load_auto 300 -O -K 2 $clicks -Y $savedir $(cl 1150 80 48) $(cl 1250 44 36) -n 1500
   # what's drawn over the picture follows the picture's camera: a quick middle drag moves the
   # game's camera at once, the picture two frames later; the order's target stays on its point
   run overlay_pan 300 $pf -e 1620:order:091D:1900:330 -k 1700:200:90:M -k 1701:20:30:M -k 1720:20:30:- -n 1702
@@ -305,6 +319,13 @@ if [ "$mode" != "--quick" ]; then
   rts_check pf_home "^sandbox: order: 1995 to 1700 320 refused" "pathfinding: a unit going back to the tent took an order"
   rts_check archers_hold "^rts orders: 0" "archers: the attack didn't end the troop's order"
   rts_check pf_enemy "^blood: [0-9]+ drops, [1-9][0-9]+ stains" "blood: the enemy the king fought left no blood on the ground"
+  [ "$(grep '^wram' "$out/state_save.out")" = "$(grep '^wram' "$out/state_load.out")" ] && grep -q "^sandbox: state loaded" "$out/state_load.out" || { echo "saves: a state loaded in another session didn't play on the same ($(grep '^wram' "$out/state_save.out") / $(grep '^wram' "$out/state_load.out"))"; fail=1; }
+  rts_check save_pause "^save: slot 0 stored" "saves: no autosave as the level started"
+  rts_check save_pause "^save: slot 1 stored" "saves: the pause menu's Save didn't store slot 1"
+  rts_check save_pause "^rts: leader 091D at 1924 " "saves: Load from the pause menu didn't put the king back"
+  rts_check save_load_1 "^rts: leader 091D at 1924 " "saves: Load slot 1 from the main menu didn't put the king back"
+  rts_check save_load_1 "^menus: screen -1, in a level 1" "saves: the level loaded from the main menu isn't running"
+  rts_check save_load_auto "^rts: leader 091D at 2014 " "saves: the autosave didn't load the level's start"
   rts_check overlay_pan "^rts orders: 1 [0-9]+,129>108,129!" "overlays: the order's target moved with the game's camera before the picture did"
   rts_check blood_mine "^blood: [0-9]+ drops, [0-9]+ stains, [1-9][0-9]* on units" "blood: a soldier of the player's dying left none on his troop"
   rts_check archers_hold "^rts cancel box: 2" "archers: the attack's box isn't marked as the one that cancels"

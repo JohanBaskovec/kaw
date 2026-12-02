@@ -6,6 +6,7 @@ rom/
 *.swc
 *.bin
 *.srm
+*.kawsave
 extracted/
 assets/extracted/
 

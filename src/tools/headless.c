@@ -5,6 +5,8 @@
  *     -n FRAMES          frames to run (default 600)
  *     -s FRAME:PATH.png  save a screenshot after FRAME (repeatable)
  *     -b                 draw the blood (blood.c) on those screenshots
+ *     -Y DIR             saves (the menus' Save / Load, the autosave) as files
+ *                        DIR/save-N.kawsave (N 0 = the autosave); with -O
  *     -t PATH            write a CPU trace (one line per instruction)
  *     -T N               stop tracing after N instructions
  *     -H ADDR            start the trace only when the instruction at ADDR
@@ -153,6 +155,26 @@ static uint16_t parse_buttons(const char *p) {
   return b;
 }
 
+/* -Y: the saves' files */
+static bool save_store(void *u, int slot, const uint8_t *d, size_t n) {
+  char p[1024]; snprintf(p, sizeof p, "%s/save-%d.kawsave", (const char *)u, slot);
+  FILE *f = fopen(p, "wb");
+  if (!f) return false;
+  bool ok = fwrite(d, 1, n, f) == n;
+  fclose(f);
+  printf("save: slot %d stored (%zu bytes)\n", slot, n);
+  return ok;
+}
+static size_t save_fetch(void *u, int slot, uint8_t *d, size_t max) {
+  char p[1024]; snprintf(p, sizeof p, "%s/save-%d.kawsave", (const char *)u, slot);
+  FILE *f = fopen(p, "rb");
+  if (!f) return 0;
+  size_t n = fread(d, 1, max, f);
+  fclose(f);
+  return n;
+}
+static int64_t save_now(void *u) { (void)u; return 1767268800; }   /* (a fixed time: runs compare) */
+
 int main(int argc, char **argv) {
   if (argc < 2) { fprintf(stderr, "usage: %s ROM [-n frames] [-s frame:out.png] [-t trace] [-i frame:buttons]\n", argv[0]); return 2; }
   const char *rom_path = argv[1];
@@ -167,6 +189,7 @@ int main(int argc, char **argv) {
   int nsandbox = 0;
   unsigned long hook_addr = 0;
   int wide = 0, state_hash = 0, blood_shots = 0;
+  const char *save_dir = NULL;
   float mouse_view = 0;           /* -V */
   int dump_frame = 0; const char *dump_path = NULL;
   int menus = 0, getin = 0;
@@ -193,6 +216,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "-V") && i + 1 < argc) mouse_view = (float)atof(argv[++i]);
     else if (!strcmp(argv[i], "-S")) state_hash = 1;
     else if (!strcmp(argv[i], "-O")) menus = 1;
+    else if (!strcmp(argv[i], "-Y") && i + 1 < argc) save_dir = argv[++i];
     else if (!strcmp(argv[i], "-G")) getin = 1;
     else if (!strcmp(argv[i], "-D") && i + 1 < argc) {
       char *c = strchr(argv[++i], ':');
@@ -273,6 +297,11 @@ int main(int argc, char **argv) {
   if (menus && native != SNES_NATIVE_VERIFY) {  /* (additions: not with verify) */
     static const KawFrontend fe = { NULL, opt_get, opt_set, opt_key, opt_capture, opt_capturing, opt_reset };
     kaw_menus_install(s, &fe);
+    if (save_dir) {                                  /* -Y: saves as files there */
+      static KawSaveHost host;
+      host.user = (void *)save_dir; host.store = save_store; host.fetch = save_fetch; host.now = save_now;
+      kaw_save_set_host(&host);
+    }
     static const KawEditorHost host = { NULL, slot_store, slot_fetch, NULL, NULL };
     kaw_editor_install(s, &host);
   }

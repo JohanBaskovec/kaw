@@ -1,7 +1,7 @@
 /*
  * In-game menus (enhanced mode): the main menu gets Load (greyed until saves
  * exist) and Options; new screens Options and Keys; Start in a level opens a
- * pause menu (Resume, Options, Save / Load greyed, Main menu).
+ * pause menu (Resume, Options, Save, Load, Main menu). Saves: save.c.
  *
  * Everything is built with the game's own menu engine, so the screens look
  * and behave like the game's (docs/MENUS.md):
@@ -35,6 +35,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "kaw_game.h"
 #include "kaw_editor.h"
 
@@ -65,8 +66,11 @@ enum {
   ACT_MUSIC, ACT_KEYS, ACT_OPTIONS_EXIT, ACT_KEYS_RESET, ACT_KEYS_EXIT, ACT_RESUME, ACT_MAIN_MENU,
   ACT_EDITOR, ACT_ED_NEW_REAL, ACT_ED_NEW_GOBLIN, ACT_ED_NEW_CLOUD, ACT_ED_PREV, ACT_ED_NEXT, ACT_ED_COPY,
   ACT_ED_SLOTS, ACT_ED_UPLOAD, ACT_ED_BACK, ACT_ED_SLOTS_BACK, ACT_EDIT_LEVEL,
+  ACT_SAVE, ACT_LOAD, ACT_SAVE_BACK, ACT_LOAD_BACK, ACT_CONFIRM_YES, ACT_CONFIRM_NO,
   ACT_ED_SLOT0 = 0x30,
   ACT_KEY0 = 0x40,
+  ACT_SAVE_SLOT0 = 0x50,       /* + 1..6 */
+  ACT_LOAD_SLOT0 = 0x60,       /* + 0 (the autosave) .. 6 */
 };
 
 static struct {
@@ -86,6 +90,13 @@ static struct {
   int copy;                    /* the editor screen: the level to copy (COPY_LEVELS) */
   bool wait_release;           /* the pause menu opened with a button held: no press until it's up */
   int shown_copy;
+  /* saves (save.c) */
+  bool save_ok;                /* the level paused can be saved (a game level) */
+  int pause_level;             /* the level paused ($FE: the pause menu's scene changes it) */
+  int confirm_slot;            /* the slot the overwrite question is about */
+  int saved_slot;              /* just saved in it (the Save screen says so), else 0 */
+  uint16_t load_return;        /* the screen Load's Back goes to */
+  bool load_pending;           /* a save was read: load it (pause_done, or the main menu's next frame) */
 } M;
 
 /* the levels the editor can start from (the game's order) */
@@ -99,6 +110,13 @@ static const struct { uint8_t level; const char *name; } COPY_LEVELS[] = {
   { 18, "Cloud World 7" }, { 21, "Cloud World 8" },
 };
 #define NCOPY ((int)(sizeof COPY_LEVELS / sizeof COPY_LEVELS[0]))
+
+const char *kaw_level_name(int level) {
+  for (int i = 0; i < NCOPY; i++) if (COPY_LEVELS[i].level == level) return COPY_LEVELS[i].name;
+  static char t[16];
+  snprintf(t, sizeof t, "Level %d", level);
+  return t;
+}
 
 static int opt(KawOption o) { return M.fe.get ? M.fe.get(M.fe.user, o) : 0; }
 static void set_opt(KawOption o, int v) { if (M.fe.set) M.fe.set(M.fe.user, o, v); }
@@ -185,12 +203,13 @@ static void start_level(Snes *s, int level);
 
 static void build_main(Snes *s) {
   static const char *const text[7] = { "Start", "Load", "Password", "Army", "Sounds", "Options", "Editor" };
-  static const uint16_t action[7] = { 0xEB89, 0, 0xEBA9, 0xEBBA, 0xEBDC, (uint16_t)ACTION, (uint16_t)ACTION };
+  static const uint16_t action[7] = { 0xEB89, (uint16_t)ACTION, 0xEBA9, 0xEBBA, 0xEBDC, (uint16_t)ACTION, (uint16_t)ACTION };
+  bool any = kaw_save_any(s);
   for (int i = 0; i < 7; i++) {
     int row = 2 + i * 3;                         /* (the lowest button above line 170) */
-    bool greyed = i == 1;                        /* Load: no saves yet */
+    bool greyed = i == 1 && !any;                /* Load: no saves */
     put_text(s, 12, row, text[i], greyed ? ATTR_GREY : ATTR_TEXT, 0);
-    button(s, MENU_X, ROW_Y(row), 3, action[i], i == 5 ? ACT_OPTIONS : i == 6 ? ACT_EDITOR : 0, greyed);
+    button(s, MENU_X, ROW_Y(row), 3, action[i], i == 1 ? ACT_LOAD : i == 5 ? ACT_OPTIONS : i == 6 ? ACT_EDITOR : 0, greyed);
   }
 }
 
@@ -239,7 +258,7 @@ static void build_editor_slots(Snes *s) {
 
 static void build_pause(Snes *s) {
   static const char *const text[5] = { "Resume", "Options", "Save", "Load", "Main menu" };
-  static const uint16_t act[5] = { ACT_RESUME, ACT_OPTIONS, 0, 0, ACT_MAIN_MENU };
+  uint16_t act[5] = { ACT_RESUME, ACT_OPTIONS, M.save_ok ? ACT_SAVE : 0, kaw_save_any(s) ? ACT_LOAD : 0, ACT_MAIN_MENU };
   if (kaw_editor_mode() == KAW_EDITOR_TESTING) {   /* test-playing the editor's level */
     static const char *const ed_text[4] = { "Resume", "Options", "Back to the editor", "Main menu" };
     static const uint16_t ed_act[4] = { ACT_RESUME, ACT_OPTIONS, ACT_EDIT_LEVEL, ACT_MAIN_MENU };
@@ -340,6 +359,53 @@ static void build_keys(Snes *s) {
   keys_values(s, true);
 }
 
+/* ---- saves (save.c): the Save and Load screens, a slot per two rows ---- */
+#define SLOT_ROW(i) (3 + (i) * 2)
+#define SLOT_BACK_ROW 19
+static void slot_text(Snes *s, int slot, int row, bool load) {
+  const KawSaveInfo *in = kaw_save_info(s, slot);
+  char t[40], d[40];
+  if (slot == 0) snprintf(t, sizeof t, "Auto  %s", in->used ? kaw_level_name(in->level) : "none");
+  else snprintf(t, sizeof t, "%d  %s", slot, in->used ? kaw_level_name(in->level) : "empty");
+  put_text(s, 8, row, t, in->used || !load ? ATTR_TEXT : ATTR_GREY, 22);
+  d[0] = 0;
+  if (in->used) {
+    static const char *const mon[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+    time_t tt = (time_t)in->time;
+    struct tm *lt = localtime(&tt);
+    if (lt) snprintf(d, sizeof d, "%d %s %d  %02dh%02d", lt->tm_mday, mon[lt->tm_mon % 12], lt->tm_year + 1900, lt->tm_hour, lt->tm_min);
+  }
+  put_text(s, 11, row + 1, d, ATTR_GREY, 20);
+}
+static void build_save(Snes *s) {
+  if (M.saved_slot) { char t[24]; snprintf(t, sizeof t, "Saved in %d", M.saved_slot); put_text(s, 11, 1, t, ATTR_TEXT, 0); }
+  else put_text(s, 14, 1, "Save", ATTR_TEXT, 0);
+  for (int i = 1; i <= KAW_SAVE_SLOTS; i++) {
+    slot_text(s, i, SLOT_ROW(i - 1), false);
+    button(s, 38, ROW_Y(SLOT_ROW(i - 1)), 3, (uint16_t)ACTION, (uint16_t)(ACT_SAVE_SLOT0 + i), false);
+  }
+  put_text(s, 8, SLOT_BACK_ROW, "Back", ATTR_TEXT, 0);
+  button(s, 38, ROW_Y(SLOT_BACK_ROW), 3, (uint16_t)ACTION, ACT_SAVE_BACK, false);
+}
+static void build_load(Snes *s) {
+  put_text(s, 14, 1, "Load", ATTR_TEXT, 0);
+  for (int i = 0; i <= KAW_SAVE_SLOTS; i++) {
+    slot_text(s, i, SLOT_ROW(i), true);
+    button(s, 38, ROW_Y(SLOT_ROW(i)), 3, (uint16_t)ACTION, (uint16_t)(ACT_LOAD_SLOT0 + i), !kaw_save_info(s, i)->used);
+  }
+  put_text(s, 8, SLOT_BACK_ROW, "Back", ATTR_TEXT, 0);
+  button(s, 38, ROW_Y(SLOT_BACK_ROW), 3, (uint16_t)ACTION, ACT_LOAD_BACK, false);
+}
+static void build_confirm(Snes *s) {
+  char t[32];
+  snprintf(t, sizeof t, "Overwrite save %d?", M.confirm_slot);
+  put_text(s, 8, 6, t, ATTR_TEXT, 0);
+  put_text(s, 12, 10, "Yes", ATTR_TEXT, 0);
+  button(s, MENU_X, ROW_Y(10), 3, (uint16_t)ACTION, ACT_CONFIRM_YES, false);
+  put_text(s, 12, 13, "No", ATTR_TEXT, 0);
+  button(s, MENU_X, ROW_Y(13), 3, (uint16_t)ACTION, ACT_CONFIRM_NO, false);
+}
+
 /* 0E:EA8D: place the screen's items (JSR from 0E:EF9A) */
 static void menu_build(Snes *s) {
   Cpu *c = &s->cpu;
@@ -361,9 +427,25 @@ static void menu_build(Snes *s) {
   case KAW_SCREEN_PAUSE: build_pause(s); break;
   case KAW_SCREEN_EDITOR: build_editor(s); break;
   case KAW_SCREEN_EDITOR_SLOTS: build_editor_slots(s); break;
+  case KAW_SCREEN_SAVE: build_save(s); break;
+  case KAW_SCREEN_LOAD: build_load(s); break;
+  case KAW_SCREEN_CONFIRM: build_confirm(s); break;
   default: break;
   }
   nat_rts(s);
+}
+
+/* the save read (kaw_save_fetch) into the machine, from the main menu (an
+ * exec hook: the CPU goes on from wherever the state says) */
+static void resume_from_pause_end(Snes *s);
+static void load_now(Snes *s) {
+  size_t n; int resume;
+  const uint8_t *core = kaw_save_fetched(&n, &resume);
+  M.load_pending = false;
+  if (!core || !snes_state_read(s, core, n)) return;
+  M.menu_frame = 0;
+  if (resume == KAW_RESUME_PAUSE) resume_from_pause_end(s);
+  kaw_save_after_load(s);
 }
 
 /* each frame of the menu loop (0E:E92B, before it runs) */
@@ -380,6 +462,7 @@ static void menu_frame(Snes *s, void *user) {
     if (b) dp_set(s, DP_JOY_HELD, 1);
     else { dp_set(s, DP_JOY_HELD, 0); M.wait_release = false; }
   }
+  if (M.load_pending && !M.in_pause) { load_now(s); return; }   /* (Load from the main menu) */
   if (scr != 0 && scr < 0xF000) return;
   if (kaw_editor_pending_start() && (scr == 0 || scr == KAW_SCREEN_EDITOR || scr == KAW_SCREEN_EDITOR_SLOTS)) {
     start_level(s, kaw_editor_pending_start());   /* (the editor's level: asked from the editor or a test) */
@@ -450,7 +533,29 @@ static void menu_action(Snes *s) {
   case ACT_ED_SLOTS_BACK: show(s, KAW_SCREEN_EDITOR); break;
   case ACT_ED_UPLOAD: kaw_editor_upload(s); break;   /* (the front end asks for a file; it starts when opened) */
   case ACT_ED_BACK: show(s, 0); break;
+  case ACT_SAVE: M.saved_slot = 0; show(s, KAW_SCREEN_SAVE); break;
+  case ACT_SAVE_BACK: show(s, KAW_SCREEN_PAUSE); break;
+  case ACT_LOAD: M.load_return = wram_get(s, W_MENU_SCREEN); show(s, KAW_SCREEN_LOAD); break;
+  case ACT_LOAD_BACK: show(s, M.load_return); break;
+  case ACT_CONFIRM_YES:
+    M.saved_slot = M.saved && kaw_save_snapshot(s, M.confirm_slot, M.saved, M.pause_level) ? M.confirm_slot : 0;
+    show(s, KAW_SCREEN_SAVE);
+    break;
+  case ACT_CONFIRM_NO: M.saved_slot = 0; show(s, KAW_SCREEN_SAVE); break;
   default:
+    if (act > ACT_SAVE_SLOT0 && act <= ACT_SAVE_SLOT0 + KAW_SAVE_SLOTS) {
+      int slot = act - ACT_SAVE_SLOT0;
+      if (kaw_save_info(s, slot)->used) { M.confirm_slot = slot; show(s, KAW_SCREEN_CONFIRM); break; }
+      M.saved_slot = M.saved && kaw_save_snapshot(s, slot, M.saved, M.pause_level) ? slot : 0;
+      show(s, KAW_SCREEN_SAVE);
+      break;
+    }
+    if (act >= ACT_LOAD_SLOT0 && act <= ACT_LOAD_SLOT0 + KAW_SAVE_SLOTS) {
+      if (!kaw_save_fetch(s, act - ACT_LOAD_SLOT0)) break;
+      M.load_pending = true;
+      if (M.in_pause) { M.quit = false; wram_set(s, W_MENU_NEXT, (uint16_t)CODE_MENU_LEAVE); }   /* (pause_done loads it) */
+      break;
+    }
     if (act >= ACT_KEY0 && act < ACT_KEY0 + KAW_KEY_COUNT && M.fe.capture_key)
       M.fe.capture_key(M.fe.user, act - ACT_KEY0);
     if (act >= ACT_ED_SLOT0 && act < ACT_ED_SLOT0 + KAW_EDITOR_SLOTS && kaw_editor_open_slot(s, act - ACT_ED_SLOT0))
@@ -459,7 +564,7 @@ static void menu_action(Snes *s) {
   }
   if (act != ACT_OPTIONS && act != ACT_KEYS && act != ACT_OPTIONS_EXIT && act != ACT_KEYS_EXIT &&
       act != ACT_RESUME && act != ACT_MAIN_MENU && act != ACT_EDIT_LEVEL && act != ACT_EDITOR &&
-      act != ACT_ED_SLOTS && act != ACT_ED_SLOTS_BACK && act != ACT_ED_BACK) {
+      act != ACT_ED_SLOTS && act != ACT_ED_SLOTS_BACK && act != ACT_ED_BACK && act < ACT_SAVE) {
     /* values shown at once (the menu loop's hook would show them next frame) */
     uint16_t scr = wram_get(s, W_MENU_SCREEN);
     if (scr == KAW_SCREEN_OPTIONS) options_values(s, false);
@@ -501,6 +606,9 @@ static void pause_begin(Snes *s) {
     return;
   }
   snes_save_state(s, M.saved);
+  M.save_ok = kaw_save_allowed(s);
+  M.pause_level = dp_get(s, DP_LEVEL);
+  M.load_pending = false;
   M.in_pause = true;
   M.quit = false;
   /* fade out (04:B331), then PAUSE_FADED */
@@ -535,13 +643,28 @@ static void pause_done(Snes *s) {
     jump_to(s, CODE_QUIT_TO_MENU);
     return;
   }
+  int resume = KAW_RESUME_PAUSE;
+  bool loaded = false;
+  if (M.load_pending) {                          /* Load: the save's state in place of the pause's */
+    size_t n;
+    const uint8_t *core = kaw_save_fetched(&n, &resume);
+    loaded = core && snes_snapshot_read(M.saved, core, n);
+    if (!loaded) resume = KAW_RESUME_PAUSE;
+    M.load_pending = false;
+  }
   snes_load_state(s, M.saved);
   M.menu_frame = 0;                              /* (the frame count went back too) */
-  /* back through the end of the game's pause routine: brighten the screen
-   * again (0E:93DF), then its rts to the caller (on the saved stack) */
+  if (resume == KAW_RESUME_PAUSE) resume_from_pause_end(s);
+  if (loaded) kaw_save_after_load(s);
+  (void)c;
+}
+
+/* back through the end of the game's pause routine: brighten the screen
+ * again (0E:93DF), then its rts to the caller (on the saved stack) */
+static void resume_from_pause_end(Snes *s) {
   dp_set(s, DP_BRIGHTNESS, 0);
   dp_set(s, DP_VBLANK_COUNT, 0);
-  c->pc = 0x93DF;
+  s->cpu.pc = 0x93DF;
 }
 
 /* the main flow at 0E:806A (shows the main menu): where "Main menu" goes back to */
@@ -625,6 +748,7 @@ void kaw_menus_install(Snes *s, const KawFrontend *fe) {
   snes_set_native(s, 0x0EE96F, fade_in_step, "menu_fade_in", SNES_NATIVE_ALWAYS);
   snes_set_native(s, 0x0E93EF, fade_in_step, "pause_fade_in", SNES_NATIVE_ALWAYS);
   kaw_home_install(s);                           /* (troops sent home: docs/PATHFINDING.md) */
+  kaw_save_install(s);                           /* (saves: the autosave) */
   snes_set_exec_hook(s, CODE_MENU_LOOP, menu_frame, NULL);
   snes_set_exec_hook(s, CODE_MAIN_MENU, boot_context, NULL);
 }

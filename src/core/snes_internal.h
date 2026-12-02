@@ -248,6 +248,21 @@ void native_free(Snes *s);
 
 /* dsp.c */
 size_t dsp_state_size(void);
+/* portable state (state.c's save files): little-endian, fixed layout */
+typedef struct StateW { uint8_t *p; size_t n, cap; } StateW;
+typedef struct StateR { const uint8_t *p; size_t n, len; bool bad; } StateR;
+void st_put(StateW *w, const void *v, size_t n);
+void st_u8(StateW *w, uint32_t v);
+void st_u16(StateW *w, uint32_t v);
+void st_u32(StateW *w, uint32_t v);
+void st_u64(StateW *w, uint64_t v);
+void st_get(StateR *r, void *v, size_t n);
+uint8_t st_g8(StateR *r);
+uint16_t st_g16(StateR *r);
+uint32_t st_g32(StateR *r);
+uint64_t st_g64(StateR *r);
+void dsp_state_write(const struct DspState *d, StateW *w);
+void dsp_state_read(struct DspState *d, StateR *r);
 struct DspState *dsp_create(void);
 void dsp_destroy(struct DspState *d);
 void dsp_reset(struct DspState *d);

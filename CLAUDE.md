@@ -20,7 +20,7 @@ SNES ports) and the N64 "recomp" projects (static recompilation). See
 
 **Milestone 3 (translation) in progress; widescreen and zoom done** (`docs/WIDESCREEN.md`);
 SNES Mouse support and mouse & keyboard (RTS-style) controls done (`docs/MOUSE.md`);
-in-game Options / Keys / pause menus done (`docs/MENUS.md`), saves later;
+in-game Options / Keys / pause menus done, with saves (6 slots and an autosave; `docs/MENUS.md`);
 level editor done, first version (main menu > Editor; `docs/EDITOR.md`).
 The whole game runs natively on desktop and web on our own SNES core. Translated C functions (`src/game/`)
 replace original routines one at a time; everything else is still interpreted.
@@ -80,6 +80,7 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/core/apu.c`, `dsp.c` | SPC700, timers, clean-room boot protocol; S-DSP |
 | `src/core/input.c` | Joypad and SNES Mouse ports |
 | `src/core/sha256.c` | ROM identification (`kaw_check_rom`) |
+| `src/core/state.c` | The machine's state as portable bytes, for save files (`snes_state_write` / `read`) |
 | `src/core/native.c`, `snes_native.h` | Native-function dispatch, verify mode, API for translated code |
 | `src/game/` | Translated game code (`kaw_game.c` registry, one file per subsystem) |
 | `src/game/kaw_mem.h` | Names for the game's memory (object fields, variables, code addresses) and accessors |
@@ -95,9 +96,10 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/game/level.c`, `kaw_level.h` | Custom levels: the level file, playing one (`docs/EDITOR.md`) |
 | `src/game/editor.c`, `kaw_editor.h` | The level editor: catalogue, editing a frozen level, its panels (a display list the front end draws) |
 | `src/game/lz.c` | The game's decompressor on the host (other levels' maps, for the editor's pieces) |
+| `src/game/save.c` | Saves: the save file, the slots, the autosave, loading (`docs/MENUS.md`) |
 | `src/game/blood.c` | Blood when units (both sides, creatures) are hit and die: drops, stains on the map and units (an overlay the front end draws; `docs/ARCHITECTURE.md`) |
 | `src/game/sandbox.c` | Debugging sandbox: commands that change a running level (`kaw-headless -e`, `docs/SANDBOX.md`) |
-| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/menus.cjs`, `web/rts.cjs`, `web/touch.cjs`, `web/editor.cjs` (Playwright) |
+| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/menus.cjs`, `web/rts.cjs`, `web/touch.cjs`, `web/editor.cjs`, `web/saves.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |
 | `wrangler.jsonc`, `tools/cloudflare-build.sh` | Web deploy to Cloudflare (Workers static assets); `main` = production |
 
@@ -131,6 +133,7 @@ node tests/web/menus.cjs build-web rom/kaw.sfc work/web
 node tests/web/rts.cjs build-web rom/kaw.sfc work/web
 node tests/web/touch.cjs build-web rom/kaw.sfc work/web
 node tests/web/editor.cjs build-web rom/kaw.sfc work/web
+node tests/web/saves.cjs build-web rom/kaw.sfc work/web
 ```
 
 In a fresh cloud container: SDL3 isn't packaged on Ubuntu 24.04, so either let

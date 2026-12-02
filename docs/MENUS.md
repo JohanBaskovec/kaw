@@ -4,7 +4,7 @@ The game's own menus gain new entries and screens, built with the game's
 menu engine so they look and behave like the originals (same font, buttons,
 pointer, background and fades):
 
-- **Main menu**: Start, **Load** (greyed: saves come later), Password, Army,
+- **Main menu**: Start, **Load** (greyed until there's a save), Password, Army,
   Sounds, **Options**, **Editor** (the level editor, `docs/EDITOR.md`: its
   screen and **My levels** are ours too; the rows start higher to fit seven
   above line 170).
@@ -17,7 +17,7 @@ pointer, background and fades):
   are the front end's own keys and can't be mapped.
 - **Pause menu** (Start in a level, or the last box of the status bar's
   action row, the game's own pause for the SNES Mouse): Resume, Options,
-  **Save** and **Load** (greyed: later), Main menu. The pointer starts on
+  **Save**, **Load** (greyed when there's nothing to load), Main menu. The pointer starts on
   Resume, so Start, A or a click resumes at once. Resume was added to the two
   buttons asked for: with the SNES Mouse plugged in there's no Start button
   to leave the pause with. While a level made in the editor is test-played:
@@ -33,6 +33,50 @@ Settings are saved: on desktop in `settings.txt` in the user's preferences
 folder (SDL's pref path, `kaw/King Arthur's World`), on the web in the
 browser's storage (the page's toolbar shows the same settings and stays in
 step). Zoom isn't saved.
+
+## Saves
+
+- **Save** (pause menu): six slots, each shown with its level and the date
+  and time it was saved; an empty one saves at once, a used one asks
+  "Overwrite save N?" (Yes / No). The screen then says "Saved in N". Not in
+  levels made in the editor (greyed).
+- **Autosave**: written as each level starts, once it has faded in; one only,
+  replaced by the next level's. A level's troops are set when it starts
+  (`0B:A142`, `01:FE97`), so the start of the level is all there is to keep.
+- **Load** (pause menu, main menu): the autosave first, then the six slots
+  (empty ones greyed). The game goes on exactly where it was saved.
+- **Where**: desktop, files beside the settings (`autosave.kawsave`,
+  `save-1.kawsave` ... `save-6.kawsave`); web, the browser's storage
+  (`kaw-save-0` ... `kaw-save-6`, about 180 KB each). Not in faithful mode.
+
+How (`src/game/save.c`, `src/core/state.c`):
+
+- A save is the whole machine: CPU, DMA, PPU memories and registers, WRAM,
+  I/O registers, the position in the frame, the SPC700 with its RAM, the
+  DSP. The game keeps all of its state in its own memory (translated code
+  too: `docs/TRANSLATION.md`), so that's everything. `snes_state_write` /
+  `read` write each field by itself, little-endian, versioned, without the
+  host's parts (ROM, picture and sound buffers, frame count, what's plugged
+  into the ports, settings; times relative to the master clock), so a file
+  loads in another build, on another platform, after the core changes. The
+  pause's snapshot (`snes_save_state`) is a copy of the C structure, for
+  within a run only.
+- Two kinds, by where they're taken, which says how they go on: a save from
+  the pause menu is its snapshot from as the game's pause began (`0E:93AA`),
+  and goes on as Resume does (`0E:93DF`: brighten, `rts`); the autosave is
+  taken at the gameplay loop's step point (`0E:8236`, after its VBlank
+  wait), and goes on from there.
+- Loading from the pause menu reads the save into the pause's snapshot and
+  leaves as Resume does; from the main menu, an exec hook at the menu loop
+  (`0E:E92B`) puts it into the machine and the CPU goes on from where the
+  save says.
+- Our own additions keep some state outside the game's memory: on a load,
+  route orders, held attacks and blood are forgotten, troops on their way
+  home picked up again (`rts.c`), a custom level stops.
+- The file: `KAWSAVE` 0, a version word, chunks (4-letter id, 32-bit length):
+  `INFO` (how it goes on, autosave, level `$FE`, time), `ROMC` (the ROM
+  header's checksum: a save from another version of the game is refused),
+  `CORE` (the state, about 264 KB, LZ-compressed to about 135 KB).
 
 ## Faithful mode
 
@@ -113,6 +157,13 @@ The front end gives the settings through `KawFrontend` (`kaw_game.h`):
 get / set an option, key names, start a key capture, reset the keys.
 
 ## Testing
+
+- Saves: `tests/regress.sh` (a state saved in level 1 and loaded in a level 2
+  session plays on with the same WRAM; with clicks, `-Y DIR` for the files:
+  the autosave as the level starts, Save into slot 1, Load from the pause
+  menu, and in new runs Load slot 1 and the autosave from the main menu) and
+  `node tests/web/saves.cjs build-web rom/kaw.sfc work/web` (Save, the page
+  opened again, Load from the main menu, the browser's storage).
 
 - `tests/regress.sh` (headless, `kaw-headless -O`; `-G` presses Start until
   a level runs, whatever the timing): Options > Widescreen

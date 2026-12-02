@@ -23,8 +23,9 @@ pixels, F2 = plug in the SNES Mouse, F6 = widescreen, wheel or = / - = zoom,
 Esc = quit. You can also drop the ROM file onto the window.
 
 The game's main menu has **Options** (widescreen, zoom, full screen, input,
-music speed, keys) and Start in a level opens a **pause menu**; settings are
-saved ([MENUS.md](MENUS.md)). `./build/kaw --faithful path/to/kaw.sfc` runs
+music speed, keys) and **Load**, and Start in a level opens a **pause menu**
+(Save, Load); settings are saved, and so are the saves, beside them: 6 slots
+and an autosave at each level's start ([MENUS.md](MENUS.md)). `./build/kaw --faithful path/to/kaw.sfc` runs
 the original game only: no translated code, widescreen, zoom or new menus.
 
 Speed: F4 cycles ×1 → ×1.5 → ×2 → ×3 → ×5 → ×8 (the web page's toolbar has the
