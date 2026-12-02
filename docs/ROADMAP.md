@@ -12,21 +12,27 @@ Each milestone ends with something that can be checked.
 | 4 | Mouse support | ✅ SNES Mouse and mouse & keyboard (RTS-style) controls, desktop and web ([MOUSE.md](MOUSE.md)); feel to check on real devices |
 | 5 | Native renderer | ✅ Done, built together with milestone 6: the play view is drawn from the game's map and object data, status bar as a separate layer, pixel-identical to faithful mode at 1× ([WIDESCREEN.md](WIDESCREEN.md)) |
 | 6 | Widescreen and smooth zoom | ✅ Done: any window shape, zoom 0.5×-4× (wheel, keys, buttons, pinch), desktop and web ([WIDESCREEN.md](WIDESCREEN.md)) |
-| 7 | Android port and touch controls | Not started |
-| 8 | Level editor | Not started |
+| 7 | Android port and touch controls | Touch controls done for the web (tap, long press, drag, pinch); the Android app not started |
+| 8 | Level editor | ✅ First version done: main menu > Editor ([EDITOR.md](EDITOR.md)); more in "Next" below |
 
 Android (7) could move earlier, right after 3, if playing on a phone is wanted sooner.
 
 **In-game menus (done):** Options in the game's main menu (widescreen, zoom,
 full screen, input, music speed, key mapping), a pause menu on Start (Resume,
-Options, Main menu; Save / Load greyed until saves exist), faithful mode chosen
-before the game starts ([MENUS.md](MENUS.md)). **Saves** (Load in the main
-menu, Save / Load in the pause menu) come later.
+Options, Save, Load, Main menu), faithful mode chosen before the game starts
+([MENUS.md](MENUS.md)). **Saves (done):** six slots and an autosave at each
+level's start, Load in the main menu and the pause menu.
 
-**Extras done between milestones 2 and 3:** speed control (×1.5/×2/×3, hold to
-fast-forward) with the music kept at normal speed, and an on-screen SNES pad for
-the web version on touchscreens. The pad is a stop-gap until the touch controls
-of milestone 7 (tap, drag, pinch), and stays available as an option after that.
+**Extras done along the way:** speed control (×1.5 to ×8, hold Tab to
+fast-forward, hold-to-speed buttons with mouse & keyboard or touch) with the
+music kept at normal speed; an on-screen SNES pad for the web version on
+touchscreens; pathfinding for orders (ladders, drops, holes filled with
+barrels, doors broken with the ram, trapdoor bridges); archers holding an
+attack; troops sent home leaving the status bar at once; actions cancelled by
+choosing them again; blood ([ARCHITECTURE.md](ARCHITECTURE.md)).
+
+The next features and improvements are in [Next](#next-features-and-improvements),
+below the milestones.
 
 ---
 
@@ -156,6 +162,87 @@ through the zoom yet (the SNES Mouse is relative, so it still works).
 - Desktop-first. Custom levels play on all platforms; a touch-friendly editor can come later.
 
 **Done when:** a custom level can be made, saved, shared, and played on another platform.
+
+---
+
+## Next: features and improvements
+
+Ideas gathered in December 2026, by theme. Nothing here is started yet;
+each says what "done" means. Suggested order: multi-select and control
+groups first (they change how the game plays most), then releases and the
+installable web app (sharing), then the editor's waves and troops (real
+level design).
+
+### Controls and strategy (mouse & keyboard, touch)
+
+- **Selecting several troops at once:** drag a box over them (on a phone:
+  a gesture to pick), and order them together; each troop gets its own
+  route to the point, spread so they don't all stand on one place.
+  *Done when* a box selection of two or three troops takes one right click
+  and they all go.
+- **Control groups:** Ctrl+1-9 remembers the selected troops, 1-9 selects
+  them again (twice: the camera goes to them). *Done when* groups survive
+  troops dying and joining, and saves keep them.
+- **Hotkeys for the actions:** a key per status bar box (e.g. Q W E R T),
+  shown in the Keys screen and mappable. *Done when* every action box can
+  be used without the mouse.
+- **Queued orders:** Shift + right click adds a waypoint after the current
+  order instead of replacing it; the drawn route shows them all. *Done when*
+  a troop follows three waypoints in order.
+- **A small map of the level:** in a corner, the map's shape with dots for
+  your troops, enemies and the goal; a click on it moves the camera there.
+  *Done when* it works at every zoom and window shape and can be turned off.
+- **Unit information:** health bars over units (or when hovered), and a
+  tooltip with the troop's type and count. *Done when* it's readable at
+  every zoom and off in faithful mode.
+
+### Things that are half done
+
+- **Saves: Download / Upload** (web) and open / save as a file (desktop),
+  as the level editor has, to move saves between phone and computer.
+  *Done when* a save made on one device loads on another.
+- **Level editor, the rest** ([EDITOR.md](EDITOR.md), "Not done yet"):
+  naming a level; editing enemy waves, troops per type and camera limits;
+  undo; moving objects; winning a test-played level going back to the
+  editor. *Done when* a level can be designed from scratch, with its own
+  troops and waves, without leaving the editor.
+- **Phone layout:** with the on-screen joypad in landscape (not full
+  screen), the settings column overlaps the D-pad. *Done when* no control
+  overlaps another on common phone sizes.
+- **The editor crash** (reported once, not reproduced): find it from a
+  level file if it happens again.
+
+### Reaching more players
+
+- **Releases:** a GitHub release per version with downloads for Windows,
+  macOS and Linux (instead of build artifacts that expire), ideally signed so
+  the systems don't warn. *Done when* there's a release page with three
+  downloads that open without errors.
+- **Android app** (milestone 7): the same code in a Gradle + NDK wrapper,
+  the ROM picked with the system's file picker, touch controls as on the
+  web. *Done when* an APK installs and the game plays by touch.
+- **Installable web app (PWA):** the site installs to a phone's home screen
+  and works offline (the ROM is already kept in the browser). *Done when*
+  it opens from the home screen with no network.
+
+### Faithfulness and the long-term goal
+
+- **More translated code** (milestone 3): every routine translated makes the
+  game faster (×8 runs at about ×5.5 on the web today) and less dependent on
+  the interpreter, towards running with no interpreter at all.
+  *Done when* milestone 3's own criteria are met ([TRANSLATION.md](TRANSLATION.md)).
+- **Original passwords:** decode the password format, so passwords from a
+  real cartridge work, and the game can show the password for where you
+  are. *Done when* every level's password from the original is accepted.
+
+### Polish
+
+- **Blood behind what's in front:** stains drawn under foreground objects
+  where the game draws them in front, instead of always on top.
+- **Volume settings:** music and sound effects volumes, separately, in
+  Options and on the web page.
+- **Small touches:** a sound when an order is refused, smoother camera
+  following, a clearer marker on the selected troop.
 
 ---
 
