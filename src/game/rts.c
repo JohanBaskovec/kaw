@@ -341,7 +341,11 @@ static void aim_step(Snes *s, uint16_t u, int wy) {
 
 /* a route from where the unit stands to the order's goal. Builders with
  * their barrels action may cross holes, a builder filling each column (if
- * the troop runs out of builders on the way, so be it). */
+ * the troop runs out of builders on the way, so be it); with their door
+ * action, through doors: walking into one, the game's own test starts the
+ * ram (0D:F8F7: the head at X & 7 = 1 with the door the next column ahead),
+ * the order waits while it knocks, and once the door breaks the troop goes
+ * home, as in the original (0E:DEA0: the ram is used up). */
 static bool plan(Snes *s, Order *o) {
   int c, r;
   if (!kaw_path_unit_node(s, sx16(obj(s, o->unit, OBJ_X)), sx16(obj(s, o->unit, OBJ_Y)), &c, &r)) return false;
@@ -432,6 +436,14 @@ static void give_up(Snes *s, Order *o) {
   if (!o->ghost) refuse(o->gx, o->gr * 8);
 }
 
+/* the troop is carrying out an action that holds it ($80 in its action,
+ * 07:19): builders with the ram at a door (0D:F8F7 until 0E:DEA0 sends them
+ * home, or 0E:DCDA gives up and clears the action) */
+static bool troop_busy(Snes *s, uint16_t u) {
+  uint16_t g = obj(s, u, OBJ_UNIT) & 0xFF;
+  return g < 0x10 && nat_r16(s, 0x7E0719u + g) == 0x0080;
+}
+
 /* one game step of an order; false when it's over */
 static bool order_exec(Snes *s, Order *o) {
   if (o->ghost) {
@@ -447,6 +459,7 @@ static bool order_exec(Snes *s, Order *o) {
   }
   uint16_t u = o->unit;
   int x = sx16(obj(s, u, OBJ_X)), y = sx16(obj(s, u, OBJ_Y));
+  if (!o->ghost && troop_busy(s, u)) { o->last_x = x; o->last_y = y; o->still = 0; return true; }   /* (the ram at a door: it waits) */
   uint16_t mv = obj(s, u, OBJ_MOVE);
   bool climbing = obj(s, u, OBJ_HANDLER) == 0x87F5, falling = mv & 0x3000;
   if (x != o->last_x || y != o->last_y) { o->last_x = x; o->last_y = y; o->still = 0; }

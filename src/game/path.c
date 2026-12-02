@@ -20,6 +20,11 @@
  * fill a hole in the floor over deadly tiles as they reach it, a builder per
  * column, and the others walk over: with KAW_PATH_FILL_HOLES such a hole is a
  * way, a KAW_MOVE_FILL node.
+ *
+ * Builders with their door action (action 3) break a door they walk into (a
+ * ram, 0E:DC96 > 0D:F8F7): with KAW_PATH_BREAK_DOORS a door (a wall cell at
+ * lower-body height whose attribute has $2008, 0B:EE03) is a way, a
+ * KAW_MOVE_DOOR node.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -35,6 +40,7 @@
 #define A_WALL 0x0002
 #define A_LADDER 0x0040
 #define A_DEADLY 0x0100
+#define A_DOOR 0x2008             /* both bits: a door (the ram's test, 0B:EE03) */
 
 /* costs in game steps (30 a second): walking 0.57 px a step, climbing 1 */
 #define COST_WALK 14
@@ -88,12 +94,23 @@ bool kaw_path_hole(Snes *s, int c, int r) {
 #define TROOP_COUNT 0x0729          /* per troop: its units */
 #define TROOP_ACTION 0x0719         /* per troop: the action chosen on the status bar */
 #define CLASS_BUILDERS 1
+#define ACTION_DOORS 3
 #define ACTION_BARRELS 4
+#define COST_DOOR 300               /* the ram: the troop gathers, knocks until it breaks */
 
 int kaw_path_troop_flags(Snes *s, uint16_t unit) {
   uint16_t g = obj_get(s, unit, OBJ_UNIT) & 0xFF;
-  if (g >= 0x10) return 0;
-  return wram_get(s, TROOP_CLASS + g) == CLASS_BUILDERS && wram_get(s, TROOP_ACTION + g) == ACTION_BARRELS ? KAW_PATH_FILL_HOLES : 0;
+  if (g >= 0x10 || wram_get(s, TROOP_CLASS + g) != CLASS_BUILDERS) return 0;
+  uint16_t a = wram_get(s, TROOP_ACTION + g);
+  if (a == ACTION_BARRELS) return KAW_PATH_FILL_HOLES;
+  return a == ACTION_DOORS && wram_get(s, TROOP_COUNT + g) >= 2 ? KAW_PATH_BREAK_DOORS : 0;   /* (the ram takes two: 0E:E16B) */
+}
+
+/* a door builders can break: the place's body cell is a door, ground under it */
+bool kaw_path_door(Snes *s, int c, int r) {
+  S = s;
+  if (c < 1 || c >= COLS - 1 || r < 2 || r >= ROWS) return false;
+  return (attr(c, r - 1) & A_DOOR) == A_DOOR && (attr(c, r) & A_GROUND) && !(attr(c, r) & A_DEADLY);
 }
 int kaw_path_troop_size(Snes *s, uint16_t unit) {
   uint16_t g = obj_get(s, unit, OBJ_UNIT) & 0xFF;
@@ -108,7 +125,11 @@ static int edges(int c, int r, Edge *e) {
   int n = 0;
   for (int d = -1; d <= 1; d += 2) {
     int c2 = c + d;
-    if (attr(c2, r - 1) & A_WALL) continue;                   /* a wall: the unit turns round */
+    if (attr(c2, r - 1) & A_WALL) {                           /* a wall: the unit turns round */
+      if ((Flags & KAW_PATH_BREAK_DOORS) && kaw_path_door(S, c2, r))   /* (builders: a door, they break it) */
+        e[n++] = (Edge){ r * COLS + c2, COST_WALK + COST_DOOR, KAW_MOVE_DOOR };
+      continue;
+    }
     if (kaw_path_standable(S, c2, r)) { e[n++] = (Edge){ r * COLS + c2, COST_WALK, KAW_MOVE_WALK }; continue; }
     if ((Flags & KAW_PATH_FILL_HOLES) && kaw_path_hole(S, c2, r)) {   /* builders: over the hole they fill */
       e[n++] = (Edge){ r * COLS + c2, COST_WALK + COST_FILL, KAW_MOVE_FILL };
@@ -236,7 +257,8 @@ bool kaw_path_still_valid(Snes *s, const KawPathNode *p, int n, int flags) {
   Flags = flags;
   Edge e[8];
   for (int i = 0; i + 1 < n; i++) {
-    if (!kaw_path_standable(s, p[i].c, p[i].r) && !((flags & KAW_PATH_FILL_HOLES) && kaw_path_hole(s, p[i].c, p[i].r))) return false;
+    if (!kaw_path_standable(s, p[i].c, p[i].r) && !((flags & KAW_PATH_FILL_HOLES) && kaw_path_hole(s, p[i].c, p[i].r))
+        && !((flags & KAW_PATH_BREAK_DOORS) && kaw_path_door(s, p[i].c, p[i].r))) return false;
     int k = edges(p[i].c, p[i].r, e), want = p[i + 1].r * COLS + p[i + 1].c;
     bool ok = false;
     for (int j = 0; j < k; j++) ok |= e[j].node == want;

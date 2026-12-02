@@ -4,11 +4,12 @@
 #include "kaw_game.h"
 
 enum { KAW_MOVE_WALK, KAW_MOVE_DROP, KAW_MOVE_UP, KAW_MOVE_DOWN,
-       KAW_MOVE_FILL };                                              /* how a node is reached (FILL: over a hole a builder fills) */
+       KAW_MOVE_FILL, KAW_MOVE_DOOR };                               /* how a node is reached (FILL: over a hole a builder fills; DOOR: through a door the troop breaks) */
 /* flags: KAW_PATH_FILL_HOLES = builders with their barrels action: a hole in
  * the floor over deadly tiles can be walked over (the first builders fill it,
- * one per column) */
-enum { KAW_PATH_FILL_HOLES = 1 };
+ * one per column); KAW_PATH_BREAK_DOORS = builders with their door action:
+ * a door can be walked through (they break it with the ram) */
+enum { KAW_PATH_FILL_HOLES = 1, KAW_PATH_BREAK_DOORS = 2 };
 typedef struct { int16_t c, r; uint8_t move; } KawPathNode;          /* foot column, ground row */
 
 bool kaw_path_standable(Snes *s, int c, int r);
@@ -18,6 +19,7 @@ bool kaw_path_snap(Snes *s, int px, int py, int *c, int *r);
 int kaw_path_find(Snes *s, int sc, int sr, int gc, int gr, KawPathNode *out, int max, int flags);
 bool kaw_path_still_valid(Snes *s, const KawPathNode *p, int n, int flags);
 bool kaw_path_hole(Snes *s, int c, int r);
+bool kaw_path_door(Snes *s, int c, int r);
 /* the troop of a unit (its group, OBJ_UNIT low byte): how it may move, and
  * how many units it has */
 int kaw_path_troop_flags(Snes *s, uint16_t unit);

@@ -151,6 +151,13 @@ if [ "$mode" != "--quick" ]; then
   attack="-k 2025:96:208:- -k 2030:96:208:L -k 2034:96:208:-"
   run archers_hold 300 $pf $recruit -e 2012:order:1995:1500:328 $attack -e 2100:list -e 2500:list -n 2501
   run archers_move 300 $pf $recruit $attack -k 2300:100:100:- -k 2302:100:100:R -k 2306:100:100:- -e 2900:list -n 2901
+  # builders (second box) right of the castle's door at x 384 (a wall cell, attribute
+  # $380A), ordered past it: refused without their door action (the fourth
+  # box); with it they walk into it, the ram breaks it, and they go home
+  doorb="-k 1620:195:100:L -k 1624:195:100:- -k 1680:64:208:- -k 1700:64:208:L -k 1704:64:208:-"
+  for u in 1995:412 1919:415 1A8D:418 1ACB:421 0ACF:424; do doorb="$doorb -e 1990:move:${u%%:*}:${u##*:}:344 -e 1992:walk:${u%%:*}:0"; done
+  run doors_none 300 $pf $doorb -e 2012:order:1995:378:350 -n 2014
+  run doors_ram 300 $pf $doorb -k 1995:128:208:- -k 2000:128:208:L -k 2004:128:208:- -e 2012:order:1995:378:350 -e 2400:peek:719:1 -e 2900:doors -n 2901
   # an order belongs to its unit: a troop's head walks left (to x 1899, the point's middle 1907, short
   # of the level's pit) and the king is selected while it walks; it must still be halted there
   run rts_order_kept 300 $rts $recruit -k 1990:115:122:R -k 1994:115:122:- -k 2000:230:122:- -k 2003:230:122:L -k 2007:230:122:- -n 2040
@@ -284,6 +291,11 @@ if [ "$mode" != "--quick" ]; then
   [ "$(grep -c '^sandbox:   1995 x= 1900 y= 328 ' "$out/archers_hold.out")" = 2 ] || { echo "archers: the troop didn't stop where it was attacking"; fail=1; }
   rts_check archers_move "^rts attacking: 0" "archers: a move order didn't end the attack"
   rts_check archers_move "^sandbox:   1995 x= 1879 y= 328 " "archers: a move order after the attack didn't take them there"
+  rts_check doors_none "^sandbox: order: 1995 to 378 350 refused" "doors: builders without their door action were sent through a door"
+  rts_check doors_ram "^sandbox: 1995 ordered to 378 350" "doors: builders with their door action weren't sent through the door"
+  rts_check doors_ram "^sandbox: 7E0719: 0080" "doors: the ram didn't start at the door"
+  rts_check doors_ram "^sandbox: 6 door columns" "doors: the door wasn't broken"
+  rts_check doors_ram "^rts ghosts: 5" "doors: the troop didn't go home after the ram"
   rts_check pf_no_barrels "^rts units: 1995@1179 1919@1196 1A8D@1212 1ACB@1228 0ACF@1243 " "pathfinding: builders without barrels moved"
   for n in king early bar; do
     rts_check rts_pick_$n "^rts: leader 091D .* mode 1, panel 0" "unit picking ($n) didn't end with the king selected and the bar showing his actions"

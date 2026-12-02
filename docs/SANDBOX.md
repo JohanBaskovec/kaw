@@ -39,6 +39,7 @@ routines can be called the way it calls them. Each prints what it did
 | `camera:X:Y` | Hold the view's top-left at map X, Y (for screenshots: `-s FRAME:FILE.png`) |
 | `peek:ADDR[:N]` | N words (default 1, at most 16) of WRAM from ADDR (hex; bank `7E` unless `7Fxxxx`) |
 | `tiles:X0:X1:Y0:Y1` | The map there as ASCII by tile attribute: `.` empty, `#` solid, `%` solid with bit 1, `H` ladder, `b` burns (not solid), `X` blocks, `?` other |
+| `doors` | The doors (map cells whose attribute has `$2008`, what the builders' ram breaks): x, y, attribute, and how many |
 
 OBJ and TEMPLATE are hex, as `list` and `templates` print them.
 `kaw-headless -o FRAME` lists the objects too, without the sandbox.

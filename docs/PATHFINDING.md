@@ -205,6 +205,27 @@ untouched (this is only in the mouse & keyboard layer).
   `$08` = `$8000`, `$0E` bit 7: it walks off and is removed) and the order
   goes on with the nearest builder left in the troop. The troop's size isn't
   checked: if it runs out of builders on the way, the order just ends.
+- **Builders with their door action** (class 1, action `7E:0719[g]` = 3, two
+  builders at least; tested) may go through doors. A door is map tiles: the
+  bottom cell of a wall column whose attribute has both bits `$2008` (`$380A`
+  in the Real World's castles; the sandbox's `doors` lists them; level 1 has
+  7, Goblin Underworld levels 2 to 4 each, not tried there; Cloud World
+  none). It's at lower-body height, so
+  it's a wall to everyone else. For them it's a way (a `door` move, cost 314).
+  The game does the rest: while action 3 is chosen, `0E:9332` runs the
+  action (`0E:DC96` > `0D:F8F7`) each step; when the troop's head is at
+  `X & 7 = 1` with a door in the next column ahead at lower-body height
+  (`0B:EE03`, via `0E:E213`: facing left that's x 401 for the door at x 384;
+  facing right the column 4 ahead), nothing else around it (`0B:ED44`), and
+  two builders or more not leaving (`0E:E16B`), the troop's action becomes
+  `$80`, the head halts and waits (`DC9B`, up to `$120` steps) for the troop
+  to gather, the others line up behind it carrying the ram (`DD7D`), and the
+  head knocks (`DE40`, every 16 frames, `$1E` times) until `0E:DECE` turns the
+  door's cells into an open doorway. Then the troop goes home (`0E:DEA0` calls
+  the first action, `D4E4`): the ram is used up, as in the original. The
+  order waits while the action is `$80`, and ends when the troop leaves. If
+  the troop doesn't gather in time, `0E:DCDA` clears the action, and the
+  order plans again without doors (refused, the red cross).
 - **Units leaving their troop** (target `$08` with bit 15 set, `$0E` bit 7;
   tested): sent back to the tent (every troop's first action: `$08` = `$FFFF`;
   the game walks it home and it can't be cancelled, as in the original), or a
@@ -249,7 +270,9 @@ untouched (this is only in the mouse & keyboard layer).
   a soldier walking away from the point turns round; the king fights an enemy
   soldier in his way and goes on; builders with barrels fill the 2-tile hole
   at x 1144 and the other three cross to the point, without barrels the same
-  order is refused.
+  order is refused; builders right of the castle door at x 384 ordered past
+  it: refused without their door action, with it the ram breaks the door and
+  they go home.
 
 ## 6. Open questions
 

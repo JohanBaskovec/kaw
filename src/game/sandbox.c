@@ -25,6 +25,7 @@
  *   walk:OBJ:D                the game's own walk command, no route: D = 1
  *                             right, -1 left, 0 halt
  *   tiles:X0:X1:Y0:Y1         the map's tiles there by attribute (ASCII)
+ *   doors                     the door cells (attribute $2008: the builders' ram breaks them)
  *   path:OBJ:X:Y              the route the planner finds for the unit to map
  *                             X, Y (docs/PATHFINDING.md), or why there's none
  *   pole:X:Y                  a tent pole at map X, Y (a unit's position:
@@ -187,6 +188,22 @@ static void cmd_floor(Snes *s, int x0, int x1, int y) {
     }
   say("floor from x %d to %d at y %d: ground tile %03X (fill %03X), empty %03X", c0 * 8, c1 * 8 + 7, r0 * 8,
       top & 0x3FF, fill & 0x3FF, empty & 0x3FF);
+}
+
+/* the doors: map cells whose attribute has $2008 (what the builders' ram
+ * looks for, 0B:EE03), as runs down each column: pixel x, y top..bottom, attribute */
+static void cmd_doors(Snes *s) {
+  int n = 0;
+  for (int c = 0; c < MAP_COLS; c++)
+    for (int r = 0; r < MAP_ROWS; r++) {
+      uint16_t a = attr(s, w16(s, W_LEVEL_MAP + map_at(c, r)));
+      if ((a & 0x2008) != 0x2008) continue;
+      int r1 = r;
+      while (r1 + 1 < MAP_ROWS && (attr(s, w16(s, W_LEVEL_MAP + map_at(c, r1 + 1))) & 0x2008) == 0x2008) r1++;
+      if (n++ < 40) say("door x %d y %d..%d attr %04X", c * 8, r * 8, r1 * 8 + 7, a);
+      r = r1;
+    }
+  say("%d door columns", n);
 }
 
 /* the map by attribute: . empty, # solid, % solid with bit 1, H ladder, b burns
@@ -383,6 +400,7 @@ static void run(Snes *s, const char *cmd) {
     say(k > 0 ? "%04X ordered to %d %d" : k == 0 ? "order: %04X to %d %d refused (or it's leaving its troop)" : "order: %04X (needs mouse & keyboard on)", a, x0, y);
   }
   else if (sscanf(cmd, "tiles:%d:%d:%d:%d", &x0, &x1, &y, &y1) == 4) cmd_tiles(s, x0, x1, y, y1);
+  else if (!strcmp(cmd, "doors")) cmd_doors(s);
   else if (sscanf(cmd, "walk:%x:%d", &a, &x0) == 2)
     say(kaw_rts_walk_unit(s, (uint16_t)a, x0) ? "%04X walks %d" : "walk: %04X isn't an object", a, x0);
   else if (sscanf(cmd, "path:%x:%d:%d", &a, &x0, &y) == 3) cmd_path(s, (uint16_t)a, x0, y);
