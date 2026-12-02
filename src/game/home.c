@@ -88,6 +88,10 @@ void kaw_home_action(Snes *s) {
   wram_set(s, W_SCORE_TICK, (uint16_t)(wram_get(s, W_SCORE_TICK) + 0x41));
   for (int i = 0; i < n; i++) {                               /* the units: free of the troop, on their way */
     uint16_t u = ids[i];
+    if (obj_get(s, u, OBJ_HANDLER) == 0xE38A) {               /* still coming out of the tent: out now (0E:E38A's end, */
+      obj_set(s, u, 0x38, 1);                                 /* without its "the head becomes the leader", $FC) */
+      obj_set(s, u, OBJ_HANDLER, 0xA1F0);
+    }
     obj_set(s, u, OBJ_UNIT, (uint16_t)(0xFF00 | g));
     obj_set(s, u, OBJ_TARGET, 0);
     obj_set(s, u, OBJ_HANDLER2, 0x877D);

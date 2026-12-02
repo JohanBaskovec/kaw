@@ -252,8 +252,11 @@ untouched (this is only in the mouse & keyboard layer).
   walk to the tent's door (where the king comes out) by the planner's route;
   on arrival they're freed; with no way home, or stuck (3 s without moving 4
   times, as for orders), or after 2 minutes, they're freed too, like the
-  original's units that wandered off screen. Faithful mode keeps the
-  original action.
+  original's units that wandered off screen. Units still coming out of the
+  tent (handler `0E:E38A`, which makes a unit with no target the leader as
+  it comes out) are put out at once, without that; and a ghost is never left
+  the leader (the king is then, as `04:D255` does with no unit left).
+  Faithful mode keeps the original action.
 - **A builder working a catapult** (his secondary handler `0E:D6C7`, the
   catapult object `0E:D80D` targeting him) takes no route: the original's
   "move" there only changes the angle, and he never walks. The right click

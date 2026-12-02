@@ -545,6 +545,8 @@ void kaw_rts_ghost_add(Snes *s, uint16_t u) {
 }
 
 void kaw_rts_ghost_step(Snes *s) {
+  uint16_t leader = dp_get(s, DP_LEADER);                   /* (never a ghost: the king then, as 04:D255 with no unit left) */
+  if (leader >= W_OBJ_POOL && leader < 0x1C7D && kaw_unit_ghost(s, leader)) dp_set(s, DP_LEADER, dp_get(s, 0xE4));
   for (int i = 0; i < ng; ) {
     if (!order_exec(s, &G[i])) {                             /* arrived, stuck, no way or dead: gone */
       if (ghost_alive(s, &G[i])) free_unit(s, G[i].unit);

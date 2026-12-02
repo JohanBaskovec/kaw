@@ -144,6 +144,10 @@ if [ "$mode" != "--quick" ]; then
   # a troop stranded where there is no way home (the castle): freed at once, gone in a few seconds
   castle="-e 1990:move:1995:560:176 -e 1990:move:1919:576:176 -e 1990:move:1A8D:592:176 -e 1990:move:1ACB:608:176 -e 1990:move:0ACF:624:176"
   run home_stranded 300 $pf $recruit_b $castle $gohome -e 2010:peek:721:4 -n 2500
+  # Training 1 ($FE 24): archers (fourth box) sent home while they're still coming out of the
+  # tent (the click repeated until the bar takes it): the king is selected, never one of them
+  t24home=""; for f in $(seq 1720 10 1800); do t24home="$t24home -k $f:32:208:L -k $((f+3)):32:208:- -e $((f+6)):peek:FC:1"; done
+  run home_tent 300 -O -l 24 -G -K 1600 -k 1600:128:90:- -k 1620:200:105:L -k 1624:200:105:- -k 1680:128:208:- -k 1700:128:208:L -k 1704:128:208:- $t24home -e 1900:peek:721:1 -n 2101
   run pf_home 300 $pf $recruit_b -e 2012:order:1995:1700:320 $home -e 2150:order:1995:1700:320 -n 2250
   # archers (the status bar's fourth box) walking left get their attack (the
   # third box): they stop where they are and shoot again and again; a move
@@ -282,6 +286,10 @@ if [ "$mode" != "--quick" ]; then
   rts_check home_stranded "^sandbox: 7E0721: FFFF FFFF FFFF 0007" "home: the stranded troop's slot wasn't freed at once"
   rts_check home_stranded "^rts ghosts: 0" "home: the stranded units didn't vanish"
   rts_check home_stranded "^rts units: 091D@2014$" "home: only the king should be left (stranded)"
+  rts_check home_tent "^sandbox: 7E0721: FFFF" "home: archers sent home while coming out of the tent weren't released"
+  [ -z "$(grep '^sandbox: 7E00FC: ' "$out/home_tent.out" | grep -vE ': (0FE5|091D)$')" ] || { echo "mouse & keyboard: home: a unit sent home became the leader as it came out of the tent"; fail=1; }
+  rts_check home_tent "^rts: leader 091D " "home: the king isn't the leader after the troop left"
+  rts_check home_tent "^rts ghosts: 0" "home: the archers sent home from the tent didn't vanish"
   rts_check pf_home "^rts units: 091D@2014$" "pathfinding: a troop sent back to the tent during an order is still in the list"
   rts_check pf_home "^rts ghosts: 5" "pathfinding: a troop sent back to the tent during an order didn't head home"
   rts_check pf_home "^rts orders: 0" "pathfinding: the order of a troop sent back to the tent didn't end"
