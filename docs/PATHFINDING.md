@@ -211,6 +211,10 @@ untouched (this is only in the mouse & keyboard layer).
   builder that filled a hole (`$08` = `$8000`). Their order ends at once (no
   red cross) and they take no new one. While leaving, the game ignores the
   walk commands anyway.
+- **A builder working a catapult** (his secondary handler `0E:D6C7`, the
+  catapult object `0E:D80D` targeting him) takes no route: the original's
+  "move" there only changes the angle, and he never walks. The right click
+  aims instead (`docs/MOUSE.md`) and drops any order he had.
 - **Drawing:** the route from the unit's feet through its turns, ladders and
   drops, the ring at the end only; a refused order: a red cross for 1.5 s.
 - **Tests** (level 1, sandbox orders = right clicks): down the ladder to the

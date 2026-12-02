@@ -65,6 +65,7 @@ typedef struct {
 
 static struct {
   bool on;
+  uint16_t aim_unit; int aim_y, aim_held;   /* the catapult's aim goes on while the right button is held */
   double fx, fy;                /* the pointer in frame pixels at zoom 1 */
   double fw;                    /* the frame's width (256 without the zoomed view) */
   bool inside;                  /* over the window */
@@ -306,6 +307,34 @@ static bool enemy_near(Snes *s, int x, int y) {                   /* (fighting: 
   return false;
 }
 
+/* The catapult (builders' second action: two of them build it, one works
+ * it): the builder stands still, his secondary handler is 0E:D6C7, and the
+ * catapult object (handler 0E:D80D, target = the builder) reads his up /
+ * down intent bits ($0E bits 14 / 15) each step and moves its angle ($0C,
+ * -1 to -10, up = more negative) by one, clearing them. So the original's
+ * "move" up / down (the joypad's, or a direction click with the SNES Mouse)
+ * is the aim, never a walk. */
+#define CATAPULT_HANDLER 0xD80D
+#define CATAPULT_BUILDER 0xD6C7
+#define AIM_DEAD 12             /* pixels around the builder's middle where a click does nothing */
+#define AIM_FIRST 8             /* steps a held right button waits, then repeats every AIM_EVERY */
+#define AIM_EVERY 2
+static bool catapult_builder(Snes *s, uint16_t u) {
+  if (u < W_OBJ_POOL || u >= 0x1C7D || obj(s, u, OBJ_HANDLER2) != CATAPULT_BUILDER) return false;
+  uint16_t n = dp_get(s, DP_ACTIVE_COUNT2);
+  for (uint16_t i = 2; i < n && i < 0x100; i += 2) {
+    uint16_t o = m16(s, (uint16_t)(W_ACTIVE_LIST + i));
+    if (o >= W_OBJ_POOL && o < 0x1C7D && obj(s, o, OBJ_HANDLER) == CATAPULT_HANDLER && obj(s, o, OBJ_TARGET) == u) return true;
+  }
+  return false;
+}
+/* one step of the aim: the point above the builder raises the angle, below lowers it */
+static void aim_step(Snes *s, uint16_t u, int wy) {
+  int dy = wy - (sx16(obj(s, u, OBJ_Y)) + UNIT_MID);
+  if (dy < -AIM_DEAD) set_intent(s, u, true);
+  else if (dy > AIM_DEAD) set_intent(s, u, false);
+}
+
 /* a route from where the unit stands to the order's goal. Builders with
  * their barrels action may cross holes, a builder filling each column (if
  * the troop runs out of builders on the way, so be it). */
@@ -351,6 +380,12 @@ static void order_to(Snes *s, int wx, int wy) {
     exit_picking(s);
   }
   if (leader == 0xFFFF || leader < W_OBJ_POOL || leader >= 0x1C7D || leaving(s, leader)) return;
+  if (catapult_builder(s, leader)) {                        /* working the catapult: the order is the aim, he stays */
+    for (int i = 0; i < R.norders; i++) if (R.orders[i].unit == leader) { drop_order(i); break; }
+    aim_step(s, leader, wy);
+    R.aim_unit = leader; R.aim_y = wy; R.aim_held = 0;
+    return;
+  }
   for (int i = 0; i < R.norders; i++) if (R.orders[i].unit == leader) { drop_order(i); break; }   /* (a new order replaces its old one) */
   if (R.norders >= MAX_ORDERS) return;
   Order *o = &R.orders[R.norders];
@@ -504,6 +539,10 @@ void kaw_rts_frame(Snes *s) {
     int y = sx16(m16(s, M_Y)) + sx16(dp_get(s, DP_CAMERA_Y));
     if (R.pressed & KAW_RTS_LEFT) select_at(s, x, y);
     else if (R.pressed & KAW_RTS_RIGHT) order_to(s, x, y);
+    else if ((R.held & KAW_RTS_RIGHT) && R.aim_unit && R.aim_unit == dp_get(s, DP_LEADER) && catapult_builder(s, R.aim_unit)) {
+      R.aim_held++;                                         /* (held: the aim repeats, following the pointer) */
+      if (R.aim_held >= AIM_FIRST && (R.aim_held - AIM_FIRST) % AIM_EVERY == 0) aim_step(s, R.aim_unit, y);
+    } else R.aim_unit = 0;
   }
   m8_set(s, M_BUTTONS, buttons);
   m8_set(s, M_PRESSED, pressed);
@@ -552,7 +591,7 @@ int kaw_rts_order_unit(Snes *s, uint16_t unit, int wx, int wy) {
   R.refused_frames = 0;
   order_to(s, wx, wy);
   for (int i = 0; i < R.norders; i++) if (R.orders[i].unit == unit) return 1;
-  return 0;
+  return catapult_builder(s, unit) ? 1 : 0;                 /* (an aim, not a route) */
 }
 
 /* (the sandbox's `walk`) the game's own walk command for a unit (1 right, -1

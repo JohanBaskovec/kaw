@@ -128,6 +128,13 @@ if [ "$mode" != "--quick" ]; then
   # tent moves there ($E6 = $0726 = 1830)
   tent="-k 1995:96:208:- -k 2000:96:208:L -k 2004:96:208:-"
   run sandbox_pole 300 $pf $recruit_b $tent -e 2010:pole:1830:328 -e 3000:poles -e 3000:peek:E6:2 -n 3001
+  # the catapult (builders' second box): a right click on the builder working it
+  # aims instead of walking: above his head the angle goes up (a tap one step,
+  # held to the limit -10 = $FFF6), below it down (to -1 = $FFFF); he stays
+  catapult="-k 1995:64:208:- -k 2000:64:208:L -k 2004:64:208:- -k 2400:140:60:-"
+  run catapult_tap 300 $pf $recruit_b $catapult -k 2410:140:60:R -k 2412:140:60:- -e 2420:peek:9E3:1 -e 2420:list -n 2421
+  run catapult_up 300 $pf $recruit_b $catapult -k 2410:140:60:R -k 2470:140:60:- -e 2475:peek:9E3:1 -e 2475:list -n 2476
+  run catapult_down 300 $pf $recruit_b $catapult -k 2410:140:160:R -k 2470:140:160:- -e 2475:peek:9E3:1 -e 2475:list -n 2476
   run pf_home 300 $pf $recruit_b -e 2012:order:1995:1700:320 $home -e 2150:order:1995:1700:320 -n 2250
   # an order belongs to its unit: a troop's head walks left (to x 1899, the point's middle 1907, short
   # of the level's pit) and the king is selected while it walks; it must still be halted there
@@ -237,6 +244,10 @@ if [ "$mode" != "--quick" ]; then
   rts_check sandbox_pole "^sandbox: pole 2 at 1830 328" "sandbox: the pole wasn't added"
   rts_check sandbox_pole "^sandbox:   pole 2: built on" "sandbox: the builders didn't build on the added pole"
   rts_check sandbox_pole "^sandbox: 7E00E6: 0726 0148" "sandbox: the tent didn't move to the added pole"
+  rts_check catapult_tap "^sandbox: 7E09E3: FFFA" "catapult: a right click above the builder didn't raise the angle by one step"
+  rts_check catapult_tap "^sandbox:   1995 x= 1924 y= 328 " "catapult: the builder walked when ordered to aim"
+  rts_check catapult_up "^sandbox: 7E09E3: FFF6" "catapult: the right button held above the builder didn't raise the angle to its limit"
+  rts_check catapult_down "^sandbox: 7E09E3: FFFF" "catapult: the right button held below the builder didn't lower the angle to its limit"
   rts_check pf_home "^rts units: 1995@19[1-2][0-9] " "pathfinding: a troop sent back to the tent during an order didn't head home"
   rts_check pf_home "^rts orders: 0" "pathfinding: the order of a troop sent back to the tent didn't end"
   rts_check pf_home "^sandbox: order: 1995 to 1700 320 refused" "pathfinding: a unit going back to the tent took an order"
