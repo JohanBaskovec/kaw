@@ -20,6 +20,7 @@ int kaw_path_find(Snes *s, int sc, int sr, int gc, int gr, KawPathNode *out, int
 bool kaw_path_still_valid(Snes *s, const KawPathNode *p, int n, int flags);
 bool kaw_path_hole(Snes *s, int c, int r);
 bool kaw_path_door(Snes *s, int c, int r);
+bool kaw_path_trap_cell(Snes *s, int c, int r);       /* a trapdoor's cell (open or closed) */
 bool kaw_path_trap_open(Snes *s, int c, int r);       /* the ground under place (c, r) is an open trapdoor (it'll close) */
 /* the troop of a unit (its group, OBJ_UNIT low byte): how it may move, and
  * how many units it has */

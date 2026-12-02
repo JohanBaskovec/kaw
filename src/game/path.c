@@ -95,6 +95,9 @@ static uint16_t attr(int c, int r) {
   return a;
 }
 
+/* the cell is a trapdoor's, open or closed */
+bool kaw_path_trap_cell(Snes *s, int c, int r) { S = s; find_traps(s); return trap_cell(c, r); }
+
 /* the ground under the place (c, r) is a trapdoor that's open now */
 bool kaw_path_trap_open(Snes *s, int c, int r) {
   S = s;

@@ -411,6 +411,76 @@ static void order_to(Snes *s, int wx, int wy) {
   R.norders++;
 }
 
+/* ---- a new troop: out of the tent, to a free spot a little to the left ----
+ * In the original a troop that comes out of the tent walks on to the left
+ * until it's told otherwise (in Training 1, onto the trapdoor bridge). With
+ * mouse & keyboard, once its head is out (its handler leaves 0E:E38A, the
+ * walk out of the tent) it gets a quiet order (no red cross) to the first
+ * free place left of the tent's door: standable, not a trapdoor, with no
+ * other unit of the player's standing there, that the planner can reach;
+ * the rest of the troop follows it. Any order given replaces it. */
+#define SETTLE_FIRST 36          /* pixels left of the tent's door: the first place tried */
+#define SETTLE_STEP 24           /* then this much further each time */
+#define SETTLE_TRIES 12
+#define SETTLE_ROOM 20           /* no other unit's middle this close (a halted troop gathers on its head's place) */
+static bool settle_due[8];       /* per troop (group / 2): coming out of the tent */
+
+/* no other unit of the player's where the troop will stand (around its
+ * head's middle, mid: the rest gathers there when it halts) */
+static bool spot_free(Snes *s, int mid, int feet, uint16_t g) {
+  uint16_t n = dp_get(s, DP_ACTIVE_COUNT2);
+  for (uint16_t i = 2; i < n && i < 0x100; i += 2) {
+    uint16_t o = m16(s, (uint16_t)(W_ACTIVE_LIST + i));
+    if (o < W_OBJ_POOL || o >= 0x1C7D || obj(s, o, OBJ_KIND) != 1) continue;
+    uint16_t id = obj(s, o, OBJ_UNIT);
+    if (id == 0xFFFF || (id & 0xFF) >= 8 || (id & 0xFF) == g) continue;   /* (the player's units, not this troop) */
+    int ux = sx16(obj(s, o, OBJ_X)) + UNIT_MID, uy = sx16(obj(s, o, OBJ_Y)) + UNIT_FEET_Y;
+    if (abs(ux - mid) < SETTLE_ROOM && abs(uy - feet) < 16) return false;
+  }
+  return true;
+}
+
+static void settle(Snes *s, uint16_t head) {
+  uint16_t g = obj(s, head, OBJ_UNIT) & 0xFF;
+  int door = sx16(dp_get(s, 0xE6)) + 22 + UNIT_MID, fy = sx16(dp_get(s, 0xE8)) + UNIT_FEET_Y;
+  for (int i = 0; i < R.norders; i++) if (R.orders[i].unit == head) return;   /* (already ordered) */
+  if (R.norders >= MAX_ORDERS) return;
+  for (int k = 0; k < SETTLE_TRIES; k++) {
+    int c, r;
+    if (!kaw_path_snap(s, door - SETTLE_FIRST - k * SETTLE_STEP, fy, &c, &r)) continue;
+    if (kaw_path_trap_cell(s, c, r) || kaw_path_trap_cell(s, c - 1, r) || kaw_path_trap_cell(s, c + 1, r)) continue;
+    if (abs(r * 8 - fy) > 24 || !spot_free(s, c * 8 + 4, r * 8, g)) continue;
+    Order *o = &R.orders[R.norders];
+    memset(o, 0, sizeof *o);
+    o->unit = head; o->type = obj(s, head, OBJ_UNIT);
+    o->gc = c; o->gr = r; o->gx = c * 8 + 4; o->last_x = -1;
+    if (!plan(s, o)) continue;
+    R.norders++;
+    return;
+  }
+  halt_unit(s, head);                                       /* (nowhere to go: it stops there) */
+}
+
+static void settle_step(Snes *s) {
+  for (uint16_t g = 0; g < 6; g += 2) {
+    uint16_t cls = m16(s, (uint16_t)(0x0721 + g)), base = m16(s, (uint16_t)(0x0731 + g));
+    if (cls == 0xFFFF || cls == 7) { settle_due[g / 2] = false; continue; }
+    uint16_t head = 0;
+    bool out = false;
+    for (uint16_t k = 0; k <= 0x0A; k += 2) {
+      uint16_t u = m16(s, (uint16_t)(0x0739 + base + k));
+      if (u & 0x8000 || u < W_OBJ_POOL || u >= 0x1C7D) continue;
+      if (obj(s, u, OBJ_HANDLER) == 0xE38A) out = true;     /* (one coming out of the tent) */
+      if (!obj(s, u, OBJ_TARGET)) head = u;
+    }
+    if (out && head && obj(s, head, OBJ_HANDLER) == 0xE38A) settle_due[g / 2] = true;
+    else if (settle_due[g / 2] && head && obj(s, head, OBJ_HANDLER) != 0xE38A) {
+      settle_due[g / 2] = false;
+      settle(s, head);
+    }
+  }
+}
+
 /* a unit still in the world (the active list) with its $20 as the order saw it */
 static int active_index(Snes *s, uint16_t u) {
   uint16_t n = dp_get(s, DP_ACTIVE_COUNT2);
@@ -635,7 +705,7 @@ static void attack_end(Snes *s, uint16_t u) {
   uint16_t g = obj(s, u, OBJ_UNIT) & 0xFF;
   if (g < 0x10 && !(g & 1)) V[g / 2].on = false;
 }
-void kaw_rts_level_reset(void) { memset(V, 0, sizeof V); volleys = 0; R.norders = 0; ng = 0; R.aim_unit = 0; }
+void kaw_rts_level_reset(void) { memset(V, 0, sizeof V); memset(settle_due, 0, sizeof settle_due); volleys = 0; R.norders = 0; ng = 0; R.aim_unit = 0; }
 int kaw_rts_volleys(void) { return volleys; }
 int kaw_rts_attacking(void) { int n = 0; for (int i = 0; i < 8; i++) n += V[i].on; return n; }
 
@@ -714,6 +784,7 @@ void kaw_rts_frame(Snes *s) {
   m8_set(s, M_BUTTONS, buttons);
   m8_set(s, M_PRESSED, pressed);
   R.pressed = 0;
+  settle_step(s);
   order_step(s);
   camera_step(s);
   R.keys_pressed = 0;

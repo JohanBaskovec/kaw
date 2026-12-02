@@ -240,6 +240,11 @@ untouched (this is only in the mouse & keyboard layer).
   walking on as soon as it closes: start moving while the bridge forms and
   the troop crosses right behind it. A trapdoor that opens under a unit
   still drops it (the planner doesn't time the openings).
+- **New troops** (tested, Training 1): once the troop's head is out of the
+  tent (its handler leaves `0E:E38A`), it gets a quiet order (no red cross)
+  to the first free place left of the tent's door, not on a trapdoor, and
+  stops there; the troop gathers on it. Three troops in a row stop 24
+  pixels apart. Any order replaces it.
 - **Units leaving their troop** (target `$08` with bit 15 set, `$0E` bit 7;
   tested): sent back to the tent (every troop's first action: `$08` = `$FFFF`;
   the game walks it home and it can't be cancelled, as in the original), or a
