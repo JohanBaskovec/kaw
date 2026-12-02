@@ -51,7 +51,7 @@
 #define ZOOM_MAX 4.0f
 #define VIEW_W 2048           /* largest view render, game pixels */
 #define VIEW_H 1024
-#define HUD_H (SNES_HEIGHT - KAW_HUD_TOP + 1)    /* status bar lines KAW_HUD_TOP..224 */
+#define HUD_H (SNES_HEIGHT_MAX - KAW_HUD_TOP + 1)    /* status bar lines KAW_HUD_TOP..239 (overscan: the game shows 239 lines) */
 enum { WIDE_OFF = 0, WIDE_FIT = -1 };   /* app.wide: or a fixed number of pixels per side */
 
 typedef struct {
@@ -403,7 +403,7 @@ static void rts_frame_input(void) {
   b = ((m & SDL_BUTTON_LMASK) ? KAW_RTS_LEFT : 0) | ((m & SDL_BUTTON_RMASK) ? KAW_RTS_RIGHT : 0) |
       ((m & SDL_BUTTON_MMASK) ? KAW_RTS_MIDDLE : 0);
 #endif
-  float s1 = app.frame.h > 0 ? app.frame.h / SNES_HEIGHT : 1, par = app.frame_par > 0 ? app.frame_par : 1;
+  float s1 = app.frame.h > 0 ? app.frame.h / SNES_HEIGHT_MAX : 1, par = app.frame_par > 0 ? app.frame_par : 1;
   double fx = (px - app.frame.x) / (s1 * par), fy = (py - app.frame.y) / s1;
   double fw = app.frame.w > 0 ? app.frame.w / (s1 * par) : SNES_WIDTH;
   int k = 0;
@@ -754,14 +754,14 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
     SDL_Log("SDL_Init failed: %s", SDL_GetError());
     return SDL_APP_FAILURE;
   }
-  if (!SDL_CreateWindowAndRenderer("King Arthur's World", 256 * 3 * 8 / 7, 224 * 3,
+  if (!SDL_CreateWindowAndRenderer("King Arthur's World", 256 * 3 * 8 / 7, SNES_HEIGHT_MAX * 3,
                                    SDL_WINDOW_RESIZABLE, &app.window, &app.renderer)) {
     SDL_Log("window failed: %s", SDL_GetError());
     return SDL_APP_FAILURE;
   }
   SDL_SetRenderVSync(app.renderer, 1);
   app.texture = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING,
-                                  TEX_W, SNES_HEIGHT);
+                                  TEX_W, SNES_HEIGHT_MAX);
   SDL_SetTextureScaleMode(app.texture, SDL_SCALEMODE_NEAREST);
 
   SDL_AudioSpec spec = { SDL_AUDIO_S16, 2, SNES_AUDIO_RATE };
@@ -851,7 +851,7 @@ static bool zoom_step(double dt) {
  * would be): the world from kaw_zoom_render_world, scaled sharp (nearest to
  * a whole multiple, then linear), and the status bar on top at normal size. */
 static void draw_zoomed(SDL_FRect fr, float par, bool hud) {
-  float s1 = fr.h / SNES_HEIGHT;                 /* screen pixels per game pixel at zoom 1 */
+  float s1 = fr.h / SNES_HEIGHT_MAX;                 /* screen pixels per game pixel at zoom 1 */
   float sv = s1 * app.zoom, sh = sv * par;
   /* where the view goes (the followed point stays put, kept inside the level) */
   double fw = fr.w / (s1 * par), gx0, gy0;
@@ -898,7 +898,7 @@ static void draw_zoomed(SDL_FRect fr, float par, bool hud) {
   memset(app.hud_px, 0, sizeof app.hud_px);
   kaw_zoom_render_hud_top(app.snes, app.hud_px, SNES_WIDTH);
   const uint32_t *fb = snes_framebuffer(app.snes);
-  for (int y = KAW_HUD_SPLIT; y <= SNES_HEIGHT; y++)
+  for (int y = KAW_HUD_SPLIT; y <= SNES_HEIGHT_MAX; y++)
     for (int x = 0; x < SNES_WIDTH; x++)
       app.hud_px[(y - KAW_HUD_TOP) * SNES_WIDTH + x] = fb[(y - 1) * SNES_WIDTH + x] | 0xFF000000u;
   SDL_UpdateTexture(app.hud, NULL, app.hud_px, SNES_WIDTH * 4);
@@ -913,7 +913,7 @@ static void draw_zoomed(SDL_FRect fr, float par, bool hud) {
  * coordinates (kaw_rts_orders); through the view (zoom) to the window. Only
  * above the status bar. */
 static void draw_order_one(SDL_FRect fr, float par, const int pts[2][2], int kind) {
-  float s1 = fr.h / SNES_HEIGHT;
+  float s1 = fr.h / SNES_HEIGHT_MAX;
   double fw = fr.w / (s1 * par), z = app.view_on ? app.zoom : 1.0;
   float p[2][2];
   for (int i = 0; i < 2; i++) {
@@ -989,7 +989,7 @@ static int editor_tex_version[64];
 static void draw_editor(SDL_FRect fr, float par) {
   static KawUiItem items[512];
   int n = kaw_editor_ui(app.snes, items, 512);
-  float s1 = fr.h / SNES_HEIGHT, sx = s1 * par;
+  float s1 = fr.h / SNES_HEIGHT_MAX, sx = s1 * par;
   SDL_Rect clip = { (int)fr.x, (int)fr.y, (int)fr.w + 1, (int)fr.h + 1 };
   SDL_SetRenderClipRect(app.renderer, &clip);
   SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_BLEND);
@@ -1051,19 +1051,19 @@ static void draw_frame(void) {
      * wide. Widescreen adds as many columns as the window's shape allows. */
     float par = app.square_pixels ? 1.0f : 7.0f / 6.0f;
     int extra = app.wide;
-    if (app.wide == WIDE_FIT && h > 0) extra = (int)SDL_ceilf(((float)w / (float)h * SNES_HEIGHT / par - SNES_WIDTH) / 2);
+    if (app.wide == WIDE_FIT && h > 0) extra = (int)SDL_ceilf(((float)w / (float)h * SNES_HEIGHT_MAX / par - SNES_WIDTH) / 2);
     if (extra < 0) extra = 0;
     if (extra > SNES_WIDE_MAX) extra = SNES_WIDE_MAX;
     if (extra != app.wide_applied) { kaw_wide_set(app.snes, extra); app.wide_applied = extra; }
     int fw;
     const uint32_t *fb = snes_wide_framebuffer(app.snes, &fw);
-    SDL_Rect area = { 0, 0, fw, SNES_HEIGHT };
+    SDL_Rect area = { 0, 0, fw, SNES_HEIGHT_MAX };
     SDL_UpdateTexture(app.texture, &area, fb, fw * 4);
-    float aspect = (float)fw * par / SNES_HEIGHT;
+    float aspect = (float)fw * par / SNES_HEIGHT_MAX;
     float dw = (float)w, dh = dw / aspect;
     if (dh > h) { dh = (float)h; dw = dh * aspect; }
     SDL_FRect dst = { (w - dw) / 2, (h - dh) / 2, dw, dh };
-    SDL_FRect src = { 0, 0, (float)fw, SNES_HEIGHT };
+    SDL_FRect src = { 0, 0, (float)fw, SNES_HEIGHT_MAX };
     uint64_t now = SDL_GetTicksNS();
     static uint64_t last_draw;
     double ddt = last_draw ? (now - last_draw) / 1e9 : 0;
@@ -1078,13 +1078,13 @@ static void draw_frame(void) {
     if (!edit) draw_order(dst, par);
     else {
       kaw_editor_view(app.snes, app.view_on ? app.view_gx0 : 0, app.view_on ? app.view_gy0 : 0, app.view_on ? app.zoom : 0,
-                      dst.w / (dst.h / SNES_HEIGHT * par));
+                      dst.w / (dst.h / SNES_HEIGHT_MAX * par));
       draw_editor(dst, par);
     }
     /* for the mouse: how big a game pixel is on screen (at zoom 1: over the
      * zoomed view the pointer moves in the frame, at the same speed whatever
      * the zoom) */
-    app.game_px_y = dst.h / SNES_HEIGHT;
+    app.game_px_y = dst.h / SNES_HEIGHT_MAX;
     app.game_px_x = app.game_px_y * par;
     app.frame = dst;
     app.frame_par = par;

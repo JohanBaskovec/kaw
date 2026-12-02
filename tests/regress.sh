@@ -158,10 +158,10 @@ if [ "$mode" != "--quick" ]; then
   # Buildings > House placed in the play area, Save, then Test (it plays), Exit (the
   # main menu), or Test and the pause menu's "Back to the editor"
   cl() { echo "-k $1:$2:$3:- -k $(($1+4)):$2:$3:L -k $(($1+8)):$2:$3:-"; }
-  ed="-O -K 2 $clicks $(cl 1150 80 172) $(cl 1300 48 44) $(cl 1800 20 22) $(cl 1820 89 20) $(cl 1840 150 120) $(cl 1860 20 183)"
-  run editor_test 300 $ed $(cl 1880 20 168) -n 2400
-  run editor_exit 300 $ed $(cl 1880 20 213) -n 2100
-  run editor_back 300 $ed $(cl 1880 20 168) -k 2300:128:90:p -k 2304:128:90:- $(cl 2400 80 108) -e 2700:tiles:1900:2047:280:288 -n 2701
+  ed="-O -K 2 $clicks $(cl 1150 80 172) $(cl 1300 48 44) $(cl 1800 20 22) $(cl 1820 89 20) $(cl 1840 150 120) $(cl 1860 20 187)"
+  run editor_test 300 $ed $(cl 1880 20 172) -n 2400
+  run editor_exit 300 $ed $(cl 1880 20 217) -n 2100
+  run editor_back 300 $ed $(cl 1880 20 172) -k 2300:128:90:p -k 2304:128:90:- $(cl 2400 80 108) -e 2700:tiles:1900:2047:280:288 -n 2701
 fi
 wait
 

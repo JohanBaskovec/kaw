@@ -99,11 +99,11 @@ const LEADER = 0xFC, CAM_X = 0x9E, CAM_MODE = 0x1646F, KING = 0x091D;
   // game draws its frame in the canvas (pixels 7:6 wide, letterboxed)
   const at = (gx, gy) => page.evaluate(([gx, gy]) => {
     const c = document.getElementById('canvas'), r = c.getBoundingClientRect();
-    const w = c.width, h = c.height, aspect = 256 * 7 / 6 / 224;
+    const w = c.width, h = c.height, aspect = 256 * 7 / 6 / 239;
     let dw = w, dh = w / aspect;
     if (dh > h) { dh = h; dw = h * aspect; }
     const x0 = (w - dw) / 2, y0 = (h - dh) / 2;
-    const cx = x0 + (gx + 0.5) * dw / 256, cy = y0 + (gy + 0.5) * dh / 224;
+    const cx = x0 + (gx + 0.5) * dw / 256, cy = y0 + (gy + 0.5) * dh / 239;
     return [r.left + cx * r.width / w, r.top + cy * r.height / h];
   }, [gx, gy]);
   const click = async (gx, gy, button = 'left') => {

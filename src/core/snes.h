@@ -21,6 +21,7 @@ typedef struct Snes Snes;
 enum {
   SNES_WIDTH = 256,
   SNES_HEIGHT = 224,
+  SNES_HEIGHT_MAX = 239,     /* with overscan ($2133 bit 2): lines 1-239 */
   SNES_AUDIO_RATE = 32000,   /* native DSP output rate, stereo int16 */
 };
 
@@ -50,8 +51,10 @@ void snes_reset(Snes *s);
 /* Runs until the next frame is complete (one NTSC field, ~1/60 s). */
 void snes_run_frame(Snes *s);
 
-/* 256x224 XRGB8888 pixels of the last completed frame. */
+/* 256 x SNES_HEIGHT_MAX XRGB8888 pixels of the last completed frame: its
+ * lines 1-224, or 1-239 with overscan; the rows past its height are black. */
 const uint32_t *snes_framebuffer(const Snes *s);
+int snes_frame_height(const Snes *s);   /* 224 or 239 */
 
 /* ---- Widescreen: an opt-in layer over the faithful renderer ----
  * With extra = 0 (the default) nothing changes. With extra > 0 each line is

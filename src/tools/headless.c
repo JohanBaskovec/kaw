@@ -411,14 +411,14 @@ int main(int argc, char **argv) {
       if (!kaw_zoom_ready(s)) { fprintf(stderr, "-Z: not in gameplay at frame %d\n", fr); continue; }
       /* as the front ends: the frame (256 + 2 * wide) x 224 at 2x, the point
        * (128, line 90) fixed, the status bar on top at normal size */
-      int fw = SNES_WIDTH + 2 * wide, ow = fw * 2, oh = SNES_HEIGHT * 2;
+      int fw = SNES_WIDTH + 2 * wide, ow = fw * 2, oh = SNES_HEIGHT_MAX * 2;
       float z = zooms[k].z > 0.05f ? zooms[k].z : 1.0f;
       int camx, camy;
       kaw_zoom_camera(s, &camx, &camy);
       double gx0, gy0;
       kaw_zoom_view(s, z, camx, camy, fw, &gx0, &gy0);
       int ix0 = (int)floor(gx0), iy0 = (int)floor(gy0);
-      int iw = (int)ceil(fw / z) + 2, ih = (int)ceil(SNES_HEIGHT / z) + 2;
+      int iw = (int)ceil(fw / z) + 2, ih = (int)ceil(SNES_HEIGHT_MAX / z) + 2;
       if (iw > SNES_VIEW_MAX_W) iw = SNES_VIEW_MAX_W;
       uint32_t *view = calloc((size_t)iw * ih, 4), *out = calloc((size_t)ow * oh, 4);
       kaw_zoom_render_world(s, ix0, iy0 + 1, iw, ih, view, iw);
@@ -427,11 +427,11 @@ int main(int argc, char **argv) {
           int vx = (int)floor(gx0 + (x + 0.5) / 2.0 / z) - ix0, vy = (int)floor(gy0 + (y + 0.5) / 2.0 / z) - iy0;
           if (vx >= 0 && vy >= 0 && vx < iw && vy < ih) out[y * ow + x] = view[vy * iw + vx];
         }
-      uint32_t hud[SNES_WIDTH * (SNES_HEIGHT - KAW_HUD_TOP + 1)];
+      uint32_t hud[SNES_WIDTH * (SNES_HEIGHT_MAX - KAW_HUD_TOP + 1)];
       memset(hud, 0, sizeof hud);
       kaw_zoom_render_hud_top(s, hud, SNES_WIDTH);
       const uint32_t *fb = snes_framebuffer(s);
-      for (int y = KAW_HUD_TOP; y <= SNES_HEIGHT; y++)
+      for (int y = KAW_HUD_TOP; y <= SNES_HEIGHT_MAX; y++)
         for (int x = 0; x < SNES_WIDTH; x++) {
           uint32_t c = y >= KAW_HUD_SPLIT ? fb[(y - 1) * SNES_WIDTH + x] | 0xFF000000u : hud[(y - KAW_HUD_TOP) * SNES_WIDTH + x];
           if (!(c >> 24)) continue;
@@ -444,7 +444,7 @@ int main(int argc, char **argv) {
     for (int k = 0; k < nshots; k++) {
       if (shots[k].frame == fr) {
         { int ww; const uint32_t *fb = snes_wide_framebuffer(s, &ww);
-          png_write_xrgb(shots[k].path, fb, ww, SNES_HEIGHT); }
+          png_write_xrgb(shots[k].path, fb, ww, SNES_HEIGHT_MAX); }
       }
     }
   }

@@ -127,7 +127,7 @@ npx wrangler deploy                # Workers (uses wrangler.jsonc)
 `build/kaw-headless` runs the game without a window:
 
 ```sh
-./build/kaw-headless rom/kaw.sfc -n 600 -s 600:shot.png     # screenshot at frame 600
+./build/kaw-headless rom/kaw.sfc -n 600 -s 600:shot.png     # screenshot at frame 600 (256 x 239: the game uses overscan in levels)
 ./build/kaw-headless rom/kaw.sfc -n 300 -t trace.txt -T 100000  # CPU trace
 ./build/kaw-headless rom/kaw.sfc -n 2400 -a audio.raw       # audio, s16le stereo 32 kHz
 ./build/kaw-headless rom/kaw.sfc -i 700:S -i 703:- ...      # hold Start from 700, release at 703

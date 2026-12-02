@@ -562,7 +562,8 @@ static void download_level(Snes *s) {
 #define BTN_H 13
 enum { B_TEST, B_SAVE, B_DOWNLOAD, B_EXIT, NBTN };
 static const char *const BTN_NAME[NBTN] = { "Test", "Save", "Download", "Exit" };
-static int btn_y(int b) { return 224 - (NBTN - b) * (BTN_H + 2) - 2; }
+#define FRAME_H SNES_HEIGHT_MAX     /* the frame the front ends show (overscan: 239 lines) */
+static int btn_y(int b) { return FRAME_H - 11 - (NBTN - b) * (BTN_H + 2) - 2; }
 
 static int cat_items(int cat, int *out) {
   int n = 0;
@@ -725,7 +726,7 @@ int kaw_editor_ui(Snes *s, KawUiItem *items, int max) {
     ui_text(FX(tx - 16), FY(ty - 24) - 7, 5, 0xC0F0C050u, "Start");
   }
   /* left: categories, buttons */
-  ui_add(KAW_UI_RECT, 0, 0, LEFT_W, 224, PANEL, NULL, -1);
+  ui_add(KAW_UI_RECT, 0, 0, LEFT_W, FRAME_H, PANEL, NULL, -1);
   for (int c = 0; c < NCAT; c++) {
     int y = 2 + c * (TAB_H + 1);
     bool on = c == E.cat;
@@ -761,8 +762,8 @@ int kaw_editor_ui(Snes *s, KawUiItem *items, int max) {
     ui_text(x + 1, y + CARD + 1, 4, on ? GOLD : TEXT, ITEMS[i].name);
   }
   /* bottom: help, or the last message */
-  ui_add(KAW_UI_RECT, LEFT_W, 216, fw - LEFT_W, 8, 0xA0101010u, NULL, -1);
-  ui_text(LEFT_W + 3, 218, 4, E.msg_frames > 0 ? GOLD : DIM,
+  ui_add(KAW_UI_RECT, LEFT_W, FRAME_H - 8, fw - LEFT_W, 8, 0xA0101010u, NULL, -1);
+  ui_text(LEFT_W + 3, FRAME_H - 6, 4, E.msg_frames > 0 ? GOLD : DIM,
           E.msg_frames > 0 ? E.msg : fw >= 330 ? "Left: place  Right: erase  Middle drag / WASD: move  Wheel: zoom"
                                                 : "Left: place  Right: erase  Drag: move");
   return ui_n;

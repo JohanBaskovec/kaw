@@ -45,7 +45,7 @@ static uint8_t io_read(Snes *s, uint16_t lo) {
   }
   case 0x4212: {                       /* HVBJOY */
     uint8_t v = s->mdr & 0x3E;
-    if (s->line >= VBLANK_LINE) v |= 0x80;
+    if (s->line >= s->vblank_line) v |= 0x80;
     if (h < 4 || h >= 1096) v |= 0x40;
     if (s->master < s->autojoy_busy_until) v |= 0x01;
     return v;

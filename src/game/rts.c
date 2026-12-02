@@ -456,7 +456,7 @@ static void camera_step(Snes *s) {
     if (R.fx < EDGE) mx -= SCROLL;
     else if (R.fx >= R.fw - EDGE) mx += SCROLL;
     if (R.fy < EDGE) my -= SCROLL;
-    else if (R.fy >= SNES_HEIGHT - EDGE) my += SCROLL;
+    else if (R.fy >= SNES_HEIGHT_MAX - EDGE) my += SCROLL;
   }
   int ix = (int)lround(mx), iy = (int)lround(my);
   if (ix || iy) R.free_camera = true;

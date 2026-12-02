@@ -104,7 +104,7 @@ void ppu_write(Snes *s, uint16_t addr, uint8_t v) {
   Ppu *p = P;
   switch (addr) {
   case 0x2100:
-    if ((p->inidisp & 0x80) && !(v & 0x80) && s->line == VBLANK_LINE) p->oamadd = p->oamadd_reload;
+    if ((p->inidisp & 0x80) && !(v & 0x80) && s->line == s->vblank_line) p->oamadd = p->oamadd_reload;
     p->inidisp = v;
     break;
   case 0x2101: p->obsel = v; break;
@@ -641,7 +641,7 @@ void ppu_render_view(Snes *s, int x0, int y0, int w, int h, unsigned layers,
   static LayerLine L[NLAYERS];
   OFS = -x0; CW = w;
   if (back_last < 1) back_last = 1;
-  if (back_last > SNES_HEIGHT) back_last = SNES_HEIGHT;
+  if (back_last > SNES_HEIGHT_MAX) back_last = SNES_HEIGHT_MAX;
   for (int r = 0; r < h; r++) {
     int line = y0 + r;
     for (int l = 0; l < 4; l++) {
@@ -662,10 +662,18 @@ void ppu_render_view(Snes *s, int x0, int y0, int w, int h, unsigned layers,
 
 void ppu_end_frame(Snes *s) {
   Ppu *p = P;
-  memcpy(p->front, p->framebuffer, sizeof p->front);
+  int h = s->vblank_line - 1;                      /* 224 or 239 lines drawn */
+  if (h > SNES_HEIGHT_MAX) h = SNES_HEIGHT_MAX;
+  p->front_height = h;
+  memcpy(p->front, p->framebuffer, (size_t)SNES_WIDTH * h * 4);
+  memset(p->front + SNES_WIDTH * h, 0, (size_t)SNES_WIDTH * (SNES_HEIGHT_MAX - h) * 4);   /* (black below) */
   if (p->w) {
     p->w->front_extra = p->wide;
-    if (p->wide) memcpy(p->w->front, p->w->fb, (size_t)(SNES_WIDTH + 2 * p->wide) * SNES_HEIGHT * 4);
+    int ww = SNES_WIDTH + 2 * p->wide;
+    if (p->wide) {
+      memcpy(p->w->front, p->w->fb, (size_t)ww * h * 4);
+      memset(p->w->front + (size_t)ww * h, 0, (size_t)ww * (SNES_HEIGHT_MAX - h) * 4);
+    }
   }
   p->wide = p->wide_next;                          /* a new width starts with a frame */
   if (!(p->inidisp & 0x80)) p->oamadd = p->oamadd_reload;

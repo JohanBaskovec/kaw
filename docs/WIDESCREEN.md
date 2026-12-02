@@ -17,7 +17,7 @@ game's own data. Game state with widescreen on and off is identical
 - `kaw-headless -W <pixels>` renders that many extra pixels per side (and
   screenshots are that much wider); `-Z ZOOM:FRAME:PATH.png` saves a zoomed view.
 
-Up to 128 extra pixels per side (512 x 224 in all, about 2.3:1 with square
+Up to 128 extra pixels per side (512 x 239 in all with the game's overscan, `docs/ARCHITECTURE.md`, about 2.3:1 with square
 pixels). Only gameplay is widened: title, menus, map screens and level intros
 stay 256 wide, centred. The status bar always stays 256 wide, centred.
 

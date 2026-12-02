@@ -10,7 +10,7 @@
 enum {
   MASTER_PER_LINE = 1364,
   LINES_PER_FRAME = 262,
-  VBLANK_LINE = 225,          /* first line of vertical blank (overscan off) */
+  VBLANK_LINE = 225,          /* first line of vertical blank (overscan off; 240 with it) */
   HDMA_HPOS = 1104,           /* start of horizontal blank */
 };
 
@@ -77,8 +77,9 @@ typedef struct Ppu {
   bool hcount_flip, vcount_flip;
   uint8_t ppu1_mdr, ppu2_mdr;
 
-  uint32_t framebuffer[SNES_WIDTH * SNES_HEIGHT];
-  uint32_t front[SNES_WIDTH * SNES_HEIGHT];
+  int front_height;                  /* lines in the frame in front (224 or 239) */
+  uint32_t framebuffer[SNES_WIDTH * SNES_HEIGHT_MAX];
+  uint32_t front[SNES_WIDTH * SNES_HEIGHT_MAX];
 
   /* widescreen (snes.h); buffers on the heap so machine snapshots stay small */
   int wide, wide_next;               /* extra pixels per side: this frame / requested */
@@ -86,8 +87,8 @@ typedef struct Ppu {
 } Ppu;
 
 typedef struct PpuWide {
-  uint32_t fb[(SNES_WIDTH + 2 * SNES_WIDE_MAX) * SNES_HEIGHT];
-  uint32_t front[(SNES_WIDTH + 2 * SNES_WIDE_MAX) * SNES_HEIGHT];
+  uint32_t fb[(SNES_WIDTH + 2 * SNES_WIDE_MAX) * SNES_HEIGHT_MAX];
+  uint32_t front[(SNES_WIDTH + 2 * SNES_WIDE_MAX) * SNES_HEIGHT_MAX];
   int front_extra;                   /* `wide` of the frame in front */
   SnesWideHooks hooks;
   SnesSprite spr[SNES_WIDE_SPRITES_MAX];
@@ -96,7 +97,7 @@ typedef struct PpuWide {
   int cap_line;                      /* capture the PPU as this line is drawn (0 = off) */
   bool cap_valid;
   struct Ppu *cap;                   /* the captured state (up to `framebuffer`) */
-  uint16_t backdrop[SNES_HEIGHT + 1];   /* CGRAM 0 as each line was drawn */
+  uint16_t backdrop[SNES_HEIGHT_MAX + 1];   /* CGRAM 0 as each line was drawn */
 } PpuWide;
 
 /* ---- APU (SPC700 + DSP) ---- */
@@ -160,6 +161,7 @@ struct Snes {
   uint64_t master;            /* master cycles since power on */
   uint64_t line_start;        /* master cycle at start of current line */
   uint16_t line;              /* current scanline */
+  uint16_t vblank_line;       /* this frame's first line of vertical blank: 225, or 240 with overscan */
   uint64_t frames;
   uint8_t mdr;                /* open bus */
   bool frame_done;

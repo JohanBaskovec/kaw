@@ -106,11 +106,11 @@ const LEADER = 0xFC, CAM_X = 0x9E, CAM_MODE = 0x1646F, KING = 0x091D;
   // game screen (256 x 224) -> client coordinates
   const at = (gx, gy) => page.evaluate(([gx, gy]) => {
     const c = document.getElementById('canvas'), r = c.getBoundingClientRect();
-    const w = c.width, h = c.height, aspect = 256 * 7 / 6 / 224;
+    const w = c.width, h = c.height, aspect = 256 * 7 / 6 / 239;
     let dw = w, dh = w / aspect;
     if (dh > h) { dh = h; dw = h * aspect; }
     const x0 = (w - dw) / 2, y0 = (h - dh) / 2;
-    return [r.left + (x0 + (gx + 0.5) * dw / 256) * r.width / w, r.top + (y0 + (gy + 0.5) * dh / 224) * r.height / h];
+    return [r.left + (x0 + (gx + 0.5) * dw / 256) * r.width / w, r.top + (y0 + (gy + 0.5) * dh / 239) * r.height / h];
   }, [gx, gy]);
   const tap = async (gx, gy) => {
     const [x, y] = await at(gx, gy);

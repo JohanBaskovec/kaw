@@ -84,6 +84,17 @@ Draws exactly what the SNES would: 256×224, from emulated video memory (VRAM),
 background layers and sprites. Used for verification and for players who want
 the original look.
 
+**Overscan:** in its levels the game turns on the SNES's 239-line mode
+(`$2133` bit 2 = 1, written as `$04`; the menus use 224). The status bar's
+bottom row, the troop counts under the boxes of the tent's panel, is on
+lines 225-232. The core shows lines 1-239 then, and vertical blank (and
+the NMI) starts at line 240 instead of 225. The mode is taken as each frame
+starts. The front ends always show 239 lines, the picture at the top:
+224-line screens get black lines below, as on the hardware, where overscan
+only adds lines at the bottom. Checked against MAME: the frames' first 224
+lines are unchanged (the game runs the same with vertical blank at 240), and
+the new lines show what MAME shows.
+
 ### Native renderer
 
 The SNES keeps only a small window of the level in VRAM and loads new strips as

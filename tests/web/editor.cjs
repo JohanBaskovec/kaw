@@ -50,11 +50,11 @@ const server = http.createServer((req, res) => {
   // a point of the game's frame (256 x 224) -> page coordinates
   const at = (gx, gy) => page.evaluate(([gx, gy]) => {
     const c = document.getElementById('canvas'), r = c.getBoundingClientRect();
-    const w = c.width, h = c.height, aspect = 256 * 7 / 6 / 224;
+    const w = c.width, h = c.height, aspect = 256 * 7 / 6 / 239;
     let dw = w, dh = w / aspect;
     if (dh > h) { dh = h; dw = h * aspect; }
     const x0 = (w - dw) / 2, y0 = (h - dh) / 2;
-    return [r.left + (x0 + (gx + 0.5) * dw / 256) * r.width / w, r.top + (y0 + (gy + 0.5) * dh / 224) * r.height / h];
+    return [r.left + (x0 + (gx + 0.5) * dw / 256) * r.width / w, r.top + (y0 + (gy + 0.5) * dh / 239) * r.height / h];
   }, [gx, gy]);
   const click = async (gx, gy, button = 'left') => {
     const [x, y] = await at(gx, gy);
@@ -102,19 +102,19 @@ const server = http.createServer((req, res) => {
   await page.screenshot({ path: path.join(out, 'editor_house.png') });
 
   // Save, Download
-  await click(20, 183);
+  await click(20, 187);
   await page.waitForTimeout(500);
   const saved = await page.evaluate(() => !!localStorage.getItem('kaw-level-0'));
   if (!saved) fail('Save didn\'t store the level in the browser');
   const dl = page.waitForEvent('download', { timeout: 5000 }).catch(() => null);
-  await click(20, 198);
+  await click(20, 202);
   const d = await dl;
   let file = null;
   if (!d) fail('Download gave no file');
   else { file = path.join(out, d.suggestedFilename()); await d.saveAs(file); console.log(`downloaded ${d.suggestedFilename()} (${fs.statSync(file).size} bytes)`); }
 
   // Test, then back to the editor from the pause menu
-  await click(20, 168);
+  await click(20, 172);
   await waitFor(async () => (await mode()) === 3 && await page.evaluate(() => Module._kaw_web_in_level()), 20000, 'Test didn\'t play the level');
   await page.waitForTimeout(2000);
   await page.screenshot({ path: path.join(out, 'editor_test.png') });
@@ -127,7 +127,7 @@ const server = http.createServer((req, res) => {
   await page.waitForTimeout(1000);
 
   // Exit, then My levels > 1 and Open a level file
-  await click(20, 213);
+  await click(20, 217);
   await waitFor(async () => (await screen()) === 0 && (await mode()) === 0, 15000, 'Exit didn\'t go back to the main menu');
   await page.waitForTimeout(1200);
   await click(80, 172);
@@ -142,7 +142,7 @@ const server = http.createServer((req, res) => {
   await page.waitForTimeout(1000);
   if (!(await cell(c0 + 4, r0 + 6))) fail('the saved level hasn\'t got the house');
   if (file) {
-    await click(20, 213);
+    await click(20, 217);
     await waitFor(async () => (await screen()) === 0 && (await mode()) === 0, 15000, 'Exit (2) didn\'t go back to the main menu');
     await page.waitForTimeout(1200);
     await click(80, 172);

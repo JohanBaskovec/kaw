@@ -50,6 +50,7 @@ void snes_reset(Snes *s) {
   s->master = 0;
   s->line_start = 0;
   s->line = 0;
+  s->vblank_line = VBLANK_LINE;
   s->apu_master = 0;
   s->apu_base_master = s->apu_base_cycles = 0;
   s->apu_coupled_frames = 0;
@@ -67,7 +68,7 @@ static void scheduler(Snes *s) {
     uint32_t h = (uint32_t)(s->master - s->line_start);
     if (!s->hdma_done_this_line && h >= HDMA_HPOS) {
       s->hdma_done_this_line = true;
-      if (s->line < VBLANK_LINE) hdma_run_line(s);
+      if (s->line < s->vblank_line) hdma_run_line(s);
     }
     /* H/V timer IRQ (checked once per line at the programmed position) */
     if (h < MASTER_PER_LINE) break;
@@ -80,10 +81,13 @@ static void scheduler(Snes *s) {
     if (s->line == LINES_PER_FRAME) {
       s->line = 0;
       s->nmi_flag = false;
+      /* overscan ($2133 bit 2) as the frame starts: 239 lines shown,
+       * vertical blank from line 240 */
+      s->vblank_line = (s->ppu.setini & 0x04) ? 240 : VBLANK_LINE;
       hdma_init(s);
     }
-    if (s->line >= 1 && s->line < VBLANK_LINE) ppu_render_line(s, s->line);
-    if (s->line == VBLANK_LINE) {
+    if (s->line >= 1 && s->line < s->vblank_line) ppu_render_line(s, s->line);
+    if (s->line == s->vblank_line) {
       ppu_end_frame(s);
       s->frames++;
       s->frame_done = true;
@@ -125,6 +129,7 @@ void snes_audio_run(Snes *s, int samples) {
 }
 
 const uint32_t *snes_framebuffer(const Snes *s) { return s->ppu.front; }
+int snes_frame_height(const Snes *s) { return s->ppu.front_height ? s->ppu.front_height : SNES_HEIGHT; }
 const uint16_t *snes_vram(const Snes *s) { return s->ppu.vram; }
 const uint16_t *snes_cgram(const Snes *s) { return s->ppu.cgram; }
 const uint8_t *snes_oam(const Snes *s) { return s->ppu.oam; }
