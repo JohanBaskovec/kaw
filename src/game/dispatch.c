@@ -11,8 +11,12 @@
  * so handlers see the same stack. Called with JSR.
  */
 #include "kaw_util.h"
+#include "kaw_editor.h"
 
 void kaw_update_objects(Snes *s) {
+  /* the level editor (an addition): nothing moves but the tent going up
+   * (it draws itself into the map: handler 0E:DA38) */
+  bool frozen = kaw_editor_frozen() && dp_get(s, DP_VBLANK) == 0x8045;
   Regs rr = regs_enter(s), *r = &rr;
   Cpu *c = nat_cpu(s);
   nat_push8(s, c->p);                           /* php */
@@ -25,6 +29,11 @@ void kaw_update_objects(Snes *s) {
     wr_abs(r, 0x0114, 0, r->y);
     r->x = rd_abs(r, 0x0665, r->y);
     wr_dp(r, DP_CUR_OBJ, r->x);
+    if (frozen && rd_long(r, 0x0E0024, r->x) != 0xDA38) {
+      r->y = (uint16_t)(r->y - 2);
+      if (r->y == 0) break;
+      continue;
+    }
     /* jmp ($0024,x): run the handler until it comes back to 877D */
     c->a = r->a; c->x = r->x; c->y = r->y;
     nat_nz16(s, r->x);

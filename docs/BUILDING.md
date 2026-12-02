@@ -138,6 +138,7 @@ npx wrangler deploy                # Workers (uses wrangler.jsonc)
 ./build/kaw-headless rom/kaw.sfc -O -l 1 -G -K 1600 -k 1700:150:108:R -k 1704:150:108:- ...   # mouse & keyboard: right click
 ./build/kaw-headless rom/kaw.sfc -O -l 1 -G -e 1605:noenemies -e 1700:list ...   # the sandbox (docs/SANDBOX.md)
 ./build/kaw-headless rom/kaw.sfc -O -G -L my.kawlevel ...                          # play a level file (docs/EDITOR.md)
+./build/kaw-headless rom/kaw.sfc -O -G -E 1:empty -e 1800:editor:put:House:1900:280 ...   # the level editor
 ```
 
 ## Tests
@@ -148,6 +149,7 @@ npx wrangler deploy                # Workers (uses wrangler.jsonc)
 | `tests/web/menus.cjs` | In-game menus in the browser: Options changes the page's widescreen setting, Keys maps a key, pause / resume, faithful mode has no new menus | ROM, Playwright |
 | `tests/web/smoke.cjs` | Web build: pick ROM, title screen, gameplay, ROM remembered after reload, wrong file rejected | ROM, Playwright |
 | `tests/web/touch.cjs` | Touch controls on a phone emulation: Input "Touch" (no SNES Mouse, pad hidden), tap selects, long press walks (ring shown), one- and two-finger drags scroll, pinch zooms without selecting | ROM, Playwright |
+| `tests/web/editor.cjs` | The level editor: main menu > Editor > New Real World, a house placed and partly erased, Save (browser storage), Download, Test, pause > Back to the editor, Exit, My levels, Open a level file | ROM, Playwright |
 | `tests/web/rts.cjs` | Mouse & keyboard in the browser: toolbar Input, the tent and a troop, select, right click walks, A / Space / middle drag move the camera, no context menu | ROM, Playwright |
 | `tests/web/mouse.cjs` | SNES Mouse in the browser: toggle plugs it in, pointer lock, moves reach the game, motion scaled to game pixels | ROM, Playwright |
 | `tests/web/zoom.cjs` | Zoom in the browser: buttons zoom out/in/back, picture at each zoom, 60 fps kept | ROM, Playwright |

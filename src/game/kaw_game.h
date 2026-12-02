@@ -19,6 +19,7 @@ void kaw_wide_set(Snes *s, int extra);
 enum { KAW_HUD_TOP = 168, KAW_HUD_SPLIT = 181 };
 bool kaw_zoom_ready(Snes *s);          /* gameplay, and everything needed is there */
 void kaw_zoom_render_world(Snes *s, int x0, int y0, int w, int h, uint32_t *out, int stride);
+void kaw_render_tiles(Snes *s, const uint16_t *cells, int w, int h, uint32_t *out, int stride);
 void kaw_zoom_render_hud_top(Snes *s, uint32_t *out, int stride);
 void kaw_zoom_camera(Snes *s, int *x, int *y);   /* map position of screen column 0, line 0 */
 /* the level's extent in map pixels: a zoomed view is kept inside it */
@@ -366,7 +367,10 @@ void kaw_pointer_set_steps(int n);    /* pointer speed with the joypad (1 = orig
 extern const uint16_t KAW_SNES_BUTTON[KAW_KEY_COUNT];   /* SNES_PAD_* bit for each row */
 /* test hook: the menu screen shown (0 = main menu, KAW_SCREEN_* = ours,
  * other = the game's own), or -1 outside the menus (or not installed) */
-enum { KAW_SCREEN_OPTIONS = 0xF000, KAW_SCREEN_KEYS = 0xF100, KAW_SCREEN_PAUSE = 0xF200 };
+enum { KAW_SCREEN_OPTIONS = 0xF000, KAW_SCREEN_KEYS = 0xF100, KAW_SCREEN_PAUSE = 0xF200,
+       KAW_SCREEN_EDITOR = 0xF300, KAW_SCREEN_EDITOR_SLOTS = 0xF400 };
+/* out of a level to the main menu, now (at a hook in the gameplay loop) */
+bool kaw_menus_quit_now(Snes *s);
 int kaw_menu_screen(Snes *s);
 /* test hook: the menu pointer's position (it presses a button at bx, by when
  * x + 22 - bx and y + 2 - by are both 0..15) */

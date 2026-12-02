@@ -15,6 +15,8 @@
  *                        move 2 counts a frame
  *     -M FRAME           plug the mouse in at FRAME (a joypad until then)
  *     -a PATH.raw        dump audio (stereo s16le, 32 kHz)
+ *     -E LEVEL[:empty]   the level editor on a new level from LEVEL (with -O:
+ *                        from the main menu, as its Editor screen does)
  *     -L PATH            play this level file (docs/EDITOR.md): its base
  *                        level is started as with -l
  *     -l LEVEL           start this level ($FE value, e.g. 1 = Real World 1) when
@@ -70,6 +72,7 @@
 #include "snes.h"
 #include "kaw_game.h"
 #include "kaw_level.h"
+#include "kaw_editor.h"
 
 typedef struct { int frame; char path[512]; } Shot;
 
@@ -108,7 +111,23 @@ static void on_trace(void *user, const char *line) {
  * anything reads it (the entry point, 0D:F0E3, reads it before the level
  * intro does), as tools/trace/scripts/warp.lua does */
 static int warp_level;
-static const char *level_path;
+static const char *level_path, *editor_arg;
+/* the editor's saved levels: in memory */
+static uint8_t slot_data[KAW_EDITOR_SLOTS][1 << 16];
+static size_t slot_size[KAW_EDITOR_SLOTS];
+static bool slot_store(void *u, int i, const uint8_t *d, size_t n) {
+  (void)u;
+  if (n > sizeof slot_data[0]) return false;
+  memcpy(slot_data[i], d, n); slot_size[i] = n;
+  printf("editor: stored slot %d (%zu bytes)\n", i, n);
+  return true;
+}
+static size_t slot_fetch(void *u, int i, uint8_t *d, size_t max) {
+  (void)u;
+  if (!slot_size[i] || slot_size[i] > max) return 0;
+  memcpy(d, slot_data[i], slot_size[i]);
+  return slot_size[i];
+}
 static void warp_hook(Snes *s, void *user) {
   (void)user;
   snes_wram(s)[0xFE] = (uint8_t)warp_level;
@@ -221,6 +240,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "-x") && i + 1 < argc) speed = atof(argv[++i]);
     else if (!strcmp(argv[i], "-l") && i + 1 < argc) warp_level = atoi(argv[++i]);
     else if (!strcmp(argv[i], "-L") && i + 1 < argc) level_path = argv[++i];
+    else if (!strcmp(argv[i], "-E") && i + 1 < argc) editor_arg = argv[++i];
     else if (!strcmp(argv[i], "-R") && i + 1 < argc) random_seed = (unsigned)atoi(argv[++i]);
     else if (!strcmp(argv[i], "-p") && i + 1 < argc) {
       profile_path = argv[++i];
@@ -251,6 +271,8 @@ int main(int argc, char **argv) {
   if (menus && native != SNES_NATIVE_VERIFY) {  /* (additions: not with verify) */
     static const KawFrontend fe = { NULL, opt_get, opt_set, opt_key, opt_capture, opt_capturing, opt_reset };
     kaw_menus_install(s, &fe);
+    static const KawEditorHost host = { NULL, slot_store, slot_fetch, NULL, NULL };
+    kaw_editor_install(s, &host);
   }
   if (wide) kaw_wide_set(s, wide);
   else if (nzooms || mouse_view > 0 || rts_from) kaw_wide_install(s);  /* zoom renders need the game layer (and rts.c hides the pointer through it) */
@@ -266,6 +288,10 @@ int main(int argc, char **argv) {
     kaw_level_play(s, &lv);
     warp_level = lv.base;
     printf("level file: %s, base level %d\n", lv.name, lv.base);
+  }
+  if (editor_arg) {
+    if (!menus) { fprintf(stderr, "-E needs -O (the editor starts from the menus)\n"); return 1; }
+    kaw_editor_new(s, atoi(editor_arg), strstr(editor_arg, ":empty") != NULL);
   }
   if (warp_level) {
     static const uint32_t after_reset[] = { 0x0E8066, 0x0E8128, 0x0E8184, 0x0EED66 };
@@ -338,7 +364,11 @@ int main(int argc, char **argv) {
       if (fr == rts_from) snes_set_device(s, 0, SNES_DEVICE_MOUSE);
       for (int k = 0; k < nrts; k++)
         if (rts_in[k].frame == fr) { rx = rts_in[k].x; ry = rts_in[k].y; rb = rts_in[k].buttons; rk = rts_in[k].keys; }
-      kaw_rts_input(s, true, rx, ry, SNES_WIDTH + 2 * wide, true, rb, rk);
+      if (kaw_editor_mode() == KAW_EDITOR_EDITING) {   /* the level editor has the pointer (frame = the game's 256 x 224, zoom 1) */
+        snes_set_mouse(s, 0, 0, 0, 0);
+        kaw_editor_view(s, -wide, 0, 1, SNES_WIDTH + 2 * wide);
+        kaw_editor_pointer(s, rx, ry, rb, true);
+      } else kaw_rts_input(s, true, rx, ry, SNES_WIDTH + 2 * wide, true, rb, rk);
     } else if (mouse) {
       int dx = ((buttons & SNES_PAD_RIGHT) ? 2 : 0) - ((buttons & SNES_PAD_LEFT) ? 2 : 0);
       int dy = ((buttons & SNES_PAD_DOWN) ? 2 : 0) - ((buttons & SNES_PAD_UP) ? 2 : 0);
@@ -463,6 +493,10 @@ int main(int argc, char **argv) {
     printf("\n");
   }
   if (menus) printf("menus: screen %d, in a level %d\n", kaw_menu_screen(s), kaw_in_level(s) ? 1 : 0);
+  if (menus && kaw_editor_mode() != KAW_EDITOR_OFF) {
+    const KawLevel *lv = kaw_editor_level();
+    printf("editor: mode %d, level from %d, %d objects, %d poles, tent %d %d\n", kaw_editor_mode(), lv->base, lv->nobj, lv->npole, lv->entry_x, lv->entry_y);
+  }
   if (state_hash) {                     /* FNV-1a over WRAM */
     uint64_t h = 1469598103934665603ull;
     for (int i = 0; i < 0x20000; i++) h = (h ^ snes_wram(s)[i]) * 1099511628211ull;

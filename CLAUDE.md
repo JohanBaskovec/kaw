@@ -21,7 +21,7 @@ SNES ports) and the N64 "recomp" projects (static recompilation). See
 **Milestone 3 (translation) in progress; widescreen and zoom done** (`docs/WIDESCREEN.md`);
 SNES Mouse support and mouse & keyboard (RTS-style) controls done (`docs/MOUSE.md`);
 in-game Options / Keys / pause menus done (`docs/MENUS.md`), saves later;
-level editor started: custom level files play (`docs/EDITOR.md`), its screens next.
+level editor done, first version (main menu > Editor; `docs/EDITOR.md`).
 The whole game runs natively on desktop and web on our own SNES core. Translated C functions (`src/game/`)
 replace original routines one at a time; everything else is still interpreted.
 Process, verification and status: `docs/TRANSLATION.md`. Licence: **MIT** (code
@@ -93,8 +93,10 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/game/rts.c` | Mouse & keyboard controls (select, move, free camera) on top of the SNES Mouse |
 | `src/game/path.c` | Pathfinding over the level map for the right-click orders (`docs/PATHFINDING.md`) |
 | `src/game/level.c`, `kaw_level.h` | Custom levels: the level file, playing one (`docs/EDITOR.md`) |
+| `src/game/editor.c`, `kaw_editor.h` | The level editor: catalogue, editing a frozen level, its panels (a display list the front end draws) |
+| `src/game/lz.c` | The game's decompressor on the host (other levels' maps, for the editor's pieces) |
 | `src/game/sandbox.c` | Debugging sandbox: commands that change a running level (`kaw-headless -e`, `docs/SANDBOX.md`) |
-| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/menus.cjs`, `web/rts.cjs`, `web/touch.cjs` (Playwright) |
+| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/menus.cjs`, `web/rts.cjs`, `web/touch.cjs`, `web/editor.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |
 | `wrangler.jsonc`, `tools/cloudflare-build.sh` | Web deploy to Cloudflare (Workers static assets); `main` = production |
 
@@ -127,6 +129,7 @@ node tests/web/mouse.cjs build-web rom/kaw.sfc work/web
 node tests/web/menus.cjs build-web rom/kaw.sfc work/web
 node tests/web/rts.cjs build-web rom/kaw.sfc work/web
 node tests/web/touch.cjs build-web rom/kaw.sfc work/web
+node tests/web/editor.cjs build-web rom/kaw.sfc work/web
 ```
 
 In a fresh cloud container: SDL3 isn't packaged on Ubuntu 24.04, so either let

@@ -62,6 +62,9 @@ typedef struct {
   int nworld, nhud;
   /* the mouse pointer kept out of the game's own sprites (until the upload) */
   uint16_t hidden, hidden_x, hidden_draw;
+  /* a small tile array drawn instead of the map (kaw_render_tiles) */
+  const uint8_t *tiles;
+  int tiles_w, tiles_h;
 } Wide;
 
 static Wide *g_wide;            /* one machine per process (the front ends run one) */
@@ -244,6 +247,12 @@ static bool bg_source(void *user, int layer, int line, SnesBgSource *src) {
     /* zoom: BG1 is the status bar (drawn on its own); BG2 the map anywhere */
     if (layer == 0) return !k->hud_render;
     if (layer != 1) return false;
+    if (k->tiles) {                                          /* (kaw_render_tiles) */
+      src->map = k->tiles;
+      src->stride = k->tiles_w; src->w = k->tiles_w; src->h = k->tiles_h;
+      src->x = 0; src->y = line;
+      return true;
+    }
     src->map = k->map;
     src->stride = MAP_W; src->w = MAP_W; src->h = MAP_H;
     src->x = k->a0 - 4;
@@ -301,6 +310,18 @@ void kaw_zoom_render_world(Snes *s, int x0, int y0, int w, int h, uint32_t *out,
   if (!kaw_zoom_ready(s)) return;
   g_wide->hud_render = false;
   snes_render_view(s, x0, y0, w, h, 0x3F, g_wide->world, g_wide->nworld, PLAY_LINES, out, stride);
+}
+
+/* map cells (tilemap entries, w x h) drawn with the level's graphics, as the
+ * map is (BG2): pixels with nothing get alpha 0. For the editor's pieces */
+void kaw_render_tiles(Snes *s, const uint16_t *cells, int w, int h, uint32_t *out, int stride) {
+  if (!kaw_zoom_ready(s) || w <= 0 || h <= 0 || w * h > 64 * 64) return;
+  static uint8_t buf[64 * 64 * 2];
+  for (int i = 0; i < w * h; i++) { buf[i * 2] = (uint8_t)cells[i]; buf[i * 2 + 1] = (uint8_t)(cells[i] >> 8); }
+  g_wide->tiles = buf; g_wide->tiles_w = w; g_wide->tiles_h = h;
+  g_wide->hud_render = false;
+  snes_render_view(s, 0, 0, w * 8, h * 8, 0x02, NULL, 0, PLAY_LINES, out, stride);
+  g_wide->tiles = NULL;
 }
 
 void kaw_zoom_render_hud_top(Snes *s, uint32_t *out, int stride) {

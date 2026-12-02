@@ -102,7 +102,7 @@ async function open(browser, url, faithful) {
   let f = await frame(page);
   await until(page, f + 90, 0);                  // faded in
   await page.screenshot({ path: path.join(out, 'web_menu_main.png') });
-  await pointTo(page, 164);                      // to Options
+  await pointTo(page, 140);                      // to Options
   if (!await pressUntil(page, A, async () => await screen(page) === 0xF000, 300)) fail('Options screen not shown (screen ' + await screen(page) + ')');
   let t0 = await frame(page);
   await until(page, t0 + 90, 0);

@@ -52,7 +52,8 @@
   .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
   .toolbar label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
   /* touch controls (Input "Touch"): the on-screen pad goes; the long press shows a ring filling up */
-  body.touch-rts .pad { display: none !important; }
+  body.touch-rts .pad, body.editing .pad { display: none !important; }
+  body.editing canvas { touch-action: none; }
   canvas { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   body.touch-rts canvas { touch-action: none; }
   .lp { position: fixed; z-index: 6; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%;
@@ -390,7 +391,25 @@
 
   // ---- mouse & keyboard: the pointer where it is over the game (no capture),
   // in canvas pixels, and its three buttons ----
-  const rtsOn = () => gameReady && Module._kaw_web_input() === 2;
+  // (the level editor takes the pointer the same way, whatever the input)
+  const editing = () => gameReady && Module._kaw_web_editing() === 1;
+  const rtsOn = () => gameReady && (Module._kaw_web_input() === 2 || Module._kaw_web_editing() === 1);
+  setInterval(() => { document.body.classList.toggle("editing", editing()); }, 250);
+  // the level editor: "Open a level file" (the game asks), and downloads (tests watch them)
+  const levelInput = document.createElement("input");
+  levelInput.type = "file"; levelInput.accept = ".kawlevel"; levelInput.style.display = "none";
+  document.body.appendChild(levelInput);
+  levelInput.addEventListener("change", async () => {
+    const f = levelInput.files && levelInput.files[0];
+    levelInput.value = "";
+    if (!f) return;
+    const data = new Uint8Array(await f.arrayBuffer());
+    const p = Module._malloc(data.length);
+    Module.HEAPU8.set(data, p);
+    Module._kaw_web_open_level(p, data.length);
+    Module._free(p);
+    canvas.focus();
+  });
   let lastTouch = -1e9;                 // browsers send mouse events after a tap too: not those
   let rtsButtons = 0, rtsInside = false, rtsX = 0, rtsY = 0;
   function rtsSend() {
@@ -621,6 +640,7 @@
 
   window.Module = {
     canvas: canvas,
+    kawLevelUpload: () => levelInput.click(),
     kawReady: ready,
     kawOption: kawOption,
     print: (t) => console.log(t),

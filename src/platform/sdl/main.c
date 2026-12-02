@@ -38,6 +38,7 @@
 #include "sha256.h"
 #include "snes.h"
 #include "kaw_game.h"
+#include "kaw_editor.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -356,9 +357,11 @@ static void set_input(int v) {
 /* Mouse & keyboard: the computer's cursor is hidden where the game draws its
  * own pointer (menus, status bar), so there's one cursor, and shown over
  * the play area, where the game draws none. Applied when it changes. */
+static bool editing(void) { return app.running && kaw_editor_mode() == KAW_EDITOR_EDITING; }
+
 static void update_cursor(void) {
   static int hidden = -1;
-  int want = app.running && app.rts && kaw_rts_game_cursor(app.snes);
+  int want = app.running && app.rts && !editing() && kaw_rts_game_cursor(app.snes);
   if (want == hidden) return;
   hidden = want;
 #ifdef __EMSCRIPTEN__
@@ -371,7 +374,7 @@ static void update_cursor(void) {
 /* mouse & keyboard: before each frame and on each mouse or key event, the
  * pointer in the frame, the buttons and the keys */
 static void rts_frame_input(void) {
-  if (!app.rts) return;
+  if (!app.rts && !editing()) return;
   float px, py;
   int b;
   bool inside;
@@ -414,6 +417,21 @@ static void rts_frame_input(void) {
     if (ks[SDL_SCANCODE_ESCAPE] || (ks[SDL_SCANCODE_RETURN] && !(SDL_GetModState() & SDL_KMOD_ALT))) k |= KAW_RTS_KEY_PAUSE;
   }
   if (!(SDL_GetWindowFlags(app.window) & SDL_WINDOW_INPUT_FOCUS)) { b = 0; k = 0; app.rts_button_latch = app.rts_key_latch = 0; }
+  if (editing()) {                                    /* the level editor has the pointer and the keys */
+    const bool *ks = SDL_GetKeyboardState(NULL);
+    int ek = 0;
+    if (app.capture_key < 0 && (SDL_GetWindowFlags(app.window) & SDL_WINDOW_INPUT_FOCUS)) {
+      if (ks[SDL_SCANCODE_A] || ks[SDL_SCANCODE_LEFT]) ek |= KAW_EDITOR_KEY_LEFT;
+      if (ks[SDL_SCANCODE_D] || ks[SDL_SCANCODE_RIGHT]) ek |= KAW_EDITOR_KEY_RIGHT;
+      if (ks[SDL_SCANCODE_W] || ks[SDL_SCANCODE_UP]) ek |= KAW_EDITOR_KEY_UP;
+      if (ks[SDL_SCANCODE_S] || ks[SDL_SCANCODE_DOWN]) ek |= KAW_EDITOR_KEY_DOWN;
+    }
+    kaw_editor_keys(app.snes, ek);
+    if (app.rts_button_latch) kaw_editor_pointer(app.snes, fx, fy, b | app.rts_button_latch, inside);
+    app.rts_button_latch = app.rts_key_latch = 0;
+    kaw_editor_pointer(app.snes, fx, fy, b, inside);
+    return;
+  }
   if (app.rts_button_latch | app.rts_key_latch)       /* presses seen in events (kept by rts.c until a frame runs) */
     kaw_rts_input(app.snes, true, fx, fy, fw, inside, b | app.rts_button_latch, k | app.rts_key_latch);
   app.rts_button_latch = app.rts_key_latch = 0;
@@ -595,9 +613,123 @@ static void fe_reset_keys(void *u) {
   SDL_memcpy(app.keys, DEFAULT_KEYS, sizeof app.keys);
   settings_save();
 }
+/* ---- the level editor's host (docs/EDITOR.md): saved levels, files ---- */
+#ifdef __EMSCRIPTEN__
+/* saved levels in the browser's storage (synchronous: the menus list them) */
+EM_JS(int, web_level_store, (int slot, const uint8_t *data, int n), {
+  try {
+    let s = ""; const b = HEAPU8.subarray(data, data + n);
+    for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+    localStorage.setItem("kaw-level-" + slot, btoa(s));
+    return 1;
+  } catch (e) { return 0; }
+});
+EM_JS(int, web_level_fetch, (int slot, uint8_t *data, int max), {
+  try {
+    const v = localStorage.getItem("kaw-level-" + slot);
+    if (!v) return 0;
+    const s = atob(v);
+    if (s.length > max) return 0;
+    for (let i = 0; i < s.length; i++) HEAPU8[data + i] = s.charCodeAt(i);
+    return s.length;
+  } catch (e) { return 0; }
+});
+EM_JS(void, web_level_download, (const char *name, const uint8_t *data, int n), {
+  const blob = new Blob([HEAPU8.slice(data, data + n)], { type: "application/octet-stream" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = UTF8ToString(name);
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  if (Module.kawLevelDownloaded) Module.kawLevelDownloaded(UTF8ToString(name), n);
+});
+EM_JS(void, web_level_upload, (void), { if (Module.kawLevelUpload) Module.kawLevelUpload(); });
+static bool host_store(void *u, int slot, const uint8_t *d, size_t n) { (void)u; return web_level_store(slot, d, (int)n) != 0; }
+static size_t host_fetch(void *u, int slot, uint8_t *d, size_t max) { (void)u; return (size_t)web_level_fetch(slot, d, (int)max); }
+static void host_download(void *u, const char *name, const uint8_t *d, size_t n) { (void)u; web_level_download(name, d, (int)n); }
+static void host_upload(void *u) { (void)u; web_level_upload(); }
+/* the page has read the file the player chose */
+EMSCRIPTEN_KEEPALIVE int kaw_web_open_level(const uint8_t *data, int size) {
+  const char *why = NULL;
+  if (!app.running) return 0;
+  if (kaw_editor_open_file(app.snes, data, (size_t)size, &why)) return 1;
+  show_message(why ? why : "Not a level file", 3);
+  return 0;
+}
+EMSCRIPTEN_KEEPALIVE int kaw_web_editing(void) { return app.running && kaw_editor_mode() == KAW_EDITOR_EDITING; }
+EMSCRIPTEN_KEEPALIVE int kaw_web_editor_mode(void) { return kaw_editor_mode(); }   /* tests */
+#else
+/* saved levels: files beside the settings */
+static char *level_path(int slot) {
+  char *dir = SDL_GetPrefPath("kaw", "King Arthur's World");
+  if (!dir) return NULL;
+  char *path = NULL;
+  SDL_asprintf(&path, "%slevel-%d.kawlevel", dir, slot + 1);
+  SDL_free(dir);
+  return path;
+}
+static bool host_store(void *u, int slot, const uint8_t *d, size_t n) {
+  (void)u;
+  char *p = level_path(slot);
+  FILE *f = p ? fopen(p, "wb") : NULL;
+  SDL_free(p);
+  if (!f) return false;
+  bool ok = fwrite(d, 1, n, f) == n;
+  fclose(f);
+  return ok;
+}
+static size_t host_fetch(void *u, int slot, uint8_t *d, size_t max) {
+  (void)u;
+  char *p = level_path(slot);
+  FILE *f = p ? fopen(p, "rb") : NULL;
+  SDL_free(p);
+  if (!f) return 0;
+  size_t n = fread(d, 1, max, f);
+  fclose(f);
+  return n;
+}
+/* "Open a level file": the system's file dialog (its callback can come on
+ * another thread: the file is read and opened in the next frame) */
+static char *pending_level;
+static SDL_Mutex *pending_lock;
+static void SDLCALL on_level_chosen(void *user, const char *const *files, int filter) {
+  (void)user; (void)filter;
+  if (!files || !files[0]) return;
+  SDL_LockMutex(pending_lock);
+  SDL_free(pending_level);
+  pending_level = SDL_strdup(files[0]);
+  SDL_UnlockMutex(pending_lock);
+}
+static void host_upload(void *u) {
+  (void)u;
+  static const SDL_DialogFileFilter filters[] = { { "Level files", "kawlevel" } };
+  SDL_ShowOpenFileDialog(on_level_chosen, NULL, app.window, filters, 1, NULL, false);
+}
+static void open_pending_level(void) {
+  if (!pending_lock) return;
+  SDL_LockMutex(pending_lock);
+  char *p = pending_level;
+  pending_level = NULL;
+  SDL_UnlockMutex(pending_lock);
+  if (!p) return;
+  size_t n = 0;
+  void *data = SDL_LoadFile(p, &n);
+  SDL_free(p);
+  const char *why = "Couldn't read the file";
+  if (!data || !kaw_editor_open_file(app.snes, data, n, &why)) show_message(why ? why : "Not a level file", 3);
+  SDL_free(data);
+}
+#endif
+
 static void install_menus(void) {
   static const KawFrontend fe = { NULL, fe_get, fe_set, fe_key_name, fe_capture, fe_capturing, fe_reset_keys };
   kaw_menus_install(app.snes, &fe);
+#ifdef __EMSCRIPTEN__
+  static const KawEditorHost host = { NULL, host_store, host_fetch, host_download, host_upload };
+#else
+  if (!pending_lock) pending_lock = SDL_CreateMutex();
+  static const KawEditorHost host = { NULL, host_store, host_fetch, NULL, host_upload };
+#endif
+  kaw_editor_install(app.snes, &host);
 }
 
 /* a key pressed while the Keys screen waits for one */
@@ -718,7 +850,7 @@ static bool zoom_step(double dt) {
 /* The zoomed view inside the frame rectangle `fr` (where the normal picture
  * would be): the world from kaw_zoom_render_world, scaled sharp (nearest to
  * a whole multiple, then linear), and the status bar on top at normal size. */
-static void draw_zoomed(SDL_FRect fr, float par) {
+static void draw_zoomed(SDL_FRect fr, float par, bool hud) {
   float s1 = fr.h / SNES_HEIGHT;                 /* screen pixels per game pixel at zoom 1 */
   float sv = s1 * app.zoom, sh = sv * par;
   /* where the view goes (the followed point stays put, kept inside the level) */
@@ -760,6 +892,7 @@ static void draw_zoomed(SDL_FRect fr, float par) {
     SDL_SetTextureScaleMode(app.world, SDL_SCALEMODE_NEAREST);
   }
 
+  if (!hud) return;                              /* (the level editor: the play area only) */
   /* status bar: its top edge (with the play area showing through) and the rest
    * of it from the normal frame, at the size it has at zoom 1 */
   memset(app.hud_px, 0, sizeof app.hud_px);
@@ -850,6 +983,64 @@ static void draw_order(SDL_FRect fr, float par) {
   }
 }
 
+/* the level editor's panels (kaw_editor_ui: in the frame's game pixels) */
+static SDL_Texture *editor_tex[64];
+static int editor_tex_version[64];
+static void draw_editor(SDL_FRect fr, float par) {
+  static KawUiItem items[512];
+  int n = kaw_editor_ui(app.snes, items, 512);
+  float s1 = fr.h / SNES_HEIGHT, sx = s1 * par;
+  SDL_Rect clip = { (int)fr.x, (int)fr.y, (int)fr.w + 1, (int)fr.h + 1 };
+  SDL_SetRenderClipRect(app.renderer, &clip);
+  SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_BLEND);
+  for (int i = 0; i < n; i++) {
+    const KawUiItem *it = &items[i];
+    Uint8 a = (Uint8)(it->color >> 24), r = (Uint8)(it->color >> 16), g = (Uint8)(it->color >> 8), b = (Uint8)it->color;
+    SDL_FRect d = { fr.x + it->x * sx, fr.y + it->y * s1, it->w * sx, it->h * s1 };
+    switch (it->kind) {
+    case KAW_UI_RECT:
+      SDL_SetRenderDrawColor(app.renderer, r, g, b, a);
+      SDL_RenderFillRect(app.renderer, &d);
+      break;
+    case KAW_UI_FRAME:
+      SDL_SetRenderDrawColor(app.renderer, r, g, b, a);
+      SDL_RenderRect(app.renderer, &d);
+      if (s1 >= 3) { SDL_FRect d2 = { d.x + 1, d.y + 1, d.w - 2, d.h - 2 }; SDL_RenderRect(app.renderer, &d2); }
+      break;
+    case KAW_UI_TEXT: {
+      float cw = it->w * sx / 8, ch = it->w * s1 / 8;   /* (the 8 x 8 font, scaled to the size asked) */
+      if (d.x >= fr.x + fr.w || d.y >= fr.y + fr.h) break;
+      SDL_SetRenderClipRect(app.renderer, NULL);        /* (the clip is in scaled coordinates) */
+      SDL_SetRenderScale(app.renderer, cw, ch);
+      SDL_SetRenderDrawColor(app.renderer, r, g, b, a);
+      SDL_RenderDebugText(app.renderer, d.x / cw, d.y / ch, it->text);
+      SDL_SetRenderScale(app.renderer, 1, 1);
+      SDL_SetRenderClipRect(app.renderer, &clip);
+      break;
+    }
+    case KAW_UI_IMAGE: {
+      int w, h, version;
+      const uint32_t *px = kaw_editor_image(it->image, &w, &h, &version);
+      if (!px || it->image < 0 || it->image >= 64) break;
+      if (!editor_tex[it->image] || editor_tex_version[it->image] != version) {
+        if (editor_tex[it->image]) SDL_DestroyTexture(editor_tex[it->image]);
+        editor_tex[it->image] = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, w, h);
+        if (!editor_tex[it->image]) break;
+        SDL_UpdateTexture(editor_tex[it->image], NULL, px, w * 4);
+        SDL_SetTextureBlendMode(editor_tex[it->image], SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(editor_tex[it->image], SDL_SCALEMODE_NEAREST);
+        editor_tex_version[it->image] = version;
+      }
+      SDL_SetTextureAlphaMod(editor_tex[it->image], a);
+      SDL_RenderTexture(app.renderer, editor_tex[it->image], NULL, &d);
+      break;
+    }
+    }
+  }
+  SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_NONE);
+  SDL_SetRenderClipRect(app.renderer, NULL);
+}
+
 static void draw_frame(void) {
   SDL_SetRenderDrawColor(app.renderer, 0, 0, 0, 255);
   SDL_RenderClear(app.renderer);
@@ -880,10 +1071,16 @@ static void draw_frame(void) {
     if (ddt > 0.1) ddt = 0.1;
     /* gameplay is drawn zoomable unless both widescreen and zoom are off
      * (then the original picture is shown as it is) */
-    bool zoomed = zoom_step(ddt) && (app.wide != WIDE_OFF || app.zoom != 1.0f || app.zoom_target != 1.0f);
-    if (zoomed) draw_zoomed(dst, par);
+    bool edit = editing();
+    bool zoomed = zoom_step(ddt) && (edit || app.wide != WIDE_OFF || app.zoom != 1.0f || app.zoom_target != 1.0f);
+    if (zoomed) draw_zoomed(dst, par, !edit);
     else { SDL_RenderTexture(app.renderer, app.texture, &src, &dst); kaw_mouse_view(app.snes, false, 0, 0, 1, 0); app.view_on = false; }
-    draw_order(dst, par);
+    if (!edit) draw_order(dst, par);
+    else {
+      kaw_editor_view(app.snes, app.view_on ? app.view_gx0 : 0, app.view_on ? app.view_gy0 : 0, app.view_on ? app.zoom : 0,
+                      dst.w / (dst.h / SNES_HEIGHT * par));
+      draw_editor(dst, par);
+    }
     /* for the mouse: how big a game pixel is on screen (at zoom 1: over the
      * zoomed view the pointer moves in the frame, at the same speed whatever
      * the zoom) */
@@ -978,13 +1175,18 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
     app.frame_acc -= frames;
     if (frames > 12) frames = 12;
     for (int i = 0; i < frames; i++) {
-      if (!app.mouse_mode) snes_set_joypad(app.snes, 0, keyboard_buttons() | gamepad_buttons() | app.touch_buttons);
+      if (editing()) snes_set_joypad(app.snes, 0, 0);          /* (the level editor: the game gets no input) */
+      else if (!app.mouse_mode) snes_set_joypad(app.snes, 0, keyboard_buttons() | gamepad_buttons() | app.touch_buttons);
       rts_frame_input();
       snes_run_frame(app.snes);
       app.frames_run++;
       pump_audio();
     }
     update_cursor();
+#ifndef __EMSCRIPTEN__
+    open_pending_level();
+    if (editing() && app.mouse_mode && !app.rts && SDL_GetWindowRelativeMouseMode(app.window)) capture_mouse(false);
+#endif
     /* music at normal speed: the sound processor follows real time */
     if (snes_audio_decoupled_active(app.snes)) {
       app.sample_acc += dt * SNES_AUDIO_RATE;
@@ -1002,7 +1204,7 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
 
 SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
   (void)appstate;
-  if (app.rts && app.running) {
+  if ((app.rts && app.running) || editing()) {
     if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat) {
       SDL_Scancode sc = e->key.scancode;
       app.rts_key_latch |= sc == SDL_SCANCODE_W ? KAW_RTS_KEY_UP : sc == SDL_SCANCODE_S ? KAW_RTS_KEY_DOWN :
@@ -1084,7 +1286,7 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
     break;
   case SDL_EVENT_MOUSE_BUTTON_DOWN:
   case SDL_EVENT_MOUSE_BUTTON_UP:
-    if (app.mouse_mode && !app.rts) {
+    if (app.mouse_mode && !app.rts && !editing()) {
       if (!SDL_GetWindowRelativeMouseMode(app.window)) {
         /* the first click captures the pointer; it isn't passed to the game */
         if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN) capture_mouse(true);

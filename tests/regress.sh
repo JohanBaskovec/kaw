@@ -72,7 +72,7 @@ if [ "$mode" != "--quick" ]; then
   done
   # 5. in-game menus (pointer moves and presses as in docs/MENUS.md); -G
   # presses Start until a level runs
-  run menu_option 300 -O -n 1900 -i 1160:S -i 1164:- -i 1360:D -i 1500:- -i 1510:A -i 1514:- -i 1800:A -i 1804:-
+  run menu_option 300 -O -n 1900 -i 1160:S -i 1164:- -i 1360:D -i 1500:- -i 1505:U -i 1509:- -i 1560:A -i 1564:- -i 1800:A -i 1804:-
   run menu_pause 300 -O -G -n 2120 -i 2000:S -i 2004:-
   run menu_resume 300 -O -G -n 2400 -i 2000:S -i 2004:- -i 2150:A -i 2154:-
   run menu_main 300 -O -G -n 2450 -i 2000:S -i 2004:- -i 2100:D -i 2200:- -i 2210:A -i 2214:-
@@ -153,7 +153,15 @@ if [ "$mode" != "--quick" ]; then
   run level_changed 300 -O -G -L "$out/changed.kawlevel" -e 1700:poles -e 1700:tiles:1600:1780:328:344 -e 1700:list -n 1701
   run level_empty 300 -O -G -L "$out/empty.kawlevel" -e 1760:tiles:1600:1720:328:352 -e 1760:list -n 1761
   clicks=""; for f in $(seq 700 40 1100); do clicks="$clicks -k $f:128:112:L -k $((f+3)):128:112:-"; done
-  run rts_menu 300 -O -K 2 $clicks -k 1150:80:172:- -k 1200:80:172:L -k 1206:80:172:- -n 1400
+  run rts_menu 300 -O -K 2 $clicks -k 1150:80:148:- -k 1200:80:148:L -k 1206:80:148:- -n 1400
+  # the level editor (docs/EDITOR.md), with clicks: main menu > Editor > New Real World;
+  # Buildings > House placed in the play area, Save, then Test (it plays), Exit (the
+  # main menu), or Test and the pause menu's "Back to the editor"
+  cl() { echo "-k $1:$2:$3:- -k $(($1+4)):$2:$3:L -k $(($1+8)):$2:$3:-"; }
+  ed="-O -K 2 $clicks $(cl 1150 80 172) $(cl 1300 48 44) $(cl 1800 20 22) $(cl 1820 89 20) $(cl 1840 150 120) $(cl 1860 20 183)"
+  run editor_test 300 $ed $(cl 1880 20 168) -n 2400
+  run editor_exit 300 $ed $(cl 1880 20 213) -n 2100
+  run editor_back 300 $ed $(cl 1880 20 168) -k 2300:128:90:p -k 2304:128:90:- $(cl 2400 80 108) -e 2700:tiles:1900:2047:280:288 -n 2701
 fi
 wait
 
@@ -248,6 +256,13 @@ if [ "$mode" != "--quick" ]; then
   rts_check rts_drag "camera 1742 214 mode 7" "a middle drag didn't move the camera by the drag over the zoom"
   rts_check rts_pause "^menus: screen 61952" "the pause key didn't open the pause menu"
   rts_check rts_menu "^menus: screen 61440" "clicks didn't reach Options in the main menu"
+  rts_check editor_test "^editor: stored slot 0 " "level editor: Save didn't store the level"
+  rts_check editor_test "^editor: mode 3, level from 1" "level editor: Test didn't play the level"
+  rts_check editor_test "^menus: screen -1, in a level 1" "level editor: the tested level isn't running"
+  rts_check editor_exit "^menus: screen 0, in a level 0" "level editor: Exit didn't go back to the main menu"
+  grep -q "^editor: mode" "$out/editor_exit.out" && { echo "mouse & keyboard: level editor: still on after Exit"; fail=1; }
+  rts_check editor_back "^editor: mode 2, level from 1" "level editor: the pause menu's Back to the editor didn't go back to editing"
+  rts_check editor_back "^sandbox:  280 b" "level editor: the house isn't there after testing"
   [ $fail = 0 ] && echo "mouse & keyboard: OK"
   grep -Eq "^sandbox: no more enemies come out; [1-9][0-9]* enemy soldiers die" "$out/sandbox.out" || { echo "sandbox: noenemies didn't kill the enemies"; fail=1; }
   n=$(sed -n '/^sandbox: > list/,$p' "$out/sandbox.out" | grep -c " E$" || true)

@@ -5,7 +5,9 @@ menu engine so they look and behave like the originals (same font, buttons,
 pointer, background and fades):
 
 - **Main menu**: Start, **Load** (greyed: saves come later), Password, Army,
-  Sounds, **Options**.
+  Sounds, **Options**, **Editor** (the level editor, `docs/EDITOR.md`: its
+  screen and **My levels** are ours too; the rows start higher to fit seven
+  above line 170).
 - **Options**: Widescreen (on / off), Zoom (bigger / smaller arrows: 0.5× to
   4×), Full screen (on / off), Input (Joypad / SNES Mouse / mouse & keyboard, shown "Mouse&KB"), Music speeds up
   (on: music follows the game speed; off: normal tempo when sped up), Keys.
@@ -18,7 +20,8 @@ pointer, background and fades):
   **Save** and **Load** (greyed: later), Main menu. The pointer starts on
   Resume, so Start, A or a click resumes at once. Resume was added to the two
   buttons asked for: with the SNES Mouse plugged in there's no Start button
-  to leave the pause with.
+  to leave the pause with. While a level made in the editor is test-played:
+  Resume, Options, **Back to the editor**, Main menu.
 
 Menus are also quicker than the original's (not in faithful mode): the
 pointer glides between buttons 3 times as fast with the joypad (with the

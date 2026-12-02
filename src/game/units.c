@@ -1,6 +1,7 @@
 /*
  * Unit tables (bank 04), as plain C.
  */
+#include "kaw_editor.h"
 #include "kaw_util.h"
 
 /* 04:C595 (jsr, Y = an index): look through up to 6 entries: entry i (0, 2,
@@ -86,6 +87,7 @@ void kaw_spawn_units(Snes *s) {
   c->p &= (uint8_t)~(FLAG_M | FLAG_X);                    /* rep #$30 */
   c->db = 0x7E;
   uint16_t count = wram_get(s, W_SPAWN_COUNT);
+  if (kaw_editor_frozen()) count = 0;                     /* (the level editor: no enemies come out) */
   if (!count) { c->a = 0; goto out; }
   uint16_t max = wram_get(s, W_SPAWNED_MAX);
   dp_set(s, 0x0C, max);

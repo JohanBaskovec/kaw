@@ -38,6 +38,8 @@
  *                             level BASE (its map and lists, or an empty map)
  *   savelevel:PATH            write the level as changed by floor, pole,
  *                             place, entry (a level file: docs/EDITOR.md)
+ *   mapcheck                  decompress the level's map on the host (lz.c) and
+ *                             compare it with the one the game decompressed
  *   camera:X:Y                hold the view's top-left at map X, Y
  *   peek:ADDR[:N]             N (default 1) words of WRAM from ADDR (hex,
  *                             bank 7E unless 7Fxxxx)
@@ -51,6 +53,8 @@
 #include "kaw_util.h"
 #include "kaw_path.h"
 #include "kaw_level.h"
+#include "kaw_lz.h"
+#include "kaw_editor.h"
 
 #define CODE_GAMEPLAY_WAIT 0x0E822F   /* lda $aa ; cmp #1 ; bcc (the gameplay loop's VBlank wait) */
 #define W_TROOPS W7F(0xFF0D)          /* troops left per unit type (the tent's counts) */
@@ -304,7 +308,10 @@ static uint16_t cmd_spawn(Snes *s, uint16_t tmpl, int x, int y) {
   return o;
 }
 
+static void say_line(void *user, const char *line) { (void)user; say("%s", line); }
+
 static void run(Snes *s, const char *cmd) {
+  if (!strncmp(cmd, "editor:", 7)) { kaw_editor_command(s, cmd + 7, say_line, NULL); return; }
   unsigned a, b, cc, d, e, f, g;
   int x0, x1, y, y1;
   if (!strcmp(cmd, "list")) cmd_list(s);
@@ -312,6 +319,15 @@ static void run(Snes *s, const char *cmd) {
   else if (!strcmp(cmd, "noenemies")) cmd_noenemies(s);
   else if (sscanf(cmd, "pole:%d:%d", &x0, &y) == 2) cmd_pole(s, x0, y);
   else if (!strcmp(cmd, "poles")) cmd_poles(s);
+  else if (!strcmp(cmd, "mapcheck")) {
+    static uint16_t m[KAW_LEVEL_CELLS];
+    int lv;
+    const uint16_t *game = kaw_level_base_map(&lv);
+    if (!kaw_lz_level_map(s, lv, m)) { say("mapcheck: level %d: the host decompressor failed", lv); return; }
+    int diff = 0;
+    for (int i = 0; i < KAW_LEVEL_CELLS; i++) diff += m[i] != game[i];
+    say("mapcheck: level %d: %d cells differ", lv, diff);
+  }
   else if (sscanf(cmd, "camera:%d:%d", &x0, &y) == 2) {
     dp_set(s, DP_CAMERA_X, (uint16_t)x0);
     dp_set(s, DP_CAMERA_Y, (uint16_t)y);

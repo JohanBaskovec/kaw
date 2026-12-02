@@ -352,7 +352,8 @@ uint16_t kaw_level_tbl16(Snes *s, uint32_t table, uint16_t off) {
   case T_UNITS: return off + 1u < sizeof t_units ? (uint16_t)(t_units[off] | t_units[off + 1] << 8) : 0;
   case T_WAVES: return off + 1u < sizeof t_waves ? (uint16_t)(t_waves[off] | t_waves[off + 1] << 8) : 0;
   case T_POLES: return off + 1u < sizeof t_poles ? (uint16_t)(t_poles[off] | t_poles[off + 1] << 8) : 0;
-  case T_MAX_OUT: if (here) return lv->max_at_once; break;
+  case T_MAX_OUT: if (here) return lv->nwave ? lv->max_at_once : 0; break;   /* (no waves: none come out; the
+                                                                           spawner would look for one forever) */
   case T_ENTRY_X: if (here) return lv->entry_x; break;
   case T_ENTRY_Y: if (here) return lv->entry_y; break;
   case T_CAM_MIN: if (here) return lv->cam_min_x; break;

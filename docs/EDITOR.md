@@ -6,9 +6,13 @@ share it as a file. It's drawn by the game's C code over the picture, with
 the mouse / touch and zoom the game already has, so it works the same on
 desktop, web and phones (decisions taken with the user).
 
-**Status:** step 1 done: the level file, and playing a custom level
-(`src/game/level.c`, `kaw_level.h`; tested from the sandbox and
-`kaw-headless -L`). Step 2 (the editor's screens) not started.
+**Status:** a first version works on desktop and web: the main menu's
+**Editor**, new levels in the three worlds or copies of the game's levels,
+ground pieces, buildings, scenery, enemies, traps, items, tent poles, the
+tent and the goal; test-play, saved levels, download / upload (web) and
+open a file (desktop). Code: `src/game/editor.c` (the editor),
+`src/game/level.c` (level files, playing them), `src/game/lz.c` (the
+game's decompressor on the host, for the pieces).
 
 ## What a level is made of
 
@@ -94,18 +98,68 @@ the original's lock-up screen); templates only look right in their own
 world; things tied to map tiles (goblin doors, spawn points, door links,
 chimney smoke, animated tiles) need their tiles placed too.
 
-## The editor (steps 2-3, planned)
+## The editor
 
-- Main menu: **Editor** > New (an empty level in a world, or a copy of one
-  of the game's levels), Load (saved levels; upload a file on the web), Back.
-- The level frozen, free camera and zoom; a category bar: **Ground** (ready-
-  made pieces cut from the world's own levels: grass tops, earth, ladders,
-  water, bridges, platforms; defined by their place in a level, so no game
-  data in our code), **Buildings**, **Traps**, **Enemies**, **Items** (gold,
-  keys), **Poles & tent**, **Goal**.
-- Paint / place with the left button or a tap, erase with the right button
-  or a long press; test-play; save (browser storage, files on desktop),
-  download / upload on the web.
+**Opening it:** the main menu's **Editor** (the seventh entry; the rows
+moved up to fit it above line 170, where the game stops drawing sprites)
+opens the editor screen: **New Real World / Goblin Underworld / Cloud
+World** (an empty level: the base level 1, 5 or 12, its tent, a strip of
+ground under it, the whole map to roam), **Change a level** (arrows pick one
+of the game's 26 levels; its map and lists to change), **My levels** (six
+saved levels), **Open a level file** (web: a file picker; desktop: the
+system's file dialog), **Back**. Choosing one starts the level as Start
+does (`7F:6603` = `E973`, the level in dp `$FE`).
+
+**Editing:** the level runs frozen. The per-frame object update
+(`kaw_update_objects`, `0E:875F`) runs only the tent going up (handler
+`0E:DA38`: it draws itself into the map over a few frames); the enemy
+spawner (`kaw_spawn_units`) finds no spawn points. Objects are drawn as
+usual, so placed enemies and items show as themselves. The editor holds the
+camera (mode 7) over the whole map, and the front end draws the zoomed view
+without the status bar, then the editor's panels.
+
+- **Left panel:** categories **Ground**, **Buildings**, **Scenery**,
+  **Enemies**, **Traps**, **Items**, **Special** (the goal, tent poles, the
+  tent); buttons **Test**, **Save**, **Download** (web), **Exit**.
+- **Top strip:** the category's items, pieces with a preview drawn with the
+  level's own graphics (`kaw_render_tiles`, from the PPU state the zoom
+  uses, once the screen is fully bright).
+- **Play area:** left click (a tap) places the item; a held left button
+  goes on stamping a piece on a grid of its size; right click (a long
+  press) erases: the nearest object, a pole (its picture goes too), else
+  2 x 2 cells; middle drag (one finger, two fingers), WASD or the arrows
+  move; the wheel (a pinch) zooms. The ghost of the piece, or a box, shows
+  where it goes; a box marks where the tent will be.
+- **Test** plays the level (from the main menu, which starts it at once);
+  the pause menu then has **Back to the editor**. **Exit** goes back to the
+  main menu. Both wait for the button to be released: the main menu would
+  take a held button as a press on its first entry.
+
+**Pieces** are rectangles of the game's own maps of the same world (level
+1, 5 or 12; table in `editor.c`), read from the player's ROM at runtime with
+the host decompressor (`lz.c`, checked byte for byte against the game:
+the sandbox's `mapcheck`). Cells that are the source world's empty tile are
+left out when stamped, so a house doesn't erase what's behind it. Tiles
+bring their attributes (ground, ladders, deadly...) with them: they're per
+tile number, the same in a whole world.
+
+**Objects** take their goal fields from the first entry of the game's units
+table with the same template (e.g. a gold pile's amount). Enemies, items and
+the goal are put standing on the ground under the point (as the planner
+snaps an order). At most 64 objects, 16 kinds (the game's limit).
+
+**Saving:** **Save** stores the level in the next free slot of six ("My
+level N"; web: the browser's local storage, desktop: `level-N.kawlevel`
+beside the settings); **Download** gives the file. A level with no enemy
+waves never spawns (the spawner would look for a wave with units left
+forever: found while testing an empty level with a house, whose door is a
+spawn point).
+
+**Not done yet:** naming a level; editing waves, troops and camera limits
+(kept from the base level, or none for an empty one); undo; moving
+objects (erase and place again); winning a test-played level goes on to
+the game's next level instead of back to the editor; a piece "copy from a
+level" tool; objects shown in the strip as marks, not pictures.
 
 ## Tent poles
 
@@ -120,6 +174,15 @@ area around it, so it isn't used.
 
 ## Testing
 
+- `tests/web/editor.cjs`: main menu > Editor > New Real World, Buildings >
+  House placed with a click, a right click erases, Save, Download, Test,
+  pause > Back to the editor, Exit, My levels > 1, Open a level file (the
+  downloaded one).
+- `tests/regress.sh`: the same clicks headless (`kaw-headless -K`): Save,
+  Test, Exit, Back to the editor.
+- `kaw-headless -E LEVEL[:empty]` opens the editor on a new level (with
+  `-O`); `-e FRAME:editor:put:NAME:X:Y`, `editor:erase:X:Y`,
+  `editor:save:PATH`, `editor:items`, `editor:preview:NAME:PATH` drive it.
 - `kaw-headless -L FILE` plays a level file.
 - The sandbox builds levels: `newlevel:BASE[:empty]`, then `floor`, `pole`,
   `place:TEMPLATE:X:Y[:GX[:GY]]`, `entry:X:Y` change it (and the running

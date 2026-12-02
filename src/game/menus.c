@@ -36,6 +36,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "kaw_game.h"
+#include "kaw_editor.h"
 
 const uint16_t KAW_SNES_BUTTON[KAW_KEY_COUNT] = {
   SNES_PAD_UP, SNES_PAD_DOWN, SNES_PAD_LEFT, SNES_PAD_RIGHT, SNES_PAD_START, SNES_PAD_SELECT,
@@ -62,6 +63,9 @@ static const char *const KEY_LABEL[KAW_KEY_COUNT] = {
 enum {
   ACT_OPTIONS = 1, ACT_WIDE, ACT_ZOOM_OUT, ACT_ZOOM_IN, ACT_FULLSCREEN, ACT_INPUT,
   ACT_MUSIC, ACT_KEYS, ACT_OPTIONS_EXIT, ACT_KEYS_RESET, ACT_KEYS_EXIT, ACT_RESUME, ACT_MAIN_MENU,
+  ACT_EDITOR, ACT_ED_NEW_REAL, ACT_ED_NEW_GOBLIN, ACT_ED_NEW_CLOUD, ACT_ED_PREV, ACT_ED_NEXT, ACT_ED_COPY,
+  ACT_ED_SLOTS, ACT_ED_UPLOAD, ACT_ED_BACK, ACT_ED_SLOTS_BACK, ACT_EDIT_LEVEL,
+  ACT_ED_SLOT0 = 0x30,
   ACT_KEY0 = 0x40,
 };
 
@@ -79,7 +83,21 @@ static struct {
   char shown_key[KAW_KEY_COUNT][8];
   int shown_capture;
   uint64_t menu_frame;         /* last frame the menu loop ran */
+  int copy;                    /* the editor screen: the level to copy (COPY_LEVELS) */
+  int shown_copy;
 } M;
+
+/* the levels the editor can start from (the game's order) */
+static const struct { uint8_t level; const char *name; } COPY_LEVELS[] = {
+  { 24, "Training 1" }, { 23, "Training 2" }, { 25, "Training 3" }, { 22, "Training 4" },
+  { 29, "Training 5" }, { 30, "Training 6" }, { 31, "Training 7" }, { 32, "Training 8" },
+  { 26, "Training 9" }, { 1, "Real World 1" }, { 2, "Real World 2" }, { 3, "Real World 3" },
+  { 4, "Real World 4" }, { 5, "Caverns 1" }, { 6, "Caverns 2" }, { 7, "Caverns 3" },
+  { 8, "Caverns 4" }, { 11, "Steam Hammer" }, { 12, "Cloud World 1" }, { 13, "Cloud World 2" },
+  { 14, "Cloud World 3" }, { 15, "Cloud World 4" }, { 16, "Cloud World 5" }, { 17, "Cloud World 6" },
+  { 18, "Cloud World 7" }, { 21, "Cloud World 8" },
+};
+#define NCOPY ((int)(sizeof COPY_LEVELS / sizeof COPY_LEVELS[0]))
 
 static int opt(KawOption o) { return M.fe.get ? M.fe.get(M.fe.user, o) : 0; }
 static void set_opt(KawOption o, int v) { if (M.fe.set) M.fe.set(M.fe.user, o, v); }
@@ -157,25 +175,80 @@ static void zoom_text(int v, char *out) {
 
 /* ---- screens ---- */
 
+static void start_level(Snes *s, int level);
+
 #define MENU_X 70                /* main and pause menus: buttons, text at column 12 */
 #define ROW_Y(r) ((r) * 8 + 4)    /* a button beside text row r */
 #define BOTTOM_Y 170              /* lowest button: the game draws no sprite below */
 #define BOTTOM_TEXT 23            /* text row under a bottom button */
 
 static void build_main(Snes *s) {
-  static const char *const text[6] = { "Start", "Load", "Password", "Army", "Sounds", "Options" };
-  static const uint16_t action[6] = { 0xEB89, 0, 0xEBA9, 0xEBBA, 0xEBDC, (uint16_t)ACTION };
-  for (int i = 0; i < 6; i++) {
-    int row = 5 + i * 3;
+  static const char *const text[7] = { "Start", "Load", "Password", "Army", "Sounds", "Options", "Editor" };
+  static const uint16_t action[7] = { 0xEB89, 0, 0xEBA9, 0xEBBA, 0xEBDC, (uint16_t)ACTION, (uint16_t)ACTION };
+  for (int i = 0; i < 7; i++) {
+    int row = 2 + i * 3;                         /* (the lowest button above line 170) */
     bool greyed = i == 1;                        /* Load: no saves yet */
     put_text(s, 12, row, text[i], greyed ? ATTR_GREY : ATTR_TEXT, 0);
-    button(s, MENU_X, ROW_Y(row), 3, action[i], i == 5 ? ACT_OPTIONS : 0, greyed);
+    button(s, MENU_X, ROW_Y(row), 3, action[i], i == 5 ? ACT_OPTIONS : i == 6 ? ACT_EDITOR : 0, greyed);
   }
+}
+
+/* the level editor (docs/EDITOR.md): a new level in a world, a copy of one
+ * of the game's levels, a saved one, a file */
+#define ED_COPY_ROW 11            /* (the game's font has no colon) */
+static void editor_copy_value(Snes *s, bool force) {
+  if (!force && M.shown_copy == M.copy) return;
+  M.shown_copy = M.copy;
+  put_text(s, 8, ED_COPY_ROW + 1, COPY_LEVELS[M.copy].name, ATTR_TEXT, 14);
+  upload_text(s);
+}
+static void build_editor(Snes *s) {
+  put_text(s, 10, 1, "Level editor", ATTR_TEXT, 0);
+  static const char *const text[3] = { "New Real World", "New Goblin Underworld", "New Cloud World" };
+  for (int i = 0; i < 3; i++) {
+    put_text(s, 8, 4 + i * 2, text[i], ATTR_TEXT, 0);
+    button(s, 38, ROW_Y(4 + i * 2), 3, (uint16_t)ACTION, (uint16_t)(ACT_ED_NEW_REAL + i), false);
+  }
+  put_text(s, 8, ED_COPY_ROW, "Change a level", ATTR_TEXT, 0);
+  button(s, 38, ROW_Y(ED_COPY_ROW + 1), 3, (uint16_t)ACTION, ACT_ED_COPY, false);
+  button(s, 200, ROW_Y(ED_COPY_ROW + 1), 0x07, (uint16_t)ACTION, ACT_ED_NEXT, false);
+  button(s, 217, ROW_Y(ED_COPY_ROW + 1), 0x0B, (uint16_t)ACTION, ACT_ED_PREV, false);
+  M.shown_copy = -1;
+  editor_copy_value(s, true);
+  put_text(s, 8, 15, "My levels", ATTR_TEXT, 0);
+  button(s, 38, ROW_Y(15), 3, (uint16_t)ACTION, ACT_ED_SLOTS, false);
+  bool upload = kaw_editor_can_upload();
+  put_text(s, 8, 18, "Open a level file", upload ? ATTR_TEXT : ATTR_GREY, 0);
+  button(s, 38, ROW_Y(18), 3, (uint16_t)ACTION, ACT_ED_UPLOAD, !upload);
+  put_text(s, 8, 20, "Back", ATTR_TEXT, 0);
+  button(s, 38, ROW_Y(20), 3, (uint16_t)ACTION, ACT_ED_BACK, false);
+}
+static void build_editor_slots(Snes *s) {
+  put_text(s, 11, 2, "My levels", ATTR_TEXT, 0);
+  for (int i = 0; i < KAW_EDITOR_SLOTS; i++) {
+    const char *name = kaw_editor_slot_name(s, i);
+    char t[40];
+    snprintf(t, sizeof t, "%d  %s", i + 1, name[0] ? name : "empty");
+    put_text(s, 8, 4 + i * 2, t, name[0] ? ATTR_TEXT : ATTR_GREY, 0);
+    button(s, 38, ROW_Y(4 + i * 2), 3, (uint16_t)ACTION, (uint16_t)(ACT_ED_SLOT0 + i), !name[0]);
+  }
+  put_text(s, 8, 18, "Back", ATTR_TEXT, 0);
+  button(s, 38, ROW_Y(18), 3, (uint16_t)ACTION, ACT_ED_SLOTS_BACK, false);
 }
 
 static void build_pause(Snes *s) {
   static const char *const text[5] = { "Resume", "Options", "Save", "Load", "Main menu" };
   static const uint16_t act[5] = { ACT_RESUME, ACT_OPTIONS, 0, 0, ACT_MAIN_MENU };
+  if (kaw_editor_mode() == KAW_EDITOR_TESTING) {   /* test-playing the editor's level */
+    static const char *const ed_text[4] = { "Resume", "Options", "Back to the editor", "Main menu" };
+    static const uint16_t ed_act[4] = { ACT_RESUME, ACT_OPTIONS, ACT_EDIT_LEVEL, ACT_MAIN_MENU };
+    put_text(s, 13, 3, "Paused", ATTR_TEXT, 0);
+    for (int i = 0; i < 4; i++) {
+      put_text(s, 12, 6 + i * 3, ed_text[i], ATTR_TEXT, 0);
+      button(s, MENU_X, ROW_Y(6 + i * 3), 3, (uint16_t)ACTION, ed_act[i], false);
+    }
+    return;
+  }
   put_text(s, 13, 3, "Paused", ATTR_TEXT, 0);
   for (int i = 0; i < 5; i++) {
     int row = 6 + i * 3;
@@ -285,6 +358,8 @@ static void menu_build(Snes *s) {
   case KAW_SCREEN_OPTIONS: build_options(s); break;
   case KAW_SCREEN_KEYS: build_keys(s); break;
   case KAW_SCREEN_PAUSE: build_pause(s); break;
+  case KAW_SCREEN_EDITOR: build_editor(s); break;
+  case KAW_SCREEN_EDITOR_SLOTS: build_editor_slots(s); break;
   default: break;
   }
   nat_rts(s);
@@ -296,7 +371,12 @@ static void menu_frame(Snes *s, void *user) {
   M.menu_frame = snes_frame_count(s);
   uint16_t scr = wram_get(s, W_MENU_SCREEN);
   if (scr != 0 && scr < 0xF000) return;
+  if (kaw_editor_pending_start() && (scr == 0 || scr == KAW_SCREEN_EDITOR || scr == KAW_SCREEN_EDITOR_SLOTS)) {
+    start_level(s, kaw_editor_pending_start());   /* (the editor's level: asked from the editor or a test) */
+    return;
+  }
   grey_palettes(s);
+  if (scr == KAW_SCREEN_EDITOR) editor_copy_value(s, false);
   if (scr == KAW_SCREEN_OPTIONS) options_values(s, false);
   if (scr == KAW_SCREEN_KEYS) keys_values(s, false);
 }
@@ -304,6 +384,14 @@ static void menu_frame(Snes *s, void *user) {
 static void show(Snes *s, uint16_t screen) {
   wram_set(s, W_MENU_SCREEN, screen);
   wram_set(s, W_MENU_NEXT, (uint16_t)CODE_MENU_SHOW);
+}
+
+/* leave the menus to a level, as Start does (0E:EB89: the menu loop
+ * returns to the main flow, which loads level $FE) */
+static void start_level(Snes *s, int level) {
+  dp_set(s, DP_LEVEL, (uint16_t)level);
+  wram_set(s, W_MENU_NEXT, 0xE973);
+  kaw_editor_started(s);
 }
 
 static const int ZOOMS[] = { 50, 75, 100, 125, 150, 200, 300, 400 };
@@ -335,14 +423,33 @@ static void menu_action(Snes *s) {
   case ACT_KEYS_RESET: if (M.fe.reset_keys) M.fe.reset_keys(M.fe.user); break;
   case ACT_KEYS_EXIT: show(s, KAW_SCREEN_OPTIONS); break;
   case ACT_RESUME: M.quit = false; wram_set(s, W_MENU_NEXT, (uint16_t)CODE_MENU_LEAVE); break;
-  case ACT_MAIN_MENU: M.quit = true; wram_set(s, W_MENU_NEXT, (uint16_t)CODE_MENU_LEAVE); break;
+  case ACT_MAIN_MENU:
+    if (kaw_editor_mode() != KAW_EDITOR_OFF) kaw_editor_quit(s);
+    M.quit = true; wram_set(s, W_MENU_NEXT, (uint16_t)CODE_MENU_LEAVE); break;
+  case ACT_EDIT_LEVEL:                           /* (out to the main menu, which starts the editor's level) */
+    kaw_editor_back(s);
+    M.quit = true; wram_set(s, W_MENU_NEXT, (uint16_t)CODE_MENU_LEAVE); break;
+  case ACT_EDITOR: show(s, KAW_SCREEN_EDITOR); break;
+  case ACT_ED_NEW_REAL: kaw_editor_new(s, 1, true); start_level(s, 1); break;
+  case ACT_ED_NEW_GOBLIN: kaw_editor_new(s, 5, true); start_level(s, 5); break;
+  case ACT_ED_NEW_CLOUD: kaw_editor_new(s, 12, true); start_level(s, 12); break;
+  case ACT_ED_NEXT: M.copy = (M.copy + 1) % NCOPY; editor_copy_value(s, false); break;
+  case ACT_ED_PREV: M.copy = (M.copy + NCOPY - 1) % NCOPY; editor_copy_value(s, false); break;
+  case ACT_ED_COPY: kaw_editor_new(s, COPY_LEVELS[M.copy].level, false); start_level(s, COPY_LEVELS[M.copy].level); break;
+  case ACT_ED_SLOTS: show(s, KAW_SCREEN_EDITOR_SLOTS); break;
+  case ACT_ED_SLOTS_BACK: show(s, KAW_SCREEN_EDITOR); break;
+  case ACT_ED_UPLOAD: kaw_editor_upload(s); break;   /* (the front end asks for a file; it starts when opened) */
+  case ACT_ED_BACK: show(s, 0); break;
   default:
     if (act >= ACT_KEY0 && act < ACT_KEY0 + KAW_KEY_COUNT && M.fe.capture_key)
       M.fe.capture_key(M.fe.user, act - ACT_KEY0);
+    if (act >= ACT_ED_SLOT0 && act < ACT_ED_SLOT0 + KAW_EDITOR_SLOTS && kaw_editor_open_slot(s, act - ACT_ED_SLOT0))
+      start_level(s, kaw_editor_pending_start());
     break;
   }
   if (act != ACT_OPTIONS && act != ACT_KEYS && act != ACT_OPTIONS_EXIT && act != ACT_KEYS_EXIT &&
-      act != ACT_RESUME && act != ACT_MAIN_MENU) {
+      act != ACT_RESUME && act != ACT_MAIN_MENU && act != ACT_EDIT_LEVEL && act != ACT_EDITOR &&
+      act != ACT_ED_SLOTS && act != ACT_ED_SLOTS_BACK && act != ACT_ED_BACK) {
     /* values shown at once (the menu loop's hook would show them next frame) */
     uint16_t scr = wram_get(s, W_MENU_SCREEN);
     if (scr == KAW_SCREEN_OPTIONS) options_values(s, false);
@@ -456,6 +563,24 @@ static void fade_in_step(Snes *s) {
   dp_set(s, DP_BRIGHTNESS, v);
   nat_nz16(s, v);
   s->cpu.pc = (uint16_t)(s->cpu.pc + 2);
+}
+
+/* out of a level to the main menu, now (from a hook at a point of the
+ * gameplay loop, e.g. its VBlank wait): the game's own way back (outcome
+ * 3, 0E:817F), from the main flow's stack, as the pause menu's Main menu */
+bool kaw_menus_quit_now(Snes *s) {
+  if (!M.have_boot) return false;
+  Cpu *c = &s->cpu;
+  c->s = M.boot_s; c->d = M.boot_d; c->db = M.boot_db;
+  c->p = (uint8_t)(M.boot_p & ~(FLAG_M | FLAG_X));
+  wram_set(s, W_MENU_SCREEN, 0);                 /* the main menu, staying (7F:6603 still says */
+  wram_set(s, W_MENU_NEXT, 0);                   /* where the menus last left to: Start) */
+  nat_w8(s, 0x420C, 0);                          /* as the pause menu leaves a level: HDMA off, */
+  wram_set(s, W_POINTER_MODE, 0);                /* menu input, */
+  wram_set(s, W_LEVEL_FLAG, 0);
+  dp_set(s, DP_VBLANK, 0x806A);                  /* the menus' VBlank handler */
+  jump_to(s, CODE_QUIT_TO_MENU);
+  return true;
 }
 
 int kaw_menu_screen(Snes *s) {
