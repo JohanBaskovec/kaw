@@ -1,11 +1,12 @@
 /*
- * Blood (an enhancement; docs/ARCHITECTURE.md, "Blood"): when an enemy
- * soldier is hit, and more when he dies, drops of blood fly out, fall, and
+ * Blood (an enhancement; docs/ARCHITECTURE.md, "Blood"): when a unit (the
+ * player's troops and king, enemy soldiers and creatures, the bosses but the
+ * Steam Hammer) is hit, and more when it dies, drops of blood fly out, fall, and
  * stay where they land: on the ground and walls (map tiles) for the rest of
  * the level, or on a unit they hit, which carries them.
  *
  * It only reads the game's memory (each game step, from home.c's step hook):
- * an enemy's health ($36) going down is a hit, its handler becoming the death
+ * a unit's (kind 1) health ($36) going down is a hit, its handler becoming the death
  * one (0E:9E04) its death. The drops are outside the game, drawn by the front
  * end over the picture (kaw_blood_dots), so the game plays exactly the same.
  * A stain on the map goes when its tile changes (a bridge burnt, a door
@@ -51,9 +52,15 @@ static bool solid(Snes *s, int x, int y) {
 }
 
 static bool is_unit(Snes *s, uint16_t o) { return obj_get(s, o, OBJ_KIND) == 1; }
-static bool is_enemy(Snes *s, uint16_t o) {
+/* the units bleed: all of kind 1 (the player's, enemies, the bosses' bodies,
+ * whose unit is $FFFF), but level 11's boss, the Steam Hammer: a machine */
+static bool bleeds(Snes *s, uint16_t o) {
+  return is_unit(s, o) && !(obj_get(s, o, OBJ_UNIT) == 0xFFFF && dp_get(s, 0xFE) == 11);
+}
+/* the player's side: types 0-6 (the king 6), troops sent home too */
+static bool players(Snes *s, uint16_t o) {
   uint16_t id = obj_get(s, o, OBJ_UNIT);
-  return is_unit(s, o) && (id >> 8) != 0xFF && (id & 0xFF) >= 8 && (id & 0xFF) < 0x40;
+  return id != 0xFFFF && (id & 0xFF) < 8;
 }
 static bool facing_right(Snes *s, uint16_t o) { return obj_get(s, o, OBJ_ATTR) & 0x4000; }
 static bool active(Snes *s, uint16_t o) {
@@ -62,16 +69,17 @@ static bool active(Snes *s, uint16_t o) {
   return false;
 }
 
-/* drops out of a unit: away from the nearest of the player's units (who hit
- * him, most likely), up and out */
+/* drops out of a unit: away from the nearest unit of the other side (who hit
+ * it, most likely), up and out */
 static void spray(Snes *s, uint16_t o, int n, float force) {
   float x = (float)(int16_t)obj_get(s, o, OBJ_X) + 8, y = (float)(int16_t)obj_get(s, o, OBJ_Y) + 6;
   float side = 0;
   int best = 1 << 30;
+  bool mine = players(s, o);
   uint16_t cnt = dp_get(s, DP_ACTIVE_COUNT2);
   for (uint16_t i = 2; i < cnt && i < 0x100; i += 2) {
     uint16_t u = wram_get(s, W_ACTIVE_LIST + i);
-    if (u < W_OBJ_POOL || u >= 0x1C7D || !is_unit(s, u) || (obj_get(s, u, OBJ_UNIT) & 0xFF) >= 8) continue;
+    if (u < W_OBJ_POOL || u >= 0x1C7D || u == o || !is_unit(s, u) || players(s, u) == mine) continue;
     int dx = (int16_t)obj_get(s, u, OBJ_X) + 8 - (int)x, d = dx < 0 ? -dx : dx;
     if (d < best) { best = d; side = dx > 0 ? -1.0f : 1.0f; }
   }
@@ -139,7 +147,7 @@ void kaw_blood_step(Snes *s) {
     bool dying = obj_get(s, o, OBJ_HANDLER) == H_DYING;
     if (B.seen[slot] != B.step - 1 || B.id[slot] != id) {   /* (a new object in that slot) */
       B.id[slot] = id; B.hp[slot] = hp; B.dead[slot] = dying;
-    } else if (B.on && is_enemy(s, o)) {
+    } else if (B.on && bleeds(s, o)) {
       if (hp < B.hp[slot]) { int k = 9 + 3 * (B.hp[slot] - hp); spray(s, o, k > 26 ? 26 : k, 1.0f); }
       if (dying && !B.dead[slot]) spray(s, o, 56, 1.3f);
     }

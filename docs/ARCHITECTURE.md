@@ -160,10 +160,13 @@ Custom levels are downloaded and uploaded as files.
 ## Blood (done)
 
 Enhanced mode only, on by default (web toolbar "Blood", desktop F7, saved).
-`src/game/blood.c` watches enemy soldiers each game step (from `home.c`'s
-step hook, `0E:8236`): health (`$36`) going down is a hit (9 + 3 per point
-lost, at most 26 drops), the death handler (`0E:9E04`) a death (56). Drops
-fly away from the nearest of the player's units, fall, and become stains:
+`src/game/blood.c` watches the units (kind 1: the player's troops and
+king, enemy soldiers and creatures, the bosses' bodies, unit `$FFFF`, but
+level 11's Steam Hammer, a machine; fireballs, cannons, buildings, traps and
+machines are other kinds) each game step (from `home.c`'s step hook,
+`0E:8236`): health (`$36`) going down is a hit (9 + 3 per point lost, at
+most 26 drops), the death handler (`0E:9E04`) a death (56). Drops fly away
+from the nearest unit of the other side, fall, and become stains:
 on a solid map tile (attributes `$0107`) for the rest of the level (it goes
 if that tile changes: a bridge burnt, a door broken), or on a unit they hit
 (it moves and turns with it; gone with the unit). At most 1600 map stains
