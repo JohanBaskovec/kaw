@@ -280,3 +280,14 @@ default.
   screenshots at zoom 1 and 0.5: the arrow in the margins and beside the
   status bar, the hand on the status bar, no stray pointer on the status
   bar; and the right button held at the window's left edge scrolls the view.
+
+### The picture's camera
+
+The game moves its camera (dp `$9E` / `$A2`) in its step and the picture
+follows at the next uploads to the PPU (the map scroll dp `$A0` / `$A4` at
+`00:80E2`), up to two frames later: after a quick middle drag, 60 pixels
+apart for two frames. What's drawn over the picture (the orders' paths and
+targets, the blood) and the pointer's map point go by the picture's camera
+(`kaw_picture_camera`: the scroll captured at that upload), so they stay on
+what's shown while the camera pans. `tests/regress.sh` (`overlay_pan`).
+

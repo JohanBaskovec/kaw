@@ -346,6 +346,20 @@ void kaw_zoom_camera(Snes *s, int *x, int *y) {
   if (y) *y = g_wide ? g_wide->a4 : 0;
 }
 
+/* the camera of the picture on screen, for objects' positions (screen = an
+ * object's x, y minus this; a map pixel is 4 left of the object x at the
+ * same point): the map scroll the frame was drawn with (dp $A0 / $A4 at the
+ * BG upload; kaw_zoom_camera is the same 4 pixels left, for map pixels), not
+ * the camera dp $9E / $A2. They're the same at rest, but the scroll stays
+ * within the level's camera limits where the free camera (rts.c) can take
+ * dp $9E / $A2 further, and catches up with it later: what's drawn over the
+ * picture, and the pointer's map point, go by the picture. */
+void kaw_picture_camera(Snes *s, int *x, int *y) {
+  if (g_wide && g_wide->valid) { *x = g_wide->a0; *y = g_wide->a4; return; }
+  *x = (int16_t)wr16(s, DP_CAMERA_X);
+  *y = (int16_t)wr16(s, DP_CAMERA_Y);
+}
+
 void kaw_wide_set(Snes *s, int extra) {
   kaw_wide_install(s);
   if (!g_wide) return;

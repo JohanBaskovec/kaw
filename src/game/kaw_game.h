@@ -84,6 +84,7 @@ int kaw_action_cancel_box(Snes *s);                     /* the status bar box (0
 typedef struct { int16_t x, y; uint8_t size, shade; } KawBloodDot;
 int kaw_blood_dots(Snes *s, KawBloodDot *out, int max);
 void kaw_blood_set(bool on);
+void kaw_picture_camera(Snes *s, int *x, int *y);      /* the camera of the frame on screen (map scroll), wide.c */
 bool kaw_blood_on(void);
 void kaw_blood_install(void);
 void kaw_blood_step(Snes *s);

@@ -695,8 +695,10 @@ void kaw_rts_frame(Snes *s) {
     if (pressed) R.hud_press = 4;
     if (R.keys_pressed & KAW_RTS_KEY_PAUSE) { buttons |= KAW_RTS_LEFT; pressed |= KAW_RTS_LEFT; }
   } else {
-    int x = sx16(m16(s, M_X)) + sx16(dp_get(s, DP_CAMERA_X));
-    int y = sx16(m16(s, M_Y)) + sx16(dp_get(s, DP_CAMERA_Y));
+    int pcx, pcy;                                           /* (the picture's camera: where the click is on the map shown) */
+    kaw_picture_camera(s, &pcx, &pcy);
+    int x = sx16(m16(s, M_X)) + pcx;
+    int y = sx16(m16(s, M_Y)) + pcy;
     if (R.pressed & KAW_RTS_LEFT) select_at(s, x, y);
     else if (R.pressed & KAW_RTS_RIGHT) order_to(s, x, y);
     else if ((R.held & KAW_RTS_RIGHT) && R.aim_unit && R.aim_unit == dp_get(s, DP_LEADER) && catapult_builder(s, R.aim_unit)) {
@@ -719,7 +721,8 @@ void kaw_rts_frame(Snes *s) {
  * refused order is a kind 2 entry (a cross at x1 y1). Returns how many. */
 int kaw_rts_orders(Snes *s, int seg[][5], int max) {
   if (!R.on || !in_level(s)) return 0;
-  int cx = sx16(dp_get(s, DP_CAMERA_X)), cy = sx16(dp_get(s, DP_CAMERA_Y)), n = 0;
+  int cx, cy, n = 0;
+  kaw_picture_camera(s, &cx, &cy);                          /* (the picture's camera, not where it's heading) */
   for (int i = 0; i < R.norders && n < max; i++) {
     const Order *o = &R.orders[i];
     int px = sx16(obj(s, o->unit, OBJ_X)) + UNIT_MID, py = sx16(obj(s, o->unit, OBJ_Y)) + UNIT_FEET_Y;

@@ -46,7 +46,9 @@ static uint32_t rnd(void) { B.rng ^= B.rng << 13; B.rng ^= B.rng >> 17; B.rng ^=
 static float frand(float a, float b) { return a + (b - a) * (float)(rnd() & 0xFFFF) / 65535.0f; }
 
 static uint16_t tile_at(Snes *s, int c, int r) { return wram_get(s, W_LEVEL_MAP + (uint32_t)(r * MAP_COLS + c) * 2); }
+/* (drops are in objects' coordinates: the map pixel at the same point is 4 to the left) */
 static bool solid(Snes *s, int x, int y) {
+  x -= 4;
   if (x < 0 || y < 0 || x >= MAP_COLS * 8 || y >= MAP_ROWS * 8) return false;
   return wram_get(s, W_TILE_ATTR + ((tile_at(s, x >> 3, y >> 3) & 0x03FF) << 1)) & A_SOLID;
 }
@@ -101,6 +103,8 @@ static void stain_map(Snes *s, float x, float y, int cx, int cy, const Drop *p) 
   if (B.nst < MAX_STAINS) t = &B.st[B.nst++];
   else { t = &B.st[B.st_next]; B.st_next = (B.st_next + 1) % MAX_STAINS; }   /* (the oldest goes) */
   t->x = (int16_t)x; t->y = (int16_t)y;
+  cx -= 4;                                                     /* (the map pixel) */
+  if (cx < 0) cx = 0;
   t->cell = (uint16_t)((cy >> 3) * MAP_COLS + (cx >> 3));
   t->tile = tile_at(s, cx >> 3, cy >> 3);
   t->shade = p->shade; t->size = (uint8_t)(p->size + (rnd() % 3 == 0));   /* (a drop spreads a little where it lands) */
@@ -196,7 +200,8 @@ bool kaw_blood_on(void) { return B.on; }
  * the camera), above the status bar's top only; returns how many */
 int kaw_blood_dots(Snes *s, KawBloodDot *out, int max) {
   if (!B.installed || !B.on || !kaw_in_level(s)) return 0;
-  int cx = (int16_t)dp_get(s, DP_CAMERA_X), cy = (int16_t)dp_get(s, DP_CAMERA_Y), n = 0;
+  int cx, cy, n = 0;
+  kaw_picture_camera(s, &cx, &cy);                          /* (the picture's camera, not where it's heading) */
   for (int i = 0; i < B.nst && n < max; i++) {
     const Stain *t = &B.st[i];
     if (tile_at(s, t->cell % MAP_COLS, t->cell / MAP_COLS) != t->tile) continue;   /* (the tile changed: gone with it) */

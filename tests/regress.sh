@@ -155,6 +155,9 @@ if [ "$mode" != "--quick" ]; then
   attack="-k 2025:96:208:- -k 2030:96:208:L -k 2034:96:208:-"
   run archers_hold 300 $pf $recruit -e 2012:order:1995:1500:328 $attack -e 2100:list -e 2500:list -n 2501
   run archers_move 300 $pf $recruit $attack -k 2300:100:100:- -k 2302:100:100:R -k 2306:100:100:- -e 2900:list -n 2901
+  # what's drawn over the picture follows the picture's camera: a quick middle drag moves the
+  # game's camera at once, the picture two frames later; the order's target stays on its point
+  run overlay_pan 300 $pf -e 1620:order:091D:1900:330 -k 1700:200:90:M -k 1701:20:30:M -k 1720:20:30:- -n 1702
   # blood: one of the player's soldiers (third box) dies: the stains go up, some on his troop
   run blood_mine 300 $rts -k 1620:195:100:L -k 1624:195:100:- -k 1680:96:208:- -k 1700:96:208:L -k 1704:96:208:- -e 1999:peek:91D:1 -n 2100 -e 2000:kill:1995
   # an action chosen again is cancelled: the archers' attack (third box), the builders'
@@ -302,6 +305,7 @@ if [ "$mode" != "--quick" ]; then
   rts_check pf_home "^sandbox: order: 1995 to 1700 320 refused" "pathfinding: a unit going back to the tent took an order"
   rts_check archers_hold "^rts orders: 0" "archers: the attack didn't end the troop's order"
   rts_check pf_enemy "^blood: [0-9]+ drops, [1-9][0-9]+ stains" "blood: the enemy the king fought left no blood on the ground"
+  rts_check overlay_pan "^rts orders: 1 [0-9]+,129>108,129!" "overlays: the order's target moved with the game's camera before the picture did"
   rts_check blood_mine "^blood: [0-9]+ drops, [0-9]+ stains, [1-9][0-9]* on units" "blood: a soldier of the player's dying left none on his troop"
   rts_check archers_hold "^rts cancel box: 2" "archers: the attack's box isn't marked as the one that cancels"
   rts_check archers_again "^rts attacking: 0, volleys" "archers: the attack chosen again didn't stop it"
