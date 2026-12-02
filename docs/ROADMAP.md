@@ -171,7 +171,8 @@ Ideas gathered in December 2026, by theme. Nothing here is started yet;
 each says what "done" means. Suggested order: multi-select and control
 groups first (they change how the game plays most), then releases and the
 installable web app (sharing), then the editor's waves and troops (real
-level design).
+level design). Speed on phones (below) is the one most worth doing early if
+the game is played on a phone.
 
 ### Controls and strategy (mouse & keyboard, touch)
 
@@ -225,12 +226,35 @@ level design).
   and works offline (the ROM is already kept in the browser). *Done when*
   it opens from the home screen with no network.
 
+### Speed (phones)
+
+Measured in December 2026 (`gprof`, level 1, natives on): drawing the
+picture is about 82% of the time (the PPU's background layers 53%,
+combining the layers 24%), the CPU (interpreted and translated) under 10%,
+sound about 5%. 537 frames a second here; with the PPU drawing only the
+status bar lines, 1154; drawing nothing, 2363. On a phone ×2 isn't reached.
+
+- **Draw only the frames that are shown:** above ×1 several frames run per
+  screen refresh and only the last is seen; the others need no picture
+  (what drawing leaves for later, the zoom's capture of the PPU state and
+  the backdrop per line, still done). *Done when* ×2 costs about as much as
+  ×1 plus the game's own work.
+- **Draw only the status bar in the PPU when the zoomed view is on**
+  (widescreen or zoom: the view draws the level itself from the game's
+  data, and uses only the status bar from the PPU's frame). *Done when* the
+  web version at ×1 uses about half the time it does now.
+- **A faster background renderer:** a tile row at a time instead of a pixel
+  at a time, decoded tiles cached; helps every mode, faithful included.
+  *Done when* the frame hashes are unchanged and `render_bg` costs a
+  fraction of what it does.
+
 ### Faithfulness and the long-term goal
 
-- **More translated code** (milestone 3): every routine translated makes the
-  game faster (×8 runs at about ×5.5 on the web today) and less dependent on
-  the interpreter, towards running with no interpreter at all.
-  *Done when* milestone 3's own criteria are met ([TRANSLATION.md](TRANSLATION.md)).
+- **More translated code** (milestone 3): readable C instead of interpreted
+  machine code, towards running with no interpreter at all. It doesn't make
+  the game faster any more (measured December 2026: running the game's code
+  is under 10% of the time; see "Speed" below). *Done when* milestone 3's own
+  criteria are met ([TRANSLATION.md](TRANSLATION.md)).
 - **Original passwords:** decode the password format, so passwords from a
   real cartridge work, and the game can show the password for where you
   are. *Done when* every level's password from the original is accepted.
