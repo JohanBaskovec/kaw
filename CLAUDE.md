@@ -95,6 +95,7 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/game/level.c`, `kaw_level.h` | Custom levels: the level file, playing one (`docs/EDITOR.md`) |
 | `src/game/editor.c`, `kaw_editor.h` | The level editor: catalogue, editing a frozen level, its panels (a display list the front end draws) |
 | `src/game/lz.c` | The game's decompressor on the host (other levels' maps, for the editor's pieces) |
+| `src/game/blood.c` | Blood when enemies are hit and die: drops, stains on the map and units (an overlay the front end draws; `docs/ARCHITECTURE.md`) |
 | `src/game/sandbox.c` | Debugging sandbox: commands that change a running level (`kaw-headless -e`, `docs/SANDBOX.md`) |
 | `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/menus.cjs`, `web/rts.cjs`, `web/touch.cjs`, `web/editor.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |

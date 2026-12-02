@@ -13,7 +13,7 @@
  * x3, x5, x8), hold Tab = fast-forward (x3); with mouse & keyboard or touch,
  * the x3 / x5 / x8 buttons at the top left run the game at that speed while
  * held, F5 = music at normal speed / everything
- * sped up, F6 = widescreen on / off, mouse wheel or = / - = zoom in / out,
+ * sped up, F6 = widescreen on / off, F7 = blood on / off, mouse wheel or = / - = zoom in / out,
  * 0 = zoom back to normal, Esc = quit (desktop).
  * Widescreen (on by default) widens the view to the window's shape;
  * KAW_WIDE=off | fit | <pixels per side> sets it from the environment, and
@@ -214,6 +214,8 @@ EMSCRIPTEN_KEEPALIVE void kaw_web_speed_hold(int k) {
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_fast_forward(int on) { app.fast_forward = on != 0; }
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_music_normal(int on) { app.music_normal = on != 0; }
 EMSCRIPTEN_KEEPALIVE double kaw_web_frame_count(void) { return (double)app.frames_run; }   /* tests */
+EMSCRIPTEN_KEEPALIVE void kaw_web_set_blood(int on) { kaw_blood_set(on != 0); }
+EMSCRIPTEN_KEEPALIVE void kaw_web_test_blood(int obj) { if (app.running) kaw_blood_test_spray(app.snes, (uint16_t)obj); }   /* tests */
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_wide(int on) { if (!app.faithful) app.wide = on ? WIDE_FIT : WIDE_OFF; }
 /* before the game starts: the original game only (no extras) */
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_faithful(int on) { if (!app.running) app.faithful = on != 0; }
@@ -557,7 +559,7 @@ static void settings_save(void) {
           app.wide != WIDE_OFF, !app.music_normal, app.running ? (app.rts ? 2 : app.mouse_mode ? 1 : 0) : app.start_input,
           (SDL_GetWindowFlags(app.window) & SDL_WINDOW_FULLSCREEN) != 0);
   for (int i = 0; i < KAW_KEY_COUNT; i++) fprintf(f, "%s%d", i ? "," : "", (int)app.keys[i]);
-  fprintf(f, "\n");
+  fprintf(f, "\nblood=%d\n", kaw_blood_on());
   fclose(f);
 }
 static bool start_fullscreen;
@@ -575,6 +577,7 @@ static void settings_load(void) {
     const char *v = eq + 1;
     if (!SDL_strcmp(line, "widescreen")) app.wide = SDL_atoi(v) ? WIDE_FIT : WIDE_OFF;
     else if (!SDL_strcmp(line, "music_speeds_up")) app.music_normal = !SDL_atoi(v);
+    else if (!SDL_strcmp(line, "blood")) kaw_blood_set(SDL_atoi(v) != 0);
     else if (!SDL_strcmp(line, "mouse")) app.start_input = SDL_atoi(v);   /* the input: 0, 1, 2 */
     else if (!SDL_strcmp(line, "fullscreen")) start_fullscreen = SDL_atoi(v) != 0;
     else if (!SDL_strcmp(line, "keys")) {
@@ -1044,6 +1047,30 @@ static void draw_x(float cx, float cy, float a, float dot, float edge, Uint8 r, 
   SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_NONE);
 }
 
+/* blood (blood.c): the drops and stains, through the view, above the status bar */
+static void draw_blood(SDL_FRect fr, float par) {
+  static KawBloodDot dots[3000];
+  int n = app.running ? kaw_blood_dots(app.snes, dots, 3000) : 0;
+  if (!n) return;
+  static const Uint8 shade[4][3] = { { 176, 12, 14 }, { 204, 22, 20 }, { 138, 6, 10 }, { 226, 38, 30 } };
+  float s1 = fr.h / SNES_HEIGHT_MAX;
+  double fw = fr.w / (s1 * par), z = app.view_on ? app.zoom : 1.0;
+  SDL_Rect clip = { (int)fr.x, (int)fr.y, (int)fr.w + 1, (int)((KAW_HUD_TOP - 1) * s1) };
+  SDL_SetRenderClipRect(app.renderer, &clip);
+  for (int i = 0; i < n; i++) {
+    double fx, fy;
+    if (app.view_on) { fx = (dots[i].x - app.view_gx0) * z; fy = (dots[i].y - app.view_gy0) * z; }
+    else { fx = dots[i].x + (fw - SNES_WIDTH) / 2; fy = dots[i].y; }
+    float w = (float)(dots[i].size * z * s1 * par), h = (float)(dots[i].size * z * s1);
+    SDL_FRect d = { fr.x + (float)(fx * s1 * par), fr.y + (float)(fy * s1), w, h };
+    if (d.x + w < fr.x || d.y + h < fr.y || d.x > fr.x + fr.w || d.y > fr.y + fr.h) continue;
+    const Uint8 *c = shade[dots[i].shade & 3];
+    SDL_SetRenderDrawColor(app.renderer, c[0], c[1], c[2], 255);
+    SDL_RenderFillRect(app.renderer, &d);
+  }
+  SDL_SetRenderClipRect(app.renderer, NULL);
+}
+
 /* the status bar box whose action the troop has chosen gets a red cross:
  * pressed again, it cancels the action (kaw_action_cancel_box). The status
  * bar is the frame's bottom 256 x 239 columns, centred; boxes 32 apart from
@@ -1176,7 +1203,7 @@ static void draw_frame(void) {
     bool zoomed = zoom_step(ddt) && (edit || app.wide != WIDE_OFF || app.zoom != 1.0f || app.zoom_target != 1.0f);
     if (zoomed) draw_zoomed(dst, par, !edit);
     else { SDL_RenderTexture(app.renderer, app.texture, &src, &dst); kaw_mouse_view(app.snes, false, 0, 0, 1, 0); app.view_on = false; }
-    if (!edit) { draw_order(dst, par); draw_cancel_cross(dst, par); draw_speed_buttons(dst); }
+    if (!edit) { draw_blood(dst, par); draw_order(dst, par); draw_cancel_cross(dst, par); draw_speed_buttons(dst); }
     else {
       app.speed_shown = false;
       kaw_editor_view(app.snes, app.view_on ? app.view_gx0 : 0, app.view_on ? app.view_gy0 : 0, app.view_on ? app.zoom : 0,
@@ -1367,6 +1394,11 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
       app.notice_until = SDL_GetTicksNS() + 2000000000ull;
     }
     if (e->key.scancode == SDL_SCANCODE_F6 && !app.faithful) { app.wide = app.wide ? WIDE_OFF : WIDE_FIT; settings_save(); }
+    if (e->key.scancode == SDL_SCANCODE_F7 && !app.faithful) {
+      kaw_blood_set(!kaw_blood_on());
+      show_message(kaw_blood_on() ? "Blood on" : "Blood off", 2);
+      settings_save();
+    }
     if (!key_mapped(e->key.scancode)) {          /* zoom keys, unless mapped to a button */
       if (e->key.scancode == SDL_SCANCODE_EQUALS || e->key.scancode == SDL_SCANCODE_KP_PLUS) zoom_by(1.25f);
       if (e->key.scancode == SDL_SCANCODE_MINUS || e->key.scancode == SDL_SCANCODE_KP_MINUS) zoom_by(0.8f);

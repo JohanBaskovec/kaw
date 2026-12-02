@@ -157,6 +157,21 @@ These are hard requirements from the start (also listed in `CLAUDE.md`):
 Storage on the web: ROM, saves and settings live in browser storage (IndexedDB).
 Custom levels are downloaded and uploaded as files.
 
+## Blood (done)
+
+Enhanced mode only, on by default (web toolbar "Blood", desktop F7, saved).
+`src/game/blood.c` watches enemy soldiers each game step (from `home.c`'s
+step hook, `0E:8236`): health (`$36`) going down is a hit (9 + 3 per point
+lost, at most 26 drops), the death handler (`0E:9E04`) a death (56). Drops
+fly away from the nearest of the player's units, fall, and become stains:
+on a solid map tile (attributes `$0107`) for the rest of the level (it goes
+if that tile changes: a bridge burnt, a door broken), or on a unit they hit
+(it moves and turns with it; gone with the unit). At most 1600 map stains
+(the oldest go), 14 per unit. It only reads the game's memory, so the game
+plays exactly the same; the front end draws the dots (`kaw_blood_dots`, game
+screen coordinates) through the view, above the status bar. Forgotten when a
+level loads (`0D:E407`). `kaw-headless -b` draws them on its screenshots.
+
 ## Level editor
 
 - Built into the game as a mode, so it reuses the renderer and the mouse input.

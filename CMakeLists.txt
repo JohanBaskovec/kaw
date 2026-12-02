@@ -62,7 +62,7 @@ add_library(kaw_game STATIC
   src/game/path.c
   src/game/level.c
   src/game/lz.c
-  src/game/home.c
+  src/game/home.c src/game/blood.c
   src/game/editor.c
   src/game/camera.c
   src/game/wide.c

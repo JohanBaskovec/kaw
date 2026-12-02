@@ -118,6 +118,7 @@ static void on_step(Snes *s, void *user) {
   if (s->in_shadow || dp_get(s, DP_VBLANK) != 0x8045) return;   /* (in a level) */
   kaw_rts_ghost_step(s);
   kaw_rts_attack_step(s);
+  kaw_blood_step(s);
 }
 
 /* archers' attack (0E:854C, X = a unit of the troop, $0A = the angle): held in rts.c */
@@ -132,6 +133,7 @@ static void on_map_loaded(Snes *s, void *user) {
   (void)user;
   if (s->in_shadow) return;
   kaw_rts_level_reset();
+  kaw_blood_reset();
 }
 
 /* An action chosen again cancels it (enhanced): the troop's chosen action
@@ -179,6 +181,7 @@ int kaw_action_cancel_box(Snes *s) {
 
 void kaw_home_install(Snes *s) {
   installed = true;
+  kaw_blood_install();
   snes_set_exec_hook(s, CODE_ACTION, on_action, NULL);
   snes_set_native(s, CODE_GO_HOME, kaw_home_action, "go_home", SNES_NATIVE_RTS | SNES_NATIVE_ALWAYS);
   snes_set_exec_hook(s, CODE_GAME_STEP, on_step, NULL);

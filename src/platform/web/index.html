@@ -43,7 +43,7 @@
   .file input { display: none; }
   .msg { color: #f0a59c; min-height: 1.5em; }
   .faithful-opt { display: inline-flex; gap: 8px; align-items: center; font-size: 0.9rem; color: #c9c1b3; cursor: pointer; max-width: 30rem; }
-  body.faithful .wide-opt, body.faithful .zoom-opt, body.faithful .rts-opt { display: none; }
+  body.faithful .wide-opt, body.faithful .zoom-opt, body.faithful .rts-opt, body.faithful .blood-opt { display: none; }
 
   /* ---- toolbar: speed, music, full screen (all devices) ---- */
   .toolbar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-top: 12px; color: var(--muted); font-size: 0.93rem; }
@@ -177,6 +177,7 @@
     </span>
     <label><input type="checkbox" id="music" checked> Music at normal speed</label>
     <label class="wide-opt"><input type="checkbox" id="wide" checked> Widescreen</label>
+    <label class="blood-opt" title="Blood when enemies are hit and die: it stays where it lands (the ground, walls, units)"><input type="checkbox" id="blood" checked> Blood</label>
     <label class="mouse-opt" title="Joypad: keyboard or gamepad. SNES Mouse: the original mouse (click the game to use it; Esc releases the pointer). Mouse &amp; keyboard: like a strategy game on a computer (left click selects, right click moves, WASD scrolls). Touch (phones and tablets): tap selects, long press moves, drag scrolls, pinch zooms.">Input
       <select id="input"><option value="0">Joypad</option><option value="1">SNES Mouse</option><option value="2" class="rts-opt">Mouse &amp; keyboard</option></select></label>
     <span class="zoom-opt">Zoom</span>
@@ -224,7 +225,7 @@
         <li><kbd>Z</kbd> B · <kbd>X</kbd> A · <kbd>A</kbd> Y · <kbd>S</kbd> X · <kbd>Q</kbd>/<kbd>W</kbd> L/R</li>
         <li><b>Options</b> in the game's main menu: widescreen, zoom, full screen, input, music speed, keys.
           <kbd>Start</kbd> in a level opens the pause menu.</li>
-        <li>Hold <kbd>Tab</kbd> to fast-forward · <kbd>F4</kbd> speed · <kbd>F6</kbd> widescreen · <kbd>F11</kbd> full screen</li>
+        <li>Hold <kbd>Tab</kbd> to fast-forward · <kbd>F4</kbd> speed · <kbd>F6</kbd> widescreen · <kbd>F7</kbd> blood · <kbd>F11</kbd> full screen</li>
         <li>Mouse &amp; keyboard or Touch: hold <b>x3</b> <b>x5</b> <b>x8</b> at the top left of the game to speed it up while held.
           Choose a troop's action again to cancel it (a red cross marks the action that's on).</li>
         <li>Mouse wheel, <kbd>+</kbd>/<kbd>−</kbd> or pinch to zoom · <kbd>0</kbd> normal size</li>
@@ -350,7 +351,7 @@
 
   // ---- speed / music / full screen ----
   const speedButtons = Array.from(document.querySelectorAll("#speed button"));
-  const music = $("music"), wide = $("wide"), input = $("input");
+  const music = $("music"), wide = $("wide"), input = $("input"), blood = $("blood");
   const isTouch = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window || navigator.maxTouchPoints > 0;
   if (isTouch) {                    // no pointer lock on a phone: no SNES Mouse; the third input is "Touch"
     const o = input.querySelector('option[value="1"]'); if (o) o.remove();
@@ -359,6 +360,7 @@
   let speed = parseInt(store.get("speed", "10"), 10) || 10;
   music.checked = store.get("music", "1") === "1";
   wide.checked = store.get("wide", "1") === "1";
+  blood.checked = store.get("blood", "1") === "1";
   input.value = store.get("input", store.get("mouse", "0") === "1" ? "1" : "0");   /* ("mouse": before the choice had three values) */
   if (isTouch && input.value !== "2") input.value = "0";
   function applySettings() {
@@ -368,6 +370,7 @@
     Module._kaw_web_set_speed(speed);
     Module._kaw_web_set_music_normal(music.checked ? 1 : 0);
     Module._kaw_web_set_wide(wide.checked ? 1 : 0);
+    Module._kaw_web_set_blood(blood.checked ? 1 : 0);
     if (document.body.classList.contains("faithful") && input.value === "2") input.value = isTouch ? "0" : "1";   /* (the original game only: no mouse & keyboard) */
     document.body.classList.toggle("touch-rts", isTouch && input.value === "2");
     Module._kaw_web_set_touch(isTouch ? 1 : 0);
@@ -379,6 +382,7 @@
   }));
   music.addEventListener("change", () => { store.set("music", music.checked ? "1" : "0"); applySettings(); canvas.focus(); });
   wide.addEventListener("change", () => { store.set("wide", wide.checked ? "1" : "0"); applySettings(); canvas.focus(); });
+  blood.addEventListener("change", () => { store.set("blood", blood.checked ? "1" : "0"); applySettings(); canvas.focus(); });
   input.addEventListener("change", () => { store.set("input", input.value); applySettings(); canvas.focus(); });
 
   // ---- the SNES Mouse: a click on the game captures the pointer (pointer

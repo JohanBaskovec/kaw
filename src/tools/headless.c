@@ -4,6 +4,7 @@
  *   kaw-headless ROM [options]
  *     -n FRAMES          frames to run (default 600)
  *     -s FRAME:PATH.png  save a screenshot after FRAME (repeatable)
+ *     -b                 draw the blood (blood.c) on those screenshots
  *     -t PATH            write a CPU trace (one line per instruction)
  *     -T N               stop tracing after N instructions
  *     -H ADDR            start the trace only when the instruction at ADDR
@@ -165,7 +166,7 @@ int main(int argc, char **argv) {
   struct { int frame; char cmd[96]; } sandbox[64];
   int nsandbox = 0;
   unsigned long hook_addr = 0;
-  int wide = 0, state_hash = 0;
+  int wide = 0, state_hash = 0, blood_shots = 0;
   float mouse_view = 0;           /* -V */
   int dump_frame = 0; const char *dump_path = NULL;
   int menus = 0, getin = 0;
@@ -188,6 +189,7 @@ int main(int argc, char **argv) {
     } else if (!strcmp(argv[i], "-t") && i + 1 < argc) trace_file = fopen(argv[++i], "w");
     else if (!strcmp(argv[i], "-T") && i + 1 < argc) trace_left = atol(argv[++i]);
     else if (!strcmp(argv[i], "-W") && i + 1 < argc) wide = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "-b")) blood_shots = 1;
     else if (!strcmp(argv[i], "-V") && i + 1 < argc) mouse_view = (float)atof(argv[++i]);
     else if (!strcmp(argv[i], "-S")) state_hash = 1;
     else if (!strcmp(argv[i], "-O")) menus = 1;
@@ -444,6 +446,20 @@ int main(int argc, char **argv) {
     for (int k = 0; k < nshots; k++) {
       if (shots[k].frame == fr) {
         { int ww; const uint32_t *fb = snes_wide_framebuffer(s, &ww);
+          if (blood_shots) {                       /* -b: the blood drawn on it, as the front ends do (1 pixel each) */
+            static uint32_t img[(SNES_WIDTH + 2 * SNES_WIDE_MAX) * SNES_HEIGHT_MAX];
+            static KawBloodDot dots[3000];
+            static const uint32_t shade[4] = { 0xB00C0E, 0xCC1614, 0x8A060A, 0xE2261E };
+            memcpy(img, fb, (size_t)ww * SNES_HEIGHT_MAX * 4);
+            int nd = kaw_blood_dots(s, dots, 3000);
+            for (int i = 0; i < nd; i++)
+              for (int dy = 0; dy < dots[i].size; dy++)
+                for (int dx = 0; dx < dots[i].size; dx++) {
+                  int x = dots[i].x + dx + (ww - SNES_WIDTH) / 2, y = dots[i].y + dy - 1;
+                  if (x >= 0 && x < ww && y >= 0 && y < 0xA8) img[y * ww + x] = shade[dots[i].shade & 3];
+                }
+            fb = img;
+          }
           png_write_xrgb(shots[k].path, fb, ww, SNES_HEIGHT_MAX); }
       }
     }
@@ -491,6 +507,7 @@ int main(int argc, char **argv) {
     printf("rts ghosts: %d\n", kaw_rts_ghosts());
     printf("rts attacking: %d, volleys %d\n", kaw_rts_attacking(), kaw_rts_volleys());
     printf("rts cancel box: %d\n", kaw_action_cancel_box(s));
+    { int bd, bs, bu; kaw_blood_counts(&bd, &bs, &bu); printf("blood: %d drops, %d stains, %d on units\n", bd, bs, bu); }
     printf("rts orders: %d", np);
     for (int i = 0; i < np; i++) printf(" %d,%d>%d,%d%s", seg[i][0], seg[i][1], seg[i][2], seg[i][3], seg[i][4] == 1 ? "!" : seg[i][4] == 2 ? "x" : "");
     printf("\n");

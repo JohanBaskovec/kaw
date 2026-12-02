@@ -31,7 +31,8 @@ Speed: F4 cycles ×1 → ×1.5 → ×2 → ×3 → ×5 → ×8 (the web page's t
 same), hold Tab to fast-forward (×3). With mouse & keyboard or touch, the ×3 / ×5
 / ×8 buttons at the frame's top left (in a level) run the game at that speed
 while held (a mouse button or a finger on one; it doesn't reach the game), and
-back to the chosen speed when let go. By default
+back to the chosen speed when let go. F7 turns blood on / off (enhanced mode:
+enemies bleed when hit and the stains stay; `docs/ARCHITECTURE.md`). By default
 the music keeps its normal tempo while the game runs faster; F5 switches to
 "everything sped up" (music and effects faster and higher-pitched). At ×1,
 timing is exactly the original.

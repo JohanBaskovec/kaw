@@ -299,6 +299,7 @@ if [ "$mode" != "--quick" ]; then
   rts_check pf_home "^rts orders: 0" "pathfinding: the order of a troop sent back to the tent didn't end"
   rts_check pf_home "^sandbox: order: 1995 to 1700 320 refused" "pathfinding: a unit going back to the tent took an order"
   rts_check archers_hold "^rts orders: 0" "archers: the attack didn't end the troop's order"
+  rts_check pf_enemy "^blood: [0-9]+ drops, [1-9][0-9]+ stains" "blood: the enemy the king fought left no blood on the ground"
   rts_check archers_hold "^rts cancel box: 2" "archers: the attack's box isn't marked as the one that cancels"
   rts_check archers_again "^rts attacking: 0, volleys" "archers: the attack chosen again didn't stop it"
   rts_check archers_again "^rts cancel box: -1" "archers: a box is still marked after the attack stopped"

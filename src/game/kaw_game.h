@@ -79,6 +79,17 @@ int kaw_rts_volleys(void);                             /* volleys started again 
 int kaw_rts_attack_box(uint16_t g);                    /* the box of the attack troop g holds, or -1 */
 void kaw_rts_attack_stop(uint16_t g);
 int kaw_action_cancel_box(Snes *s);                     /* the status bar box (0-6) whose action pressing cancels, or -1 */
+/* blood (blood.c, enhanced): drops when enemies are hit and die, stains where
+ * they land (the map, units); the front end draws them (game screen coordinates) */
+typedef struct { int16_t x, y; uint8_t size, shade; } KawBloodDot;
+int kaw_blood_dots(Snes *s, KawBloodDot *out, int max);
+void kaw_blood_set(bool on);
+bool kaw_blood_on(void);
+void kaw_blood_install(void);
+void kaw_blood_step(Snes *s);
+void kaw_blood_reset(void);
+void kaw_blood_counts(int *drops, int *stains, int *on_units);   /* (tests) */
+void kaw_blood_test_spray(Snes *s, uint16_t obj);                 /* (tests) */
 int kaw_rts_ghosts(void);                              /* how many are on their way (tests) */
 int kaw_rts_order_unit(Snes *s, uint16_t unit, int wx, int wy);    /* (sandbox: a right click's order: 1, none 0, -1 RTS off) */
 bool kaw_rts_walk_unit(Snes *s, uint16_t unit, int d);              /* (sandbox: the game's walk command) */
