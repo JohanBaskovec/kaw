@@ -257,12 +257,18 @@ static void cmd_path(Snes *s, uint16_t o, int px, int py) {
   static KawPathNode route[1024];
   int sc, sr, gc, gr;
   if (o < W_OBJ_POOL || o >= 0x1C7D) { say("path: %04X isn't an object", o); return; }
+  bool free = false;
   if (!kaw_path_unit_node(s, (int16_t)obj_get(s, o, OBJ_X), (int16_t)obj_get(s, o, OBJ_Y), &sc, &sr)) {
-    say("path: %04X isn't standing anywhere (falling, climbing?)", o); return;
+    if (obj_get(s, o, OBJ_MOVE) & 0x3000) { say("path: %04X isn't standing anywhere (falling, climbing?)", o); return; }
+    sc = ((int16_t)obj_get(s, o, OBJ_X) + 4) >> 3; sr = ((int16_t)obj_get(s, o, OBJ_Y) + 16) >> 3;   /* (as rts.c: from where it hangs) */
+    free = true;
+    say("path: %04X isn't on the map's ground: from (%d,%d) as if it stood there", o, sc * 8, sr * 8);
   }
   if (!kaw_path_snap(s, px, py, &gc, &gr)) { say("path: nowhere to stand at %d %d: refused", px, py); return; }
   int flags = kaw_path_troop_flags(s, o);
+  if (free) kaw_path_set_free_start(sc, sr);
   int n = kaw_path_find(s, sc, sr, gc, gr, route, 1024, flags);
+  if (free) kaw_path_set_free_start(-1, -1);
   if (!n) { say("path: no way from (%d,%d) to (%d,%d): refused", sc, sr, gc, gr); return; }
   static const char *const moves[] = { "walk", "drop", "up", "down", "fill" };
   char line[200];

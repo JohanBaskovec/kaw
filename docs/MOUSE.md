@@ -261,7 +261,9 @@ default.
   the tent, a troop, the king, a right click and its path drawn then gone,
   A, Space, a middle drag, no context menu).
   The minimap: `tests/web/rts.cjs` clicks its left end and the camera
-  goes to the level's left limit; `info_*` in `tests/regress.sh` check the
+  goes to the level's left limit; scrolled up past the level's top, the
+  view goes on up into the minimap's room and Space brings it back;
+  `info_*` in `tests/regress.sh` check the
   troop sizes (5/5, 4/5 after a death, none for a troop of one), a health
   bar at a third and the minimap's size.
   Builders placing what they build: `build_*`, `barrels_*`, `doors_*` and

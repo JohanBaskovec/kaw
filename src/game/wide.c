@@ -55,6 +55,8 @@ typedef struct {
   bool hud_render;              /* drawing the status bar top for zoom */
   int a0, a4;                   /* dp $A0/$A4 at that upload */
   int left, right;              /* the level's horizontal extent (camera limits $55, $57 + 256) */
+  double lift;                  /* the view raised above the camera's top limit (kaw_zoom_lift) */
+  double view_fw, view_zoom;    /* the last view's frame width and zoom (kaw_zoom_view) */
   uint8_t map[MAP_W * MAP_H * 2];
   Spr pending[MAX_SPRITES];     /* collected after the sprite pass */
   int npending;
@@ -380,6 +382,21 @@ void kaw_zoom_bounds(Snes *s, int *x0, int *x1, int *y0, int *y1) {
   *y1 = MAP_H * 8;
 }
 
+/* the minimap's room above the level: from the camera's top limit (16 rows
+ * above the map), as far up as the minimap reaches down at this zoom */
+static double top_room(Snes *s, double fw, double zoom) {
+  double room = kaw_info_minimap_cover(s, fw) / zoom - 16;
+  return room < 0 ? 0 : room;
+}
+
+void kaw_zoom_lift(Snes *s, double lift) {
+  if (!g_wide) return;
+  double room = top_room(s, g_wide->view_fw > 0 ? g_wide->view_fw : SNES_WIDTH, g_wide->view_zoom > 0 ? g_wide->view_zoom : 1);
+  g_wide->lift = lift < 0 ? 0 : lift > room ? room : lift;
+}
+
+double kaw_zoom_lifted(Snes *s) { (void)s; return g_wide ? g_wide->lift : 0; }
+
 void kaw_zoom_camera(Snes *s, int *x, int *y) {
   (void)s;
   if (x) *x = g_wide ? g_wide->a0 - 4 : 0;
@@ -441,15 +458,24 @@ void kaw_zoom_view(Snes *s, double zoom, double camx, double camy, double fw, do
   }
   double w = fw / zoom;                                   /* view size in game pixels */
   double hud = (KAW_HUD_TOP - 1) / zoom;                  /* rows above the status bar */
+  double room = top_room(s, fw, zoom), lift = 0;
+  if (g_wide) {
+    g_wide->view_fw = fw; g_wide->view_zoom = zoom;
+    if ((int16_t)wr16(s, DP_CAMERA_Y) > by0) g_wide->lift = 0;   /* (the camera left its top limit) */
+    if (g_wide->lift > room) g_wide->lift = room;
+    lift = g_wide->lift;
+  }
   /* at zoom 1 the frame's left edge is (fw - 256) / 2 left of the game's column 0 */
   double left1 = camx - (fw - SNES_WIDTH) / 2;
   double mx0 = ax - (ax - left1) / zoom, my0 = ay - (ay - camy) / zoom;
   if (w >= bx1 - bx0) mx0 = (bx0 + bx1) / 2.0 - w / 2;
   else if (mx0 < bx0) mx0 = bx0;
   else if (mx0 + w > bx1) mx0 = bx1 - w;
-  if (hud >= by1 - by0) my0 = (by0 + by1) / 2.0 - hud / 2;
-  else if (my0 < by0) my0 = by0;
+  double top = by0 - room;
+  if (hud >= by1 - top) my0 = (top + by1) / 2.0 - hud / 2;
+  else if (my0 < top) my0 = top;
   else if (my0 + hud > by1) my0 = by1 - hud;
+  if (lift > 0) { my0 -= lift; if (my0 < top) my0 = top; }
   *gx0 = mx0 - cx;
   *gy0 = my0 - cy;
 }

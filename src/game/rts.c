@@ -61,6 +61,7 @@ typedef struct {
   int n, at;                    /* the route; the node it's at (or last passed) */
   int last_x, last_y, still, replans, check;
   bool ghost;                      /* a unit sent home (home.c): no troop, no red cross, gone when it fails */
+  bool free_start;                 /* planned from where it hangs (not on the map's ground): it steps off first */
   int wait, age;
 } Order;
 #define MAX_ORDERS 16
@@ -188,6 +189,7 @@ static void command(Snes *s, uint16_t leader, uint16_t addr) {
 
 static void camera_follow_leader(Snes *s) {
   R.free_camera = false;
+  kaw_zoom_lift(s, 0);
   uint16_t mode = nat_r16(s, CAMERA_MODE);
   if (mode == 6 || mode == 7) nat_w16(s, CAMERA_MODE, 1);
 }
@@ -348,10 +350,21 @@ static void aim_step(Snes *s, uint16_t u, int wy) {
  * the order waits while it knocks, and once the door breaks the troop goes
  * home, as in the original (0E:DEA0: the ram is used up). */
 static bool plan(Snes *s, Order *o) {
-  int c, r;
-  if (!kaw_path_unit_node(s, sx16(obj(s, o->unit, OBJ_X)), sx16(obj(s, o->unit, OBJ_Y)), &c, &r)) return false;
+  int c, r, x = sx16(obj(s, o->unit, OBJ_X)), y = sx16(obj(s, o->unit, OBJ_Y));
   o->flags = o->ghost ? 0 : kaw_path_troop_flags(s, o->unit);
-  o->at = 0; o->check = 0;
+  o->at = 0; o->check = 0; o->free_start = false;
+  if (!kaw_path_unit_node(s, x, y, &c, &r)) {
+    /* not on the map's ground: hanging from a moving hook (the caverns),
+     * carried... (not falling: that lands first) the route starts where it
+     * is, as if it stood there: it steps off to the next place */
+    if (o->ghost || (obj(s, o->unit, OBJ_MOVE) & 0x3000) || obj(s, o->unit, OBJ_HANDLER) == 0x87F5) return false;   /* (falling, climbing) */
+    c = (x + 4) >> 3; r = (y + 16) >> 3;
+    kaw_path_set_free_start(c, r);
+    o->n = kaw_path_find(s, c, r, o->gc, o->gr, o->route, MAX_ROUTE, o->flags);
+    kaw_path_set_free_start(-1, -1);
+    o->free_start = o->n > 1;
+    return o->n > 1;
+  }
   o->n = kaw_path_find(s, c, r, o->gc, o->gr, o->route, MAX_ROUTE, o->flags);
   return o->n > 0;
 }
@@ -540,7 +553,18 @@ static bool order_exec(Snes *s, Order *o) {
   }
   if (climbing || falling) return true;
   int c, r;
-  if (!kaw_path_unit_node(s, x, y, &c, &r)) return true;    /* (between places, in the hurt pause...) */
+  if (!kaw_path_unit_node(s, x, y, &c, &r)) {
+    if (o->free_start && o->at == 0) {                      /* off the map's ground: step off towards the next place */
+      if (obj(s, u, OBJ_HANDLER) == 0xBA38) set_intent(s, u, false);   /* (carried by a hook, 0E:BA38: up / down lets go) */
+      else {
+        int col = (x + 4) >> 3, d = o->route[1].c > col ? 1 : o->route[1].c < col ? -1 : (facing_right(s, u) ? 1 : -1);
+        clear_intent(s, u);
+        if (!walking_way(s, u, d)) walk_way(s, u, d);
+      }
+    }
+    return true;                                            /* (between places, in the hurt pause...) */
+  }
+  if (o->free_start) { o->free_start = false; o->at = 1; } /* (on the ground now: the route from its second place) */
   int j = -1;
   for (int k = o->at; k < o->n; k++) if (o->route[k].c == c && o->route[k].r == r) { j = k; break; }
   if (j < 0) {
@@ -551,7 +575,7 @@ static bool order_exec(Snes *s, Order *o) {
     }
   }
   o->at = j;
-  if (++o->check >= CHECK_EVERY) {                          /* the map changes (a bridge burnt, a trapdoor open) */
+  if (!o->free_start && ++o->check >= CHECK_EVERY) {                          /* the map changes (a bridge burnt, a trapdoor open) */
     o->check = 0;
     if (!kaw_path_still_valid(s, o->route + o->at, o->n - o->at, o->flags)) {
       halt_unit(s, u);
@@ -712,7 +736,7 @@ int kaw_rts_attacking(void) { int n = 0; for (int i = 0; i < 8; i++) n += V[i].o
 static void camera_step(Snes *s) {
   if (R.keys_pressed & KAW_RTS_KEY_CENTER) camera_follow_leader(s);
   uint16_t mode = nat_r16(s, CAMERA_MODE);
-  if (mode == 2) { R.drag_x = R.drag_y = 0; R.free_camera = false; return; }   /* unit picking looks at the tent */
+  if (mode == 2) { R.drag_x = R.drag_y = 0; R.free_camera = false; kaw_zoom_lift(s, 0); return; }   /* unit picking looks at the tent */
   double zoom = kaw_mouse_view_zoom(s);
   double mx = -R.drag_x / zoom, my = -R.drag_y / zoom;
   R.drag_x = R.drag_y = 0;
@@ -730,11 +754,15 @@ static void camera_step(Snes *s) {
   int ix = (int)lround(mx), iy = (int)lround(my);
   if (ix || iy) R.free_camera = true;
   if (!R.free_camera) return;
+  /* above the top limit, the minimap's room (wide.c): down lowers it first */
+  double lift = kaw_zoom_lifted(s);
+  if (iy > 0 && lift > 0) { double t = iy < lift ? iy : lift; lift -= t; iy -= (int)ceil(t); if (iy < 0) iy = 0; }
   int cx = sx16(dp_get(s, DP_CAMERA_X)) + ix, cy = sx16(dp_get(s, DP_CAMERA_Y)) + iy;
   int x0 = sx16(dp_get(s, DP_LEVEL_MIN_X)), x1 = sx16(dp_get(s, DP_LEVEL_MAX_X));
   if (cx < x0) cx = x0;
   if (cx > x1) cx = x1;
-  if (cy < -16) cy = -16;
+  if (cy < -16) { lift += -16 - cy; cy = -16; }
+  kaw_zoom_lift(s, lift);
   if (cy > 0x14C) cy = 0x14C;
   dp_set(s, DP_CAMERA_X, (uint16_t)cx);
   dp_set(s, DP_CAMERA_Y, (uint16_t)cy);
@@ -750,6 +778,7 @@ void kaw_rts_look_at(Snes *s, int x, int y) {
   int x0 = sx16(dp_get(s, DP_LEVEL_MIN_X)), x1 = sx16(dp_get(s, DP_LEVEL_MAX_X));
   if (cx < x0) cx = x0;
   if (cx > x1) cx = x1;
+  kaw_zoom_lift(s, cy < -16 ? -16 - cy : 0);               /* (into the minimap's room) */
   if (cy < -16) cy = -16;
   if (cy > 0x14C) cy = 0x14C;
   R.free_camera = true;

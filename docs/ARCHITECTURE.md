@@ -212,6 +212,14 @@ each game step (from `home.c`'s step hook) and gives the front end:
   it. With mouse & keyboard or touch, a left press on it moves the camera
   there (`kaw_rts_look_at`: the free camera, as WASD), held it follows the
   pointer; the game doesn't get that press.
+- **Room for the minimap** (`kaw_zoom_lift`, `wide.c`): with the minimap
+  shown, the view may go above the camera's top limit (16 rows above the
+  map) far enough for the level's top to show below it. Zoomed out it does
+  so by itself; at other zooms the free camera scrolling up past the limit
+  (WASD, the screen edge, a minimap click) raises the view into that room,
+  down lowers it first, and it drops once the camera leaves its top limit
+  or follows the leader again (Space). Above the map there is only the sky
+  colour. The game's own camera and picture are unchanged.
 
 `kaw-headless -b` draws the bars and the minimap on its screenshots and
 prints `info:` (troop sizes, damaged bars, the minimap's size).

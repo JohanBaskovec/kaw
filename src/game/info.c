@@ -156,7 +156,8 @@ static void dot(KawMinimap *m, int x, int y, uint32_t c) { block(m, ((x + 4) >> 
 /* the level's map, a pixel a cell (columns c0.., rows r0..; a cell's map
  * pixel is 8 x its column, objects' x 4 to the right of that), with the
  * units and the tent on it */
-bool kaw_info_minimap(Snes *s, KawMinimap *m) {
+/* the minimap's cells: the level's columns, every row */
+static bool minimap_cells(Snes *s, KawMinimap *m) {
   if (!I.minimap || !shown(s)) return false;
   int x0, x1, y0, y1;
   kaw_zoom_bounds(s, &x0, &x1, &y0, &y1);
@@ -164,12 +165,34 @@ bool kaw_info_minimap(Snes *s, KawMinimap *m) {
   int c1 = (x1 + 7) >> 3;
   if (c1 > MAP_COLS) c1 = MAP_COLS;
   m->w = c1 - m->c0; m->h = MAP_ROWS;
-  if (m->w <= 0) return false;
+  return m->w > 0;
+}
+
+/* (the front end draws it at the frame's top right, this wide, a gap of 4
+ * and a border of 2 around it) */
+double kaw_info_minimap_width(double fw) {
+  double w = fw * 0.36;
+  return w < 90 ? 90 : w > 160 ? 160 : w;
+}
+
+static int mm_w, mm_h;                  /* the last minimap's size, at frame mm_frame */
+static uint64_t mm_frame;
+
+double kaw_info_minimap_cover(Snes *s, double fw) {
+  KawMinimap m;
+  if (!minimap_cells(s, &m)) return 0;
+  uint64_t f = snes_frame_count(s);
+  if (mm_w <= 0 || mm_frame + 2 < f || mm_frame > f) { if (!kaw_info_minimap(s, &m)) return 0; }
+  return 4 + kaw_info_minimap_width(fw) * mm_h / mm_w + 2 + 4;   /* (and 4 more below it) */
+}
+
+bool kaw_info_minimap(Snes *s, KawMinimap *m) {
+  if (!minimap_cells(s, m)) return false;
   /* the tiles' colours: worked out once the picture is fully bright */
   static uint16_t todo[TILE_WORDS];
   int n = 0;
   for (int r = 0; r < m->h; r++)
-    for (int c = m->c0; c < c1; c++) {
+    for (int c = m->c0; c < m->c0 + m->w; c++) {
       uint16_t w = map_word(s, c, r) & 0x1FFF;
       if (!I.have[w] && n < TILE_WORDS) { todo[n++] = w; I.have[w] = 2; }
     }
@@ -180,13 +203,13 @@ bool kaw_info_minimap(Snes *s, KawMinimap *m) {
   /* only the rows with something in them (and one either side) */
   int top = MAP_ROWS, bottom = -1;
   for (int r = 0; r < MAP_ROWS; r++)
-    for (int c = m->c0; c < c1; c++)
+    for (int c = m->c0; c < m->c0 + m->w; c++)
       if ((I.avg[map_word(s, c, r) & 0x1FFF] >> 24) >= 96) { if (r < top) top = r; bottom = r; break; }
   if (bottom < 0) return false;
   m->r0 = top > 0 ? top - 1 : 0;
   m->h = (bottom < MAP_ROWS - 1 ? bottom + 2 : MAP_ROWS) - m->r0;
   for (int r = 0; r < m->h; r++)
-    for (int c = m->c0; c < c1; c++) {
+    for (int c = m->c0; c < m->c0 + m->w; c++) {
       uint32_t a = I.avg[map_word(s, c, m->r0 + r) & 0x1FFF];
       I.img[r * m->w + (c - m->c0)] = (a >> 24) >= 96 ? (0xF0000000u | (a & 0xFFFFFF)) : 0xB0101820u;
     }
@@ -202,5 +225,6 @@ bool kaw_info_minimap(Snes *s, KawMinimap *m) {
     dot(m, sx16(obj_get(s, o, OBJ_X)), sx16(obj_get(s, o, OBJ_Y)), c);
   }
   m->px = I.img;
+  mm_w = m->w; mm_h = m->h; mm_frame = snes_frame_count(s);
   return true;
 }

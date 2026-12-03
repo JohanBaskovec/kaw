@@ -32,6 +32,13 @@ void kaw_zoom_bounds(Snes *s, int *x0, int *x1, int *y0, int *y1);
  * the leader and keeps the view inside the level (the part above the status
  * bar). Front ends and kaw-headless -Z use it alike. */
 void kaw_zoom_view(Snes *s, double zoom, double cx, double cy, double fw, double *gx0, double *gy0);
+/* Room above the level for the minimap (enhanced): with it shown, the view
+ * may go up past the camera's top limit far enough for the level's top to
+ * show below it: zoomed out by itself, otherwise by this lift (map pixels
+ * the view is raised by, kept within that room; the free camera, rts.c,
+ * sets it; dropped once the camera leaves its top limit). */
+void kaw_zoom_lift(Snes *s, double lift);
+double kaw_zoom_lifted(Snes *s);
 /* The SNES Mouse over the whole window (src/game/mouse.c): front ends call
  * this as they draw a frame: on = the zoomed view is drawn, with the view's
  * top-left gx0, gy0 (from kaw_zoom_view), the zoom and the frame width fw
@@ -105,6 +112,8 @@ typedef struct { int16_t x, y; uint8_t kind, a, b; } KawMark;          /* kind 0
 typedef struct { int c0, r0, w, h; const uint32_t *px; } KawMinimap;    /* a pixel a map cell from (c0, r0) */
 int kaw_info_marks(Snes *s, KawMark *out, int max);
 bool kaw_info_minimap(Snes *s, KawMinimap *m);
+double kaw_info_minimap_width(double fw);              /* its width in game pixels (at zoom 1) for a frame fw wide */
+double kaw_info_minimap_cover(Snes *s, double fw);     /* how far down from the frame's top it reaches (game pixels at zoom 1), 0 not shown */
 void kaw_info_set(bool minimap, bool unit_info);
 bool kaw_info_minimap_on(void);
 bool kaw_info_units_on(void);

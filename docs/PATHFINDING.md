@@ -244,6 +244,20 @@ untouched (this is only in the mouse & keyboard layer).
   walking on as soon as it closes: start moving while the bridge forms and
   the troop crosses right behind it. A trapdoor that opens under a unit
   still drops it (the planner doesn't time the openings).
+  Only kind 3 objects with the blinking floor's handler (`0E:9211`) are
+  trapdoors: sheep, catapults and other kind 3 objects aren't (they used to
+  be taken for closed-then-open floors, walls on the map; Real World 4's
+  sheep blocked every order; tested, `pf_sheep`).
+- **Moving hooks** (Cavern 1; tested, `pf_hook`): the hooks that carry units
+  across the cavern are kind 5 objects walking a grid (handler `0E:BA31`); a
+  unit on one has handler `0E:BA38` and isn't on the map's ground, so it
+  used to have no start node and every order was refused. Now a unit off
+  the ground (and not falling or climbing) plans from where it is, its own
+  place counted as ground (`kaw_path_set_free_start`); the first step lets
+  go: on a hook the up / down intent (`$0E` bits 14 / 15, which `BA38`
+  checks) drops the unit, which falls (it must land within the safe drop)
+  and follows the rest of the route. Riding the hook to somewhere else
+  isn't planned: jump off where it is.
 - **New troops** (tested, Training 1): once the troop's head is out of the
   tent (its handler leaves `0E:E38A`), it gets a quiet order (no red cross)
   to the first free place left of the tent's door, not on a trapdoor, and

@@ -69,7 +69,8 @@ static void find_traps(Snes *s) {
   uint16_t n = dp_get(s, DP_ACTIVE_COUNT2);
   for (uint16_t i = 2; i < n && i < 0x100 && ntraps < MAX_TRAPS; i += 2) {
     uint16_t o = wram_get(s, W_ACTIVE_LIST + i);
-    if (o < W_OBJ_POOL || o >= 0x1C7D || obj_get(s, o, OBJ_KIND) != 3) continue;
+    /* (kind 3 is also sheep, catapults...: a trapdoor has the blinking floor's handler, 0E:9211) */
+    if (o < W_OBJ_POOL || o >= 0x1C7D || obj_get(s, o, OBJ_KIND) != 3 || obj_get(s, o, OBJ_HANDLER) != 0x9211) continue;
     traps[ntraps][0] = (int16_t)obj_get(s, o, OBJ_X) >> 3;
     traps[ntraps][1] = (int16_t)obj_get(s, o, OBJ_Y) >> 3;
     ntraps++;
@@ -89,11 +90,18 @@ static uint16_t live_attr(int c, int r) {
   if (r >= ROWS) return 0;                      /* below the map: nothing (a fatal drop) */
   return wram_get(S, W_TILE_ATTR + ((tile(c, r) & 0x03FF) << 1));
 }
+static int Vc = -1, Vr = -1;                 /* a unit's own place counted as ground (kaw_path_set_free_start) */
 static uint16_t attr(int c, int r) {
+  if (c == Vc && r == Vr) return 0x0001;                 /* (plain ground: A_GROUND also has the deadly bit) */
   uint16_t a = live_attr(c, r);
   if (!(a & 0x0105) && ntraps && trap_cell(c, r)) a = 0x0001;   /* (an open trapdoor: ground when it closes) */
   return a;
 }
+
+/* (rts.c) plan from a unit that isn't on the map's ground (hanging from
+ * a moving hook in the caverns, carried...): its place (c, r) counts as
+ * ground until this is called again with -1, -1 */
+void kaw_path_set_free_start(int c, int r) { Vc = c; Vr = r; }
 
 /* the cell is a trapdoor's, open or closed */
 bool kaw_path_trap_cell(Snes *s, int c, int r) { S = s; find_traps(s); return trap_cell(c, r); }

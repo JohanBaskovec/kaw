@@ -296,6 +296,25 @@ const LEADER = 0xFC, CAM_X = 0x9E, CAM_MODE = 0x1646F, KING = 0x091D;
     }
   }
 
+  // room above the level for the minimap (wide.c kaw_zoom_lift): scrolled up past the camera's
+  // top limit (16 rows above the map), the view goes on up until the map's top shows below it
+  {
+    const top = () => page.evaluate(() => Module._kaw_web_view_top());
+    await page.mouse.move(...(await at(128, 100)));
+    await page.keyboard.down('w');
+    await page.waitForTimeout(5000);
+    await page.keyboard.up('w');
+    await page.waitForTimeout(400);
+    const up = await top(), cam = s16(await peek(0xA2));
+    await page.screenshot({ path: path.join(out, 'rts_top.png') });
+    await page.keyboard.press(' ');
+    await page.waitForTimeout(800);
+    const back = await top();
+    console.log(`scrolled up: camera y ${cam}, view top ${up.toFixed(0)}; back on the leader: view top ${back.toFixed(0)}`);
+    if (cam !== -16 || up > -30) fail('scrolling up didn\'t take the view above the level\'s top into the minimap\'s room');
+    if (back < -16) fail('back on the leader the view is still above the camera\'s top limit');
+  }
+
   // builders place what they build: the catapult's box shows its ghost under the pointer
   // (drawn over the map), a click places it, the troop walks there and builds it
   {

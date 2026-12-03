@@ -302,6 +302,7 @@ static void zoom_by(float f);
 EMSCRIPTEN_KEEPALIVE void kaw_web_zoom(int dir) { if (app.faithful) return; if (dir) zoom_by(dir > 0 ? 1.25f : 0.8f); else app.zoom_target = 1.0f; }
 EMSCRIPTEN_KEEPALIVE void kaw_web_zoom_scale(int milli) { zoom_by(milli / 1000.0f); }
 EMSCRIPTEN_KEEPALIVE double kaw_web_zoom_level(void) { return app.zoom; }
+EMSCRIPTEN_KEEPALIVE double kaw_web_view_top(void) { int cx, cy; kaw_zoom_camera(app.snes, &cx, &cy); return app.view_on ? app.view_gy0 + cy : cy; }   /* (tests: the view's top map row, pixels) */
 #else
 static void SDLCALL on_file_chosen(void *user, const char *const *files, int filter) {
   (void)user; (void)filter;
@@ -1272,7 +1273,7 @@ static void draw_info(SDL_FRect fr, float par) {
     SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
   }
   SDL_UpdateTexture(tex, NULL, mm.px, mm.w * 4);
-  float gw = (float)SDL_clamp(fw * 0.36, 90.0, 160.0);          /* game pixels wide */
+  float gw = (float)kaw_info_minimap_width(fw);                 /* game pixels wide */
   float w = gw * s1 * par, h = gw * s1 * mm.h / mm.w, gap = SDL_max(4 * s1, 6.0f);
   SDL_FRect d = { fr.x + fr.w - w - gap, fr.y + gap, w, h };
   SDL_FRect border = { d.x - 2, d.y - 2, d.w + 4, d.h + 4 };
@@ -1425,7 +1426,7 @@ static void draw_frame(void) {
     /* gameplay is drawn zoomable unless both widescreen and zoom are off
      * (then the original picture is shown as it is) */
     bool edit = editing();
-    bool zoomed = zoom_step(ddt) && (edit || app.wide != WIDE_OFF || app.zoom != 1.0f || app.zoom_target != 1.0f);
+    bool zoomed = zoom_step(ddt) && (edit || app.wide != WIDE_OFF || app.zoom != 1.0f || app.zoom_target != 1.0f || kaw_zoom_lifted(app.snes) > 0);
     if (zoomed) draw_zoomed(dst, par, !edit);
     else { SDL_RenderTexture(app.renderer, app.texture, &src, &dst); kaw_mouse_view(app.snes, false, 0, 0, 1, 0); app.view_on = false; }
     if (!edit) { draw_blood(dst, par); draw_info(dst, par); draw_ghosts(dst, par); draw_order(dst, par); draw_cancel_cross(dst, par); draw_speed_buttons(dst); }
@@ -1503,7 +1504,7 @@ static SDL_AppResult maybe_screenshot(void) {
 static void draw_lines(bool shown) {
   if (!shown) { snes_set_draw_lines(app.snes, 1, 0); return; }
   bool edit = editing();
-  bool zoomed = kaw_zoom_ready(app.snes) && (edit || app.wide != WIDE_OFF || app.zoom != 1.0f || app.zoom_target != 1.0f);
+  bool zoomed = kaw_zoom_ready(app.snes) && (edit || app.wide != WIDE_OFF || app.zoom != 1.0f || app.zoom_target != 1.0f || kaw_zoom_lifted(app.snes) > 0);
   if (!zoomed) snes_set_draw_lines(app.snes, 1, SNES_HEIGHT_MAX);
   else if (edit) snes_set_draw_lines(app.snes, 1, 0);
   else snes_set_draw_lines(app.snes, KAW_HUD_SPLIT, SNES_HEIGHT_MAX);

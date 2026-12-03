@@ -14,6 +14,7 @@ typedef struct { int16_t c, r; uint8_t move; } KawPathNode;          /* foot col
 
 bool kaw_path_standable(Snes *s, int c, int r);
 bool kaw_path_unit_node(Snes *s, int x, int y, int *c, int *r);
+void kaw_path_set_free_start(int c, int r);       /* the next plans start from (c, r) as if on ground (-1, -1: off) */
 bool kaw_path_snap(Snes *s, int px, int py, int *c, int *r);
 /* the route from (sc, sr) to (gc, gr): nodes, start included; 0 = none */
 int kaw_path_find(Snes *s, int sc, int sr, int gc, int gr, KawPathNode *out, int max, int flags);

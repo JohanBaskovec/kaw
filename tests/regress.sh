@@ -230,6 +230,12 @@ if [ "$mode" != "--quick" ]; then
   run blood_mine 300 $rts -k 1620:195:100:L -k 1624:195:100:- -k 1680:96:208:- -k 1700:96:208:L -k 1704:96:208:- -e 1999:peek:91D:1 -n 2100 -e 2000:kill:1995
   # blood isn't drawn over the screens after a level (lost here: outcome 1), the stains still kept
   run blood_end 300 $rts -e 1605:noenemies -e 1610:spawn:0504:1736:304 -e 1640:kill:1A8D -e 1700:poke:7F6465:1 -n 1900
+  # pathfinding: Real World 4's sheep (kind 3, like trapdoors: only the
+  # blinking floor's handler 0E:9211 is a trapdoor) aren't walls; Cavern 1's
+  # hook (0E:BA31 carries the king, handler 0E:BA38): an order from it lets
+  # go (the down intent), drops to the ground and walks to the point
+  run pf_sheep 300 -O -l 4 -G -K 1600 -k 1600:128:90:- -e 1605:noenemies -e 1700:path:091D:300:300 -n 1701
+  run pf_hook 300 -O -l 5 -G -K 1600 -k 1600:128:90:- -e 1605:noenemies -e 1700:move:091D:1288:166 -e 1700:walk:091D:0 -e 1750:order:091D:1240:190 -n 2200
   # unit info (info.c): a troop's size over its head, 5/5, then 4/5 when one
   # dies; none for a troop of one (the fifth box's units, class 4); health
   # bars, a builder's health set to 1 of 3 shows 85/255; the minimap
@@ -436,6 +442,9 @@ if [ "$mode" != "--quick" ]; then
   rts_check overlay_pan "^rts orders: 1 [0-9]+,129>108,129!" "overlays: the order's target moved with the game's camera before the picture did"
   rts_check blood_mine "^blood: [0-9]+ drops, [0-9]+ stains, [1-9][0-9]* on units" "blood: a soldier of the player's dying left none on his troop"
   rts_check blood_mine "^blood shown: [1-9]" "blood: none drawn over the level"
+  rts_check pf_sheep "^sandbox: path: [0-9]+ nodes: start\\(992,304\\)" "pathfinding: Real World 4's sheep block the way"
+  rts_check pf_hook "^rts units: 091D@12[23][0-9]\\b" "pathfinding: the king ordered off Cavern 1's hook didn't drop and walk to the point"
+  rts_check pf_hook "^rts orders: 0" "pathfinding: the order off Cavern 1's hook didn't finish"
   rts_check info_troop "^info: troops 5/5@189,114; [1-9][0-9]* health bars; minimap 256x57 from 0" "unit info: no 5/5 over the builders' head, or no health bars or minimap"
   rts_check info_hurt "^info: troops 4/5@" "unit info: the builders' size didn't go to 4/5 when one died"
   rts_check info_hurt "health bars.* 85@" "unit info: a builder at 1 of 3 health has no bar at a third"
