@@ -671,3 +671,263 @@ void kaw_barrel_init(Snes *s) {
   regs_leave(&r);
   nat_rtl(s);
 }
+
+/* ---- handlers (run by the object loop; X = the object, end at 0E:877D) ---- */
+
+static void next_object(Snes *s, Regs *r, uint8_t p) { regs_leave(r); s->cpu.p = p; jump_to(s, 0x0E877D); }
+static void sta_map(Regs *r, uint16_t at, uint16_t v) { wr_abs(r, at, 0, v); }
+
+/* 0E:DF67 (jsr): the tile in A also into the map's copy (7F:670B + Y -
+ * $2000); A, X kept */
+void kaw_map_copy_put(Snes *s) {
+  Regs r = regs_enter(s);
+  uint16_t a0 = r.a, x0 = r.x;
+  op_lda(&r, r.y); op_sec(&r); op_sbc(&r, 0x2000); op_tax(&r);
+  op_lda(&r, a0);
+  nat_w16(s, (0x7F670Bu + r.x) & 0xFFFFFF, r.a);
+  op_ldx(&r, x0);
+  regs_leave(&r);
+  nat_rts(s);
+}
+
+/* 0E:D73D / D735 (jsr) and D731 (jsl): a unit's working animation (its
+ * type's part list from 7E:F228, timer $20 / $E0), $32 = 0 / $20 */
+static void work_anim(Regs *r, uint16_t draw) {
+  wr_f(r, r->x, OBJ_DRAW, draw);
+  op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF);
+  uint16_t x0 = r->x;
+  op_tax(r);
+  op_lda(r, nat_r16(r->s, 0x7EF228u + r->x));
+  op_ldx(r, x0);
+  wr_f(r, r->x, OBJ_PARTS, r->a);
+  op_lda(r, 0x0020); wr_f(r, r->x, OBJ_ANIM_STEP, r->a);
+  op_lda(r, 0x00E0); wr_f(r, r->x, OBJ_ANIM_PERIOD, r->a);
+  wr_f(r, r->x, OBJ_ANIM_TIME, 0);
+}
+void kaw_work_anim(Snes *s) { Regs r = regs_enter(s); work_anim(&r, 0); regs_leave(&r); nat_rts(s); }
+void kaw_work_anim_drawn(Snes *s) { Regs r = regs_enter(s); op_lda(&r, 0x0020); work_anim(&r, 0x0020); regs_leave(&r); nat_rts(s); }
+void kaw_work_anim_long(Snes *s) { Regs r = regs_enter(s); work_anim(&r, 0); regs_leave(&r); nat_rtl(s); }
+
+/* 0E:D5C2 (handler2, the catapult's head waiting): up to $100 steps for 3
+ * of the troop on its place (0E:E19B), then three pieces of work (0E:E08E,
+ * $1E = $15: 12 left, 4 right, 8 left and 8 up) and 0E:D639 next; too long:
+ * it walks on */
+void kaw_catapult_wait(Snes *s) {
+  Regs r = regs_enter(s);
+  uint8_t p = s->cpu.p;
+  LDA_F(OBJ_X); wr_dp(&r, 0x45, r.a);
+  LDA_F(OBJ_Y); wr_dp(&r, 0x47, r.a);
+  LDA_F(OBJ_COUNTER); op_lda(&r, (uint16_t)(r.a + 1)); STA_F(OBJ_COUNTER);
+  op_cmp(&r, 0x0100);
+  if (f_z(&r)) {
+    op_ldx(&r, rd_dp(&r, 0x59));
+    STZ_F(OBJ_MOVE);
+    LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
+    op_lda(&r, 0x877D); STA_F(OBJ_HANDLER2);
+    next_object(s, &r, p); return;
+  }
+  call_near(&r, 0xE19B);
+  op_cmp(&r, 0x0003);
+  if (f_c(&r)) {
+    LDA_F(OBJ_X); op_sec(&r); op_sbc(&r, 0x000C); wr_dp(&r, 0x08, r.a);
+    LDA_F(OBJ_Y); wr_dp(&r, 0x0A, r.a);
+    op_lda(&r, 0x0015); wr_dp(&r, 0x0C, r.a);
+    call_near(&r, 0xE08E);
+    LDA_DP(0x08); op_clc(&r); op_adc(&r, 0x0010); wr_dp(&r, 0x08, r.a);
+    call_near(&r, 0xE08E);
+    LDA_DP(0x08); op_sec(&r); op_sbc(&r, 0x000C); wr_dp(&r, 0x08, r.a);
+    LDA_DP(0x0A); op_sec(&r); op_sbc(&r, 0x0008); wr_dp(&r, 0x0A, r.a);
+    call_near(&r, 0xE08E);
+    op_ldx(&r, rd_dp(&r, 0x59));
+    op_lda(&r, 0xD639); STA_F(OBJ_HANDLER2);
+    op_lda(&r, 0x0020); STA_F(OBJ_DRAW);
+  }
+  next_object(s, &r, p);
+}
+
+/* 0E:D639 (handler2, once the pieces are done): the catapult (0E:8FCF, then
+ * 0D:FA80) at the head's place, the troop around it (0E:D75A), the head
+ * works it (0E:D6C7), walking 24 left / 16 right of it (its facing flips) */
+void kaw_catapult_make(Snes *s) {
+  Regs r = regs_enter(s);
+  uint8_t p = s->cpu.p;
+  LDA_F(OBJ_X); wr_dp(&r, 0x45, r.a);
+  LDA_F(OBJ_Y); wr_dp(&r, 0x47, r.a);
+  LDA_F(OBJ_ATTR); op_and(&r, 0x4000); wr_dp(&r, 0x0E, r.a);
+  LDA_F(OBJ_PARTS);
+  if (!f_z(&r)) goto end;
+  call_near(&r, 0x8FCF);
+  op_cmp_v(&r, r.x, 0xFFFF);
+  if (f_z(&r)) goto end;
+  jsl_keep(&r, 0x0DFA80);
+  op_ldx(&r, rd_dp(&r, 0x59));
+  call_near(&r, 0xD75A);
+  STZ_F(OBJ_TARGET); STZ_F(OBJ_COUNTER);
+  op_lda(&r, 0x0080); STA_F(OBJ_MOVE);
+  LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
+  op_lda(&r, 0xD6C7); STA_F(OBJ_HANDLER2);
+  op_lda(&r, 0x0030); STA_F(OBJ_DRAW);
+  STZ_F(OBJ_PARTS);
+  LDA_DP(0x0E); op_and(&r, 0x4000);
+  if (!f_z(&r)) {
+    LDA_DP(0x45); op_sec(&r); op_sbc(&r, 0x0018); wr_dp(&r, 0x45, r.a);
+    LDA_F(OBJ_ATTR); op_and(&r, 0xBFFF); STA_F(OBJ_ATTR);
+    op_lda(&r, 0x6E2B); STA_F(OBJ_VX_FRAC);
+    op_lda(&r, 0xFFFF); STA_F(OBJ_VX);
+  } else {
+    LDA_DP(0x45); op_clc(&r); op_adc(&r, 0x0010); wr_dp(&r, 0x45, r.a);
+    LDA_F(OBJ_ATTR); op_ora(&r, 0x4000); STA_F(OBJ_ATTR);
+    op_lda(&r, 0x91D5); STA_F(OBJ_VX_FRAC);
+    STZ_F(OBJ_VX);
+  }
+  LDA_DP(0x45); STA_F(OBJ_GOAL_X);
+  LDA_DP(0x47); STA_F(OBJ_GOAL_Y);
+end:
+  op_ldx(&r, rd_dp(&r, 0x59));
+  next_object(s, &r, p);
+}
+
+/* 0E:DC5C (handler2, the tent's head): $80 steps, then the old tent becomes
+ * a pole's picture (0E:DA1E at dp $E6 / $E8), the tent's place moves
+ * (0D:FAD9) and the head goes in (0E:D542) */
+void kaw_tent_up(Snes *s) {
+  Regs r = regs_enter(s);
+  op_ldx(&r, rd_dp(&r, 0x59));
+  LDA_F(OBJ_COUNTER); op_cmp(&r, 0x0080);
+  if (!f_z(&r)) {
+    op_lda(&r, (uint16_t)(r.a + 1)); STA_F(OBJ_COUNTER);
+  } else {
+    LDA_DP(0xE6); wr_dp(&r, 0x45, r.a);
+    LDA_DP(0xE8); wr_dp(&r, 0x47, r.a);
+    jsl_keep(&r, 0x0EDA1E);
+    op_cmp_v(&r, r.x, 0xFFFF);
+    if (!f_z(&r)) {
+      jsl_keep(&r, 0x0DFAD9);
+      LDA_DP(0xE6);
+      call_near(&r, 0xD542);
+    }
+  }
+  op_ldx(&r, rd_dp(&r, 0x59));
+  regs_leave(&r);
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:DF7B (handler2, the barrels' head at a hole's edge): its x a little
+ * ahead (13 left facing left, 7 right facing right; 8 less facing right
+ * when the cell ahead is solid); if the cell ahead at the ground's row is
+ * empty (& $CF), a barrel (0E:8FCF, 0D:FB11) and the builder leaves
+ * (0E:A4F6, B38E); else the action ends and the head walks on */
+void kaw_barrel_drop(Snes *s) {
+  Regs r = regs_enter(s);
+  uint8_t p = s->cpu.p;
+  LDA_F(OBJ_X); wr_dp(&r, 0x45, r.a);
+  LDA_F(OBJ_Y); wr_dp(&r, 0x47, r.a);
+  LDA_F(OBJ_ATTR); op_and(&r, 0x4000);
+  if (!f_z(&r)) {
+    call_near(&r, 0xE213);
+    op_lda(&r, rd_abs(&r, 0x0202, r.y)); op_and(&r, 0x03FF); op_asl(&r); op_tay(&r);
+    op_lda(&r, rd_abs(&r, W_TILE_ATTR, r.y)); op_and(&r, 0x00CF);
+    if (f_z(&r)) { LDA_DP(0x45); op_sec(&r); op_sbc(&r, 0x0008); wr_dp(&r, 0x45, r.a); }
+  }
+  call_near(&r, 0xE213);
+  LDA_F(OBJ_ATTR); op_and(&r, 0x4000);
+  if (f_z(&r)) {
+    op_ldy(&r, (uint16_t)(r.y - 1)); op_ldy(&r, (uint16_t)(r.y - 1));
+    LDA_DP(0x45); op_sec(&r); op_sbc(&r, 0x000D); wr_dp(&r, 0x45, r.a);
+  } else {
+    op_ldy(&r, (uint16_t)(r.y + 1)); op_ldy(&r, (uint16_t)(r.y + 1));
+    LDA_DP(0x45); op_clc(&r); op_adc(&r, 0x0007); wr_dp(&r, 0x45, r.a);
+  }
+  op_lda(&r, rd_abs(&r, 0x0202, r.y)); op_and(&r, 0x03FF); op_asl(&r); op_tay(&r);
+  op_lda(&r, rd_abs(&r, W_TILE_ATTR, r.y)); op_and(&r, 0x00CF);
+  if (!f_z(&r)) {
+    op_ldx(&r, rd_dp(&r, 0x59));
+    call_near(&r, 0xD59F);
+    op_ldx(&r, rd_dp(&r, 0x59));
+    LDA_F(OBJ_MOVE); op_and(&r, 0xF77D); STA_F(OBJ_MOVE);
+    LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
+    op_lda(&r, 0x877D); STA_F(OBJ_HANDLER2);
+    STZ_F(OBJ_PARTS);
+    next_object(s, &r, p); return;
+  }
+  call_near(&r, 0x8FCF);
+  op_cmp_v(&r, r.x, 0xFFFF);
+  if (!f_z(&r)) {
+    jsl_keep(&r, 0x0DFB11);
+    call_near(&r, 0xA4F6);
+    call_near(&r, 0xB38E);
+  }
+  op_ldx(&r, rd_dp(&r, 0x59));
+  next_object(s, &r, p);
+}
+
+/* 0E:E019 (handler, a barrel falling): y += vy (16.16), vy += 1/4 up to 6;
+ * on solid ground (& $010F) the cell above becomes dp $33's tile (unless
+ * it has the priority bit, or the barrel is still above y $08), and it's
+ * freed */
+void kaw_barrel_fall(Snes *s) {
+  Regs r = regs_enter(s);
+  LDA_F(OBJ_Y_FRAC); op_clc(&r); op_adc(&r, rd_f(&r, r.x, OBJ_VY_FRAC)); STA_F(OBJ_Y_FRAC);
+  LDA_F(OBJ_Y); op_adc(&r, rd_f(&r, r.x, OBJ_VY)); STA_F(OBJ_Y);
+  LDA_F(OBJ_VY_FRAC); op_clc(&r); op_adc(&r, 0x4000); STA_F(OBJ_VY_FRAC);
+  LDA_F(OBJ_VY); op_adc(&r, 0x0000);
+  op_cmp(&r, 0x0006);
+  if (f_n(&r)) STA_F(OBJ_VY);
+  call_near(&r, 0xE213);
+  op_lda(&r, rd_abs(&r, 0x0002, r.y)); op_and(&r, 0x03FF); op_asl(&r); op_tax(&r);
+  op_lda(&r, rd_abs(&r, W_TILE_ATTR, r.x)); op_and(&r, 0x010F);
+  if (!f_z(&r)) {
+    op_lda(&r, r.y); op_sec(&r); op_sbc(&r, 0x0200); op_tay(&r);
+    op_lda(&r, rd_abs(&r, 0x0002, r.y)); op_and(&r, 0x2000);
+    if (f_z(&r)) {
+      op_ldx(&r, rd_dp(&r, 0x59));
+      LDA_F(OBJ_Y); op_cmp(&r, rd_f(&r, r.x, OBJ_TARGET));
+      if (f_c(&r)) { LDA_DP(0x33); sta_map(&r, (uint16_t)(r.y + 2), r.a); }
+    }
+    op_ldx(&r, rd_dp(&r, 0x59));
+    op_ldy(&r, rd_abs(&r, 0x0114, 0));
+    call_near(&r, 0x8FF9);
+  }
+  op_ldx(&r, rd_dp(&r, 0x59));
+  regs_leave(&r);
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:E0AE (handler2, the ladder's head once its wait is over): if there's
+ * still room (0B:EEB7), the ladder's 6 tiles (DB $07DB-07E5) into the map
+ * at the head's two columns, 3 rows up; the builder leaves (target $8000,
+ * to the tent 0E:D542, 0E:A4F6) and the next walks on (0E:E13C); else the
+ * action ends */
+void kaw_ladder_build(Snes *s) {
+  Regs r = regs_enter(s);
+  uint8_t p = s->cpu.p;
+  LDA_F(OBJ_PARTS);
+  if (!f_z(&r)) goto end;
+  if (test_fails(&r, 0x0BEEB7)) {
+    op_ldx(&r, rd_dp(&r, 0x59));
+    op_lda(&r, 0x877D); STA_F(OBJ_HANDLER2);
+    STZ_F(OBJ_PARTS);
+    LDA_F(OBJ_MOVE); op_and(&r, 0xF77D); STA_F(OBJ_MOVE);
+    LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
+    call_near(&r, 0xD59F);
+    next_object(s, &r, p); return;
+  }
+  call_near(&r, 0xE213);
+  op_lda(&r, r.y); op_sec(&r); op_sbc(&r, 0x0400); op_tay(&r);
+  static const uint16_t at[6] = { 0x0000, 0x0002, 0x0200, 0x0202, 0x0400, 0x0402 };
+  for (int i = 0; i < 6; i++) { op_lda(&r, rd_abs(&r, (uint16_t)(0x07DB + i * 2), 0)); sta_map(&r, (uint16_t)(r.y + at[i]), r.a); }
+  op_ldx(&r, rd_dp(&r, 0x59));
+  call_near(&r, 0xD59F);
+  op_lda(&r, 0x8000); STA_F(OBJ_TARGET);
+  LDA_DP(0xE6);
+  call_near(&r, 0xD542);
+  call_near(&r, 0xA4F6);
+  LDA_F(OBJ_MOVE); op_and(&r, 0xFFFD); STA_F(OBJ_MOVE);
+  LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
+  op_lda(&r, 0x877D); STA_F(OBJ_HANDLER2);
+  STZ_F(OBJ_PARTS);
+  call_near(&r, 0xE13C);
+end:
+  op_ldx(&r, rd_dp(&r, 0x59));
+  next_object(s, &r, p);
+}

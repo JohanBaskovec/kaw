@@ -272,6 +272,16 @@ void kaw_ladder_action(Snes *s);      /* 0D:F9AB */
 void kaw_catapult_init(Snes *s);      /* 0D:FA80 */
 void kaw_tent_moved(Snes *s);         /* 0D:FAD9 */
 void kaw_barrel_init(Snes *s);        /* 0D:FB11 */
+void kaw_map_copy_put(Snes *s);       /* 0E:DF67 */
+void kaw_work_anim(Snes *s);          /* 0E:D73D */
+void kaw_work_anim_drawn(Snes *s);    /* 0E:D735 */
+void kaw_work_anim_long(Snes *s);     /* 0E:D731 */
+void kaw_catapult_wait(Snes *s);      /* 0E:D5C2, handler2 */
+void kaw_catapult_make(Snes *s);      /* 0E:D639, handler2 */
+void kaw_tent_up(Snes *s);            /* 0E:DC5C, handler2 */
+void kaw_barrel_drop(Snes *s);        /* 0E:DF7B, handler2 */
+void kaw_barrel_fall(Snes *s);        /* 0E:E019, handler */
+void kaw_ladder_build(Snes *s);       /* 0E:E0AE, handler2 */
 void kaw_free_when_done(Snes *s);     /* 0E:95E3, object state handler */
 void kaw_free_when_done2(Snes *s);    /* 0E:9698, object state handler */
 void kaw_sparks(Snes *s);             /* 0E:9638, object state handler */
