@@ -144,7 +144,7 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `04:CFBD` | `kaw_animate_tiles` | ~2,600 | animated map tiles (records from the level-start scan `0D:E5E7`) |
 | `0D:F009` | `kaw_scroll_accumulators` | ~680 | 128 scroll accumulators at `7F:F70B` (Cloud World) |
 | `0E:875F` | `kaw_update_objects` | 7,635 | per-frame object dispatcher: runs each active object's state handler (field `$24`, bank `0E`); handlers stay original and return by jumping to `0E:877D` (`nat_run_until`) |
-| `0E:A1F0` | `kaw_unit_walk` | ~510,000 (12 busy levels) | walking-unit state handler (jump-entered, `snes_set_native_jump`) with its helpers `0E:AFCD`, `A549`, `A4BA`, `A516`, `A3F9`, `A3B6`, `A37B`, `AAF6` (ladders), `A8EE` (pushing), `A5DE` (ropes), `D5AC`, `A9F3`, `A6DA`; rare blocks stay original (see Coverage) |
+| `0E:A1F0` | `kaw_unit_walk` | ~510,000 (12 busy levels) | walking-unit state handler (jump-entered, `snes_set_native_jump`) with its helpers `0E:AFCD`, `A549`, `A4BA`, `A516`, `A3F9`, `A3B6`, `A37B`, `AAF6` (ladders), `A8EE` (pushing), `A5DE` (ropes), `D5AC`, `A9F3`, `A6DA`; the rope grab stays original (see Coverage); `0E:A549` is also a native of its own (`kaw_exit_at_marker`, called by the climbing handler `0E:87F5`) |
 | `0E:C107` (+ `C22F`, `C24A`) | `kaw_collide`, `kaw_pair_handler`, `kaw_collision_swap` | ~280,000 (12 busy levels) | box test between two objects meeting in a grid cell, then the type-pair handler (original), entered with the original's stack frames |
 | `0D:E5E7` | `kaw_find_animated_tiles` | 39 (level starts) | finds the animated map tiles at level start |
 | `0E:9379` | `kaw_random` | ~440,000 | random numbers (table at `00:85CC` mixed into `$B0`) |
@@ -182,7 +182,9 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0E:E4BA` | `kaw_scene_driver_end` (`levelsetup.c`) | ~29 in the suite | the end of the scene driver (`0E:E446`, which loops over frame-waiting scenes and stays original): VBlank handler `$8051`, BG2 + OBJ on, HDMA and NMI off, screen blanked. A native placed at a branch target: nothing is pushed since the driver's entry, so it returns with the caller's `rtl` |
 | `0E:BCF1` | `kaw_make_king` (`units.c`) | once per level | King Arthur: unit type 10's slot, the unit beside the entry point, made the leader, its health and strength into the type's tables |
 | `0E:B764`, `0E:B7E5` | `kaw_tiles_free`, `kaw_spawn_typed` (`units.c`) | ~40 / ~10-30 per level | whether a 2 x 2 block of map tiles is free (attribute bits 0-1); a new object whose unit type is found by its template (the type records at `7E:F340`) |
-| `0E:8D67` | `kaw_unit_leave` (`units.c`) | rare (level 26) | a unit leaving its type's group: the follower that targeted it takes its target, its slot is cleared and the type's count goes down; a type's last unit and an unusual follower target (never seen) hand over |
+| `0E:8D67` | `kaw_unit_leave` (`units.c`) | rare (level 26) | a unit leaving its type's group: the follower that targeted it takes its target, its slot is cleared and the type's count goes down; a type's last unit frees the type's slot (back on the free list `7F:645F`); an unusual follower target (never seen) hands over |
+| `0E:9D32` | `kaw_kill` (`combat.c`) | rare | a unit or creature killed: off the leader / box links (`7F:646F`), out of its group, the level's count `7F:6417`, then the type's death routine (from `04:9EE4` or `7F:6709`); types `$14` and up hand over at `0E:9D9F` |
+| `0E:BA38`, `0E:AA1F` | `kaw_hooked`, `kaw_troop_unit_at` (`combat.c`) | ~550 / ~470 a run | a unit held on a hook (follows the hook's position); the troop member standing at the point `$45`/`$47`, walking and idle (`0E:D5AC` for each slot) |
 | `0E:B38E`, `0E:B3CF`; `0E:AFFD` (rest) | `kaw_turn_round`, `kaw_turning` (`units.c`); `kaw_unit_wander` (`effects.c`) | ~210 / ~120 in the suite | a unit turns round (speed negated, facing flipped; with a weapon, a 23-frame turn); the wandering unit's random drop and turn, which were handed over |
 | `0E:E272` | `kaw_group_alloc` (`units.c`) | ~60 in the suite | a free unit group for a unit type (its six slots cleared); a taken group (never seen) hands over |
 | `0E:BC7B`; `0E:946C` (rest) | `kaw_level_kind_setup` (`loading.c`); `kaw_special_meets` (`effects.c`) | once per level / rare | a level's start by its kind (`03:FDF6`): `0D:E68B` for kind 2, then `0D:E752`; the special object arriving and becoming the leader (handed over before) |
@@ -200,7 +202,7 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0D:F547`, `0D:F5C4`, `0E:9211` | `kaw_blink_tiles`, `kaw_map_offset` (`tiles.c`), `kaw_blink_handler` | ~3,700-5,700 | blinking map tiles: a 2 x 2 block switching between the level as loaded and four other tiles |
 | `0E:BB2F` | `kaw_roll` (`effects.c`) | ~2,400 (level 1) | a rolling object's state handler; only standing still was seen in testing: breaking, slopes and moving hand over to the original |
 | `0E:C005` | `kaw_sound_at` (`effects.c`) | ~50-2,600 | positional sound: volume / pan entry by distance from the view's centre, sent to the sound CPU's ports |
-| `0E:FCB5`, `0E:932E`, `0E:BA31` | `kaw_camera_offset`, `kaw_unit_group_action` (`mainloop.c`), `kaw_grid_walk_handler` | ~2,300 / ~2,600 / ~950-20,000 | small per-frame pieces; their parts not reached in testing (levels `$15` / `$0B`, a unit group action) hand over to the original |
+| `0E:FCB5`, `0E:932E`, `0E:BA31` | `kaw_camera_offset`, `kaw_unit_group_action` (`mainloop.c`), `kaw_grid_walk_handler` | ~2,300 / ~2,600 / ~950-20,000 | small per-frame pieces; the camera offset of levels `$15` / `$0B` (drawn with a moving layer) is inline now; a unit group action not reached in testing hands over to the original |
 | `0D:E35F`, `0D:E473` | `kaw_level_load_start`, `kaw_level_load_end` (`loading.c`) | once per level | a level's loading routine before its first wait (palette, VRAM uploads, screen registers) and after its last fade-out wait (seven upload / copy loops; an RTL native, nothing being pushed there); the waits and the middle stay original |
 | `0E:890B` (update) | `kaw_fall` | | the block at `0E:8A23` (objects with movement flag `$40`: the tile under them) is native up to its common end; special and solid tiles hand over |
 | `0E:DA38` | `kaw_block_draw` (`tiles.c`) | 112 per block | a block of map tiles drawn row by row as its counter rises (54 tile writes a frame through `0E:DBD8`) |
@@ -254,6 +256,9 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0E:CD7C`, `CE6F`, `CEC8`, `CF02`, `CF4D`, `CFEE` | `pair_cd7c`, `pair_ce6f`, `pair_cec8`, `pair_cf02`, `pair_cf4d`, `pair_cfee` (`combat.c`, run by `kaw_collide`) | levels 4, 11 | the bosses' pair handlers (collision types `$17`-`$1C`): a boss part catching a critter (`0E:F406`), a critter hit or knocked down, a part's hit taking strength from the other's countdown. The branches never seen (other levels, health below 0) hand over |
 | `0E:F481`, `F406`, `F440`, `F52E`, `F58C`, `F563`, `F5A7`, `F5B4`, `F5E2`, `F30B` | `kaw_critter_roam`, `_held`, `_carried`, `_fall`, `_hit`, `_knocked`, `_gone`, `kaw_boss4_catch`, `kaw_boss4_eat`, `kaw_to_position_of` (`bosses.c`) | ~26,000 / 4-260 on level 4 | **level 4's critters** (unit type `$0A`, kind 3, fifteen of them): roaming at random (sit, run left or right, stand), caught and carried off by the boss, dropped and falling, hit, knocked down; the boss part catching and eating. The roaming runs every frame for each of them |
 | `0E:F652`, `F75F`, `F79A`, `F7D5` | `kaw_hammer`, `kaw_hammer_left`, `_right`, `kaw_hammer_spawner` (`bosses.c`) | ~1,900 each on level 11 | **the Steam Hammer** (level 11): its head each frame (the parts' sprite attributes, the win when its state bits `7E:078F` & `$043E` are clear), two parts facing left and right (firing every `$80` frames: not seen, original), one spawning every `$200` frames |
+| `0E:F05A`, `FC6C`, `F16B` (+ `F158`, `FECE`) | `kaw_boss_script`, `kaw_boss_parts`, `kaw_part_palette` (+ `kaw_boss4_palette`, `kaw_boss21_palette`) (`bosses.c`) | every frame on boss levels | **the bosses' framework**: the script (`7E:0791`..`0797`, table `0E:F0D9`; readers `F086`/`F09B`/`F0B0` and the action `F141` inline, others hand over), the parts list (`7E:0771`, its objects follow the boss), the parts' palettes; the boss table `08:EABD` is read at the level's start (the tail of `0E:FCF4`, `kaw_level_objects`) |
+| `0E:F144`, `F80C`, `F834`, `F842`, `F866`, `FAEB` | `kaw_boss4`, `kaw_hammer_rise`, `_top`, `_drop`, `_steam`, `_spark` (`bosses.c`) | every frame on levels 4 / 11 | level 4's boss body (its bounds `F176`); the Steam Hammer rising, at the top, dropping, its steam and sparks |
+| `0E:FE3B`, `FEF9`, `FF43`, `FF90` | `kaw_boss21`, `_gun`, `kaw_home_in`, `kaw_boss21_cycle` (`bosses.c`) | every frame on level 21 | level 21's boss: its body, its gun, shots homing in on a point, its cycle of attacks |
 | `04:D221`, `04:D255` | `kaw_select_next_unit`, `kaw_nearest_unit` (`mainloop.c`) | on a key / when the leader goes | the unit type selection stepping right (wrapping after 6); the nearest free unit in the unit groups becomes the leader (else the king) |
 
 ### Toward no interpreter
@@ -344,11 +349,11 @@ there, which is dominated by a few hot routines. *Coverage by code* is
 different: `tools/analysis/coverage.py` compares profiles with natives off
 and on (same inputs) and counts the instructions the game runs that still
 run as original code. From boot through the title, menus and all 26 levels
-with random play (plus three mouse sessions): **about 74% of the
+with random play (plus three mouse sessions): **about 77% of the
 instructions used are translated** (December 2026: 18,529 instructions used,
-4,817 still original; 64% earlier in the month, 70.9% before the bosses'
-batch). Boot, the title, menus, cutscenes, the pause and parts of level
-loading are still original. About 340 routines have natives,
+4,193 still original; 64% earlier in the month, 70.9% before the bosses'
+batches, 74% after the first). Boot, the title, menus, cutscenes, the pause and parts of level
+loading are still original. About 365 routines have natives,
 of roughly 500 entry points the analyser knows (286 functions, 221
 jump-table targets; it only knows code that ran in traces).
 
@@ -421,10 +426,10 @@ blocks run in busy `-R` runs on all 26 levels (temporary counters, or planted
 bugs: a planted bug in a block that runs shows up as a difference). Blocks
 that never run stay original: the native code jumps into the original routine
 at that block with `jsr_keep(r, addr)`, which is safe when the block ends
-with the routine's own `rts`. In `0E:A1F0`'s helpers these are: `0E:A41D` and
-`0E:A49B` (walking to a marked spot / fixed position), `0E:A4CA` (target
-reached its marker), the tail of `0E:A549` from `0E:A563` (unit leaves the
-level; ran 4 times) and the rope grab from `0E:A66C`.
+with the routine's own `rts`. In `0E:A1F0`'s helpers only the rope grab from
+`0E:A66C` is left (`0E:A41D`, `0E:A49B`, `0E:A4CA` and the exit count from
+`0E:A563` are translated now: busy runs on 19 levels reach each of them, from
+1 to ~300 times).
 
 Long busy runs: `kaw-headless -N verify -R SEED -l LEVEL -n 7000` adds random
 input (like the MAME monkey script); ten such levels checked ~750,000 calls with

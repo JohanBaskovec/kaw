@@ -1,7 +1,8 @@
 /*
- * Two bosses' levels (bank 0E, 0E:F2F3..0E:F800), translated: level 4's
- * critters (unit type $0A, kind 3, a dozen or more roaming the ground) and
- * what a boss part does to them, and level 11's Steam Hammer.
+ * The bosses' levels (bank 0E, 0E:F05A..0E:FFC0), translated: what all the
+ * bosses share (their parts placed, their scripts), level 4's boss and its
+ * critters (unit type $0A, kind 3, a dozen or more roaming the ground),
+ * level 11's Steam Hammer, level 21's boss.
  *
  * Both bosses are chains of objects (the first at 7E:095B, each part's $08
  * the one before); 7E:0773..0785 hold their parts (absolute words in bank
@@ -39,6 +40,116 @@ static void to_position_of(Regs *r) {
   op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x04, r->a); wr_f(r, r->x, 0x06, 0);
 }
 void kaw_to_position_of(Snes *s) { Regs rr = regs_enter(s), *r = &rr; to_position_of(r); regs_leave(r); nat_rts(s); }
+
+static void inc_f(Regs *r, uint16_t off) {                   /* inc $off,x */
+  uint16_t v = (uint16_t)(rd_f(r, r->x, off) + 1);
+  wr_f(r, r->x, off, v); nat_nz16(r->s, v);
+}
+
+/* ---- all the bosses ---- */
+
+/* 0E:FC6C (handler of the bosses' controller object): every part (the list
+ * at 7E:0771, its length 7E:078D) at the head's position (the first) plus
+ * its offset ($0A, $0C), facing the way the part before it ($08) faces */
+void kaw_boss_parts(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  part(r, 0x0771);
+  op_lda(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x45, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); wr_dp(r, 0x47, r->a);
+  op_ldy(r, 0x0002);
+  do {
+    op_lda(r, rd_abs(r, 0x0771, r->y)); op_tax(r);
+    op_lda(r, rd_f(r, r->x, 0x0A)); op_clc(r); op_adc(r, rd_dp(r, 0x45)); wr_f(r, r->x, 0x00, r->a);
+    op_lda(r, rd_f(r, r->x, 0x0C)); op_clc(r); op_adc(r, rd_dp(r, 0x47)); wr_f(r, r->x, 0x04, r->a);
+    op_lda(r, rd_f(r, r->x, 0x08));
+    if (!f_z(r) && !f_n(r)) {
+      uint16_t me = r->x;
+      op_tax(r);
+      op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0x4000); wr_dp(r, 0x08, r->a);
+      op_ldx(r, me);
+      op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0xBFFF); op_ora(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x22, r->a);
+    }
+    op_ldy(r, (uint16_t)(r->y + 1)); op_ldy(r, (uint16_t)(r->y + 1));
+    op_cmp_v(r, r->y, rd_abs(r, 0x078D, 0));
+  } while (!f_z(r));
+  op_ldx(r, rd_dp(r, 0x59));
+  leave_to(r, NEXT_VIA_1C);
+}
+
+/* 0E:F05A (jsr, X = a boss's head): its script. When the head's timer
+ * ($1E) runs out, the next step (7E:0791 += 7E:0795; table 0E:F0D9; a 0
+ * entry: back to 7E:0793) through the boss's step reader (7E:0797: 0E:F086
+ * / F09B: a time and an action; 0E:F0B0: also an offset for $0A, $0C); the
+ * action runs and returns for it (0E:F141: none). */
+void kaw_boss_script(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  if (!(dec_f(r, 0x1E) & 0x8000)) { op_ldx(r, rd_dp(r, 0x59)); regs_leave(r); nat_rts(s); return; }
+  op_lda(r, rd_abs(r, 0x0791, 0)); op_clc(r); op_adc(r, rd_abs(r, 0x0795, 0)); wr_abs(r, 0x0791, 0, r->a);
+  op_tax(r);
+  op_lda(r, rd_long(r, 0x0EF0D9, r->x));
+  if (f_z(r)) { op_lda(r, rd_abs(r, 0x0793, 0)); wr_abs(r, 0x0791, 0, r->a); op_tax(r); }
+  op_lda(r, rd_abs(r, 0x0797, 0)); wr_dp(r, 0xE0, r->a);
+  uint16_t reader = r->a;
+  if (reader != 0xF086 && reader != 0xF09B && reader != 0xF0B0) { leave_to(r, reader); return; }
+  op_lda(r, rd_long(r, 0x0EF0D9, r->x)); wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_long(r, 0x0EF0DB, r->x)); wr_dp(r, 0xE0, r->a);
+  if (reader == 0xF0B0) {
+    op_lda(r, rd_long(r, 0x0EF0DD, r->x)); wr_dp(r, 0x0C, r->a);
+    op_lda(r, rd_long(r, 0x0EF0DF, r->x)); wr_dp(r, 0x0E, r->a);
+  }
+  op_ldx(r, rd_dp(r, 0x59));
+  op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x1E, r->a);
+  if (reader == 0xF0B0) {
+    op_lda(r, rd_dp(r, 0x0C)); wr_f(r, r->x, 0x0A, r->a);
+    op_lda(r, rd_dp(r, 0x0E)); wr_f(r, r->x, 0x0C, r->a);
+  }
+  op_ldx(r, rd_dp(r, 0x59));                                 /* F07E */
+  uint16_t action = rd_dp(r, 0xE0);
+  if (action == 0xF141) { op_ldx(r, rd_dp(r, 0x59)); regs_leave(r); nat_rts(s); return; }   /* jmp $f083 */
+  leave_to(r, action);
+}
+
+/* 0E:F16B (jsr, X = a part): its sprite attributes: palette 6 */
+static void part_palette(Regs *r) {
+  op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0xF1FF); op_ora(r, 0x0C00); wr_f(r, r->x, 0x22, r->a);
+}
+void kaw_part_palette(Snes *s) { Regs rr = regs_enter(s), *r = &rr; part_palette(r); regs_leave(r); nat_rts(s); }
+static void parts_palette(Snes *s, const uint16_t *slots, int n) {
+  Regs rr = regs_enter(s), *r = &rr;
+  for (int i = 0; i < n; i++) { part(r, slots[i]); part_palette(r); }
+  regs_leave(r); nat_rts(s);
+}
+/* 0E:F158 / 0E:FECE: that for level 4's three parts / level 21's seven */
+void kaw_boss4_palette(Snes *s) { static const uint16_t p[] = { 0x0775, 0x0779, 0x077B }; parts_palette(s, p, 3); }
+void kaw_boss21_palette(Snes *s) {
+  static const uint16_t p[] = { 0x0775, 0x0777, 0x0779, 0x077B, 0x077D, 0x077F, 0x0781 };
+  parts_palette(s, p, 7);
+}
+
+/* ---- level 4: the boss ---- */
+
+/* 0E:F176: past x $258 the script loops from its start (7E:0793 = 0;
+ * past $39C from $56: never seen) */
+static void boss4_bounds(Regs *r) {
+  op_ldx(r, rd_dp(r, 0x59));
+  op_lda(r, rd_f(r, r->x, 0x00)); op_cmp(r, 0x039C);
+  if (f_c(r)) { op_lda(r, 0x0056); wr_abs(r, 0x0793, 0, r->a); return; }
+  op_cmp(r, 0x0258);
+  if (f_c(r)) return;
+  op_lda(r, 0x0000); wr_abs(r, 0x0793, 0, r->a);
+}
+
+/* 0E:F144: level 4's boss head each frame: its script, its parts' palette,
+ * it moves (0E:AC25, 0E:AC73), the script's bounds */
+void kaw_boss4(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  jsr_keep(r, 0xF05A);
+  jsr_keep(r, 0xF158);
+  op_ldx(r, rd_dp(r, 0x59));
+  jsr_keep(r, 0xAC25); jsr_keep(r, 0xAC73);
+  boss4_bounds(r);
+  leave_to(r, NEXT);
+}
 
 /* ---- level 4: the critters ---- */
 
@@ -276,6 +387,74 @@ static void hammer_side(Snes *s, bool right) {
 void kaw_hammer_left(Snes *s) { hammer_side(s, false); }
 void kaw_hammer_right(Snes *s) { hammer_side(s, true); }
 
+/* 0E:F80C / 0E:F834 / 0E:F842: a Steam Hammer part going up and down: up
+ * one pixel a frame over 32 frames ($0C = -20 - n), a wait of 32, then down
+ * 8 a frame ($0C = -52 + n) */
+void kaw_hammer_rise(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  inc_f(r, 0x1E);
+  op_lda(r, rd_f(r, r->x, 0x1E)); op_and(r, 0x001F); wr_f(r, r->x, 0x1E, r->a);
+  op_lda(r, 0xFFEC); op_sec(r); op_sbc(r, rd_f(r, r->x, 0x1E)); wr_f(r, r->x, 0x0C, r->a);
+  op_lda(r, rd_f(r, r->x, 0x1E)); op_cmp(r, 0x001F);
+  if (f_z(r)) {
+    op_lda(r, 0x0020); wr_f(r, r->x, 0x1E, r->a);
+    op_lda(r, 0xF834); wr_f(r, r->x, 0x24, r->a);
+  }
+  leave_to(r, NEXT_VIA_1C);
+}
+void kaw_hammer_top(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  if (dec_f(r, 0x1E) & 0x8000) {
+    op_lda(r, 0xF842); wr_f(r, r->x, 0x24, r->a);
+    wr_f(r, r->x, 0x1E, 0);
+  }
+  leave_to(r, NEXT_VIA_1C);
+}
+void kaw_hammer_drop(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, rd_f(r, r->x, 0x1E)); op_clc(r); op_adc(r, 0x0008); wr_f(r, r->x, 0x1E, r->a);
+  op_lda(r, 0xFFCC); op_clc(r); op_adc(r, rd_f(r, r->x, 0x1E)); wr_f(r, r->x, 0x0C, r->a);
+  op_lda(r, rd_f(r, r->x, 0x1E)); op_cmp(r, 0x0020);
+  if (f_z(r)) {
+    wr_f(r, r->x, 0x1E, 0);
+    op_lda(r, 0xF80C); wr_f(r, r->x, 0x24, r->a);
+  }
+  leave_to(r, NEXT_VIA_1C);
+}
+
+/* 0E:F866: every 16 frames a puff of steam (0E:F2F3 at 4, -8) and a sound
+ * ($22) */
+void kaw_hammer_steam(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  if (dec_f(r, 0x1E) & 0x8000) {
+    op_lda(r, 0x0010); wr_f(r, r->x, 0x1E, r->a);
+    op_lda(r, 0x0004); wr_dp(r, 0x08, r->a);
+    op_lda(r, 0xFFF8); wr_dp(r, 0x0A, r->a);
+    jsr_keep(r, 0xF2F3);
+    op_lda(r, 0x0022); jsr_keep(r, 0xC005);
+  }
+  op_ldx(r, rd_dp(r, 0x59));
+  leave_to(r, NEXT_VIA_1C);
+}
+
+/* 0E:FAEB: every 128 frames (at 12) a spark (0E:FB47 at +32, +6, speed 6,
+ * -2..1) */
+void kaw_hammer_spark(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  dec_f(r, 0x1E);
+  op_lda(r, rd_f(r, r->x, 0x1E)); op_and(r, 0x007F); op_cmp(r, 0x000C);
+  if (f_z(r)) {
+    op_lda(r, rd_f(r, r->x, 0x00)); op_clc(r); op_adc(r, 0x0020); wr_dp(r, 0x45, r->a);
+    op_lda(r, rd_f(r, r->x, 0x04)); op_clc(r); op_adc(r, 0x0006); wr_dp(r, 0x47, r->a);
+    op_lda(r, 0x0006); wr_dp(r, 0x08, r->a);
+    jsr_keep(r, 0x9379);
+    op_and(r, 0x0003); op_sec(r); op_sbc(r, 0x0002); wr_dp(r, 0x0A, r->a);
+    jsr_keep(r, 0xFB47);
+  }
+  op_ldx(r, rd_dp(r, 0x59));
+  leave_to(r, NEXT);
+}
+
 /* 0E:F7D5: every $200 frames, something spawned at the part's position
  * (0E:F7F0) */
 void kaw_hammer_spawner(Snes *s) {
@@ -288,4 +467,79 @@ void kaw_hammer_spawner(Snes *s) {
     jsr_keep(r, 0xF7F0);
   }
   leave_to(r, NEXT_VIA_1C);
+}
+
+/* ---- level 21: the boss ---- */
+
+/* 0E:FE3B: level 21's boss head each frame: its script, its parts'
+ * palette, homing in (0E:FF43); with none of state bits $0F left (7E:078F)
+ * the level is won (7F:6465 = 2) */
+void kaw_boss21(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  jsr_keep(r, 0xF05A);
+  jsr_keep(r, 0xFECE);
+  op_ldx(r, rd_dp(r, 0x59));
+  jsr_keep(r, 0xFF43);
+  op_lda(r, rd_abs(r, 0x078F, 0)); op_and(r, 0x000F);
+  if (f_z(r)) { op_lda(r, 0x0002); nat_w16(s, 0x7F6465, r->a); }
+  leave_to(r, NEXT);
+}
+
+/* 0E:FEF9: a part that fires: parts $2913 at $38 frames left, $28F5 at 8;
+ * every $40 frames a shot (0E:FB47 at +8, +10; speed -4..3, 3) */
+void kaw_boss21_gun(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  dec_f(r, 0x1E);
+  op_lda(r, rd_f(r, r->x, 0x1E)); op_cmp(r, 0x0038);
+  if (f_z(r)) { op_lda(r, 0x2913); wr_f(r, r->x, 0x2E, r->a); }
+  op_lda(r, rd_f(r, r->x, 0x1E)); op_cmp(r, 0x0008);
+  if (f_z(r)) { op_lda(r, 0x28F5); wr_f(r, r->x, 0x2E, r->a); }
+  op_lda(r, rd_f(r, r->x, 0x1E));
+  if (f_n(r)) {
+    op_lda(r, 0x0040); wr_f(r, r->x, 0x1E, r->a);
+    op_lda(r, rd_f(r, r->x, 0x00)); op_clc(r); op_adc(r, 0x0008); wr_dp(r, 0x45, r->a);
+    op_lda(r, rd_f(r, r->x, 0x04)); op_clc(r); op_adc(r, 0x000A); wr_dp(r, 0x47, r->a);
+    jsr_keep(r, 0x9379);
+    op_and(r, 0x0007); op_sec(r); op_sbc(r, 0x0004); wr_dp(r, 0x08, r->a);
+    op_lda(r, 0x0003); wr_dp(r, 0x0A, r->a);
+    jsr_keep(r, 0xFB47);
+  }
+  leave_to(r, NEXT);
+}
+
+/* 0E:FF43 (jsr, X = an object): it homes in on ($0A, $0C): each speed
+ * ($14, $18) one nearer that way, within -3..3, and it moves */
+void kaw_home_in(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, rd_f(r, r->x, 0x0A)); wr_dp(r, 0x45, r->a);
+  op_lda(r, rd_f(r, r->x, 0x0C)); wr_dp(r, 0x47, r->a);
+  static const uint16_t pos[2] = { 0x00, 0x04 }, spd[2] = { 0x14, 0x18 }, to[2] = { 0x45, 0x47 };
+  for (int i = 0; i < 2; i++) {
+    op_lda(r, rd_f(r, r->x, pos[i])); op_cmp(r, rd_dp(r, to[i]));
+    if (!f_c(r)) {
+      op_lda(r, rd_f(r, r->x, spd[i])); op_cmp(r, 0x0003);
+      if (!f_z(r)) inc_f(r, spd[i]);
+    } else {
+      op_lda(r, rd_f(r, r->x, spd[i])); op_cmp(r, 0xFFFD);
+      if (!f_z(r)) dec_f(r, spd[i]);
+    }
+  }
+  op_lda(r, rd_f(r, r->x, 0x00)); op_clc(r); op_adc(r, rd_f(r, r->x, 0x14)); wr_f(r, r->x, 0x00, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); op_clc(r); op_adc(r, rd_f(r, r->x, 0x18)); wr_f(r, r->x, 0x04, r->a);
+  regs_leave(r); nat_rts(s);
+}
+
+/* 0E:FF90: a 16-step cycle ($1E): two values from tables 0E:FFC2 / 0E:FFCA
+ * into 7E:079D / 079F each step, 7E:079B = 1 every fourth */
+void kaw_boss21_cycle(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
+  op_lda(r, (uint16_t)(rd_f(r, r->x, 0x1E) + 1)); op_and(r, 0x000F); wr_f(r, r->x, 0x1E, r->a);
+  op_lsr(r); op_and(r, 0x00FE); op_tax(r);
+  op_lda(r, rd_long(r, 0x0EFFC2, r->x)); nat_w16(s, 0x00079D, r->a);
+  op_lda(r, rd_long(r, 0x0EFFCA, r->x)); nat_w16(s, 0x00079F, r->a);
+  op_ldx(r, rd_dp(r, 0x59));
+  op_lda(r, rd_f(r, r->x, 0x1E)); op_and(r, 0x0003);
+  if (f_z(r)) { op_lda(r, 0x0001); nat_w16(s, 0x00079B, r->a); }
+  leave_to(r, NEXT);
 }

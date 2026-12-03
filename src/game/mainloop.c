@@ -371,8 +371,16 @@ void kaw_camera_offset(Snes *s) {
     nat_rts(s);
     return;
   }
-  nat_setp(s, FLAG_C, true); nat_nz16(s, 0);               /* (cmp, equal) */
-  c->pc = level == 0x15 ? 0xFCDB : 0xFCC6;                 /* (not seen in testing: original) */
+  /* FCC6 / FCDB (the same): the head's position on screen, less $58 in x,
+   * into DB $0128 / $012A (the Steam Hammer's and level $15's window) */
+  uint16_t o = c->x;
+  uint16_t v = nat_adc16(s, obj_get(s, o, OBJ_X), (uint16_t)~dp_get(s, 0x9E), true);
+  v = nat_adc16(s, v, (uint16_t)~0x0058, true);
+  nat_w16(s, db | 0x0128, v);
+  v = nat_adc16(s, obj_get(s, o, OBJ_Y), (uint16_t)~dp_get(s, 0xA2), true);
+  nat_w16(s, db | 0x012A, v);
+  c->a = v;
+  nat_rts(s);
 }
 
 /* ---- the title / attract scene loop (0E:E4D8), between its waits ---- */

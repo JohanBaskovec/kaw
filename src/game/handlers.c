@@ -96,9 +96,38 @@ static void exit_at_marker(Regs *r) {
       }
     }
   }
-  /* A563: count the exit per unit type and free the object (rare: kept
-   * original, see "Coverage" in docs/TRANSLATION.md) */
-  jsr_keep(r, 0xA563);
+  /* A563: count the exit in the type's tent count (7F:FF0D, through
+   * 7E:F340 and 04:9EA8); the first one back refreshes the panel boxes
+   * (0D:EF4B; $21 = 7 becomes 5). Then the unit leaves and is freed (A5C2). */
+  lda_f(r, OBJ_UNIT); op_and(r, 0x00FF);
+  op_push16(r, r->x);
+  op_tax(r);
+  op_lda(r, rd_long(r, 0x7EF340, r->x)); op_tax(r);
+  op_lda(r, rd_long(r, 0x049EA8, r->x)); op_tax(r);
+  op_lda(r, rd_long(r, 0x7FFF0D, r->x)); op_inc(r);
+  nat_w16(r->s, (0x7FFF0D + r->x) & 0xFFFFFF, r->a);
+  op_cmp(r, 0x0001);
+  if (f_z(r)) {
+    jsl_keep(r, 0x0DEF4B);
+    op_lda(r, rd_dp(r, 0x21)); op_cmp(r, 0x0007);
+    if (f_z(r)) { op_lda(r, 0x0005); wr_dp(r, 0x21, r->a); }
+  }
+  op_ldx(r, op_pull16(r));
+  ldx_obj(r);                                                   /* A5C2 */
+  jsr_keep(r, 0x8D67);                                          /* unit_leave */
+  jsr_keep(r, 0x8D44);
+  ldx_obj(r);
+  op_ldy(r, rd_abs(r, 0x0114, 0));
+  jsr_keep(r, 0x8FF9);                                          /* obj_free */
+  op_lda(r, 0x0001);
+}
+
+/* 0E:A549 as a native (the climbing handler, 0E:87F5, calls it) */
+void kaw_exit_at_marker(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  exit_at_marker(r);
+  regs_leave(r);
+  nat_rts(s);
 }
 
 /* 0E:A4BA  Target ($08) has reached its marker ($8000 in its $08): forget
@@ -110,7 +139,14 @@ static void drop_finished_target(Regs *r) {
   op_tax(r);
   lda_f(r, OBJ_TARGET); op_cmp(r, 0x8000);
   if (!f_z(r)) return;
-  jsr_keep(r, 0xA4CA);                                          /* rare: kept original */
+  /* A4CA: the unit forgets its target and stops waiting; if the target
+   * was the unit in $FC, $FC becomes this unit */
+  bool leader = r->x == rd_dp(r, 0xFC);
+  op_cmp_v(r, r->x, rd_dp(r, 0xFC));
+  ldx_obj(r);
+  stz_f(r, OBJ_TARGET);
+  clear_wait(r);
+  if (leader) wr_dp(r, 0xFC, r->x);
 }
 
 /* 0E:A516  Waiting for a target that no longer waits: stop waiting.
@@ -153,7 +189,11 @@ static void target_point(Regs *r) {
       op_cmp(r, 0xFFFF);
       if (!f_z(r)) goto object;
     }
-    jsr_keep(r, 0xA41D);                                        /* the marked spot (rare: original) */
+    /* A41D: the marked spot */
+    op_lda(r, rd_dp(r, 0xE6)); wr_dp(r, 0x45, r->a);
+    op_lda(r, rd_dp(r, 0xE8)); wr_dp(r, 0x47, r->a);
+    op_lda(r, rd_dp(r, 0xDC));
+    if (f_z(r)) { op_lda(r, 0x0001); wr_dp(r, 0x08, r->a); }
     return;
   object:                                                      /* A432 */
     ldx_obj(r);
@@ -194,8 +234,15 @@ static void target_point(Regs *r) {
     op_lda(r, 0x0001); wr_dp(r, 0x08, r->a);                  /* A470 */
     return;
   }
-position:                                                      /* fixed position (rare: original) */
-  jsr_keep(r, 0xA49B);
+position:                                                      /* A49B: a fixed position */
+  ldx_obj(r);
+  lda_f(r, OBJ_GOAL_X);
+  if (f_z(r)) return;
+  wr_dp(r, 0x45, r->a);
+  lda_f(r, OBJ_GOAL_Y); wr_dp(r, 0x47, r->a);
+  lda_f(r, OBJ_TARGET); op_cmp(r, 0xFEFE);
+  if (f_z(r)) { op_lda(r, rd_dp(r, 0xDC)); if (!f_z(r)) return; }
+  op_lda(r, 0x0001); wr_dp(r, 0x08, r->a);
 }
 
 /* 0E:A3B6  Vertical direction to the target point: $0E bit 15 = it's below

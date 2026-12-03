@@ -84,6 +84,7 @@ static inline void op_cmp_v(Regs *r, uint16_t reg, uint16_t v) {      /* cmp / c
   nat_nz16(r->s, (uint16_t)(reg - v)); nat_setp(r->s, FLAG_C, reg >= v);
 }
 static inline void op_cmp(Regs *r, uint16_t v) { op_cmp_v(r, r->a, v); }
+static inline void op_inc(Regs *r) { r->a = (uint16_t)(r->a + 1); nat_nz16(r->s, r->a); }   /* inc a */
 static inline void op_inc_dp(Regs *r, uint16_t off) {                 /* inc $dp */
   uint16_t v = (uint16_t)(rd_dp(r, off) + 1); wr_dp(r, off, v); nat_nz16(r->s, v);
 }

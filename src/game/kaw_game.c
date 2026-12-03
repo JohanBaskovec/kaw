@@ -84,6 +84,7 @@ void kaw_install_natives(Snes *s) {
     snes_set_native_jump(s, 0x0ECA8A, kaw_recover, "recover", SNES_NATIVE_FLAGS_DEAD, next, 1);
     snes_set_native_jump(s, 0x0EC2E1, kaw_shooter, "shooter", SNES_NATIVE_FLAGS_DEAD, next, 1);
     snes_set_native_jump(s, 0x0EBA9B, kaw_carried, "carried", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0EBA38, kaw_hooked, "hooked", SNES_NATIVE_FLAGS_DEAD, next, 1);
     snes_set_native_jump(s, 0x0ED0EB, kaw_mover_start, "mover_start", SNES_NATIVE_FLAGS_DEAD, next, 1);
     snes_set_native_jump(s, 0x0EC8C7, kaw_special_walk, "special_walk", SNES_NATIVE_FLAGS_DEAD, next, 1);
     snes_set_native_jump(s, 0x0EC8FE, kaw_special_done, "special_done", SNES_NATIVE_FLAGS_DEAD, next, 1);
@@ -106,6 +107,21 @@ void kaw_install_natives(Snes *s) {
     snes_set_native_jump(s, 0x0EF75F, kaw_hammer_left, "hammer_left", SNES_NATIVE_FLAGS_DEAD, next, 1);
     snes_set_native_jump(s, 0x0EF79A, kaw_hammer_right, "hammer_right", SNES_NATIVE_FLAGS_DEAD, next, 1);
     snes_set_native_jump(s, 0x0EF7D5, kaw_hammer_spawner, "hammer_spawner", SNES_NATIVE_FLAGS_DEAD, next2, 2);
+    snes_set_native_jump(s, 0x0EFC6C, kaw_boss_parts, "boss_parts", SNES_NATIVE_FLAGS_DEAD, next2, 2);
+    snes_set_native(s, 0x0EF05A, kaw_boss_script, "boss_script", SNES_NATIVE_RTS);
+    snes_set_native(s, 0x0EF16B, kaw_part_palette, "part_palette", SNES_NATIVE_RTS);
+    snes_set_native(s, 0x0EF158, kaw_boss4_palette, "boss4_palette", SNES_NATIVE_RTS);
+    snes_set_native(s, 0x0EFECE, kaw_boss21_palette, "boss21_palette", SNES_NATIVE_RTS);
+    snes_set_native_jump(s, 0x0EF144, kaw_boss4, "boss4", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0EF80C, kaw_hammer_rise, "hammer_rise", SNES_NATIVE_FLAGS_DEAD, next2, 2);
+    snes_set_native_jump(s, 0x0EF834, kaw_hammer_top, "hammer_top", SNES_NATIVE_FLAGS_DEAD, next2, 2);
+    snes_set_native_jump(s, 0x0EF842, kaw_hammer_drop, "hammer_drop", SNES_NATIVE_FLAGS_DEAD, next2, 2);
+    snes_set_native_jump(s, 0x0EF866, kaw_hammer_steam, "hammer_steam", SNES_NATIVE_FLAGS_DEAD, next2, 2);
+    snes_set_native_jump(s, 0x0EFAEB, kaw_hammer_spark, "hammer_spark", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0EFE3B, kaw_boss21, "boss21", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0EFEF9, kaw_boss21_gun, "boss21_gun", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native(s, 0x0EFF43, kaw_home_in, "home_in", SNES_NATIVE_RTS);
+    snes_set_native_jump(s, 0x0EFF90, kaw_boss21_cycle, "boss21_cycle", SNES_NATIVE_FLAGS_DEAD, next, 1);
   }
   snes_set_native(s, 0x0EB9BE, kaw_shoot_chance, "shoot_chance", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EBA29, kaw_handler_d4ac, "handler_d4ac", SNES_NATIVE_RTS);
@@ -121,6 +137,9 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0E9B87, kaw_effect_health, "effect_health", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E9BB9, kaw_effect_strength, "effect_strength", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EA136, kaw_start_dying, "start_dying", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E9D32, kaw_kill, "kill", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EAA1F, kaw_troop_unit_at, "troop_unit_at", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EA549, kaw_exit_at_marker, "exit_at_marker", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0BECEE, kaw_push_limit, "push_limit", SNES_NATIVE_RTL);
   {
     static const uint32_t next[] = { 0x0E877D };

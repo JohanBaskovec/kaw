@@ -477,8 +477,8 @@ void kaw_spawn_typed(Snes *s) { Regs rr = regs_enter(s), *r = &rr; spawn_typed(r
  * it); then the unit's own slot is cleared, the type's count (DB $0729)
  * goes down, and when it reaches 0 the type's state (DB $0721) is -1, the
  * type goes onto the free list (7F:645F, count 7F:645D), dp $06 = 1 and
- * 7F:65E3 + $41. A target of $8000 or -1 for the follower and the type's
- * last unit (never seen) hand over. */
+ * 7F:65E3 + $41. When the unit's own target is $8000 or -1 (it was
+ * leaving), the follower gets the leaving flag (bit 7 of $0E). */
 static bool unit_leave(Regs *r) {
   op_push16(r, r->x);
   wr_dp(r, 0x0C, 0);
@@ -498,7 +498,10 @@ static bool unit_leave(Regs *r) {
         op_ldx(r, rd_dp(r, 0x0E));
         op_lda(r, rd_f(r, r->x, 0x08)); op_cmp(r, 0x8000);
         if (!f_z(r)) op_cmp(r, 0xFFFF);
-        if (f_z(r)) { regs_leave(r); r->s->cpu.pc = 0x8DA2; return false; }   /* (never seen: original) */
+        if (f_z(r)) {                                        /* 8DA2: the follower is leaving too */
+          op_ldx(r, rd_dp(r, 0x0C));
+          op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0080); wr_f(r, r->x, 0x0E, r->a);
+        }
         break;
       }
     }
@@ -515,7 +518,16 @@ static bool unit_leave(Regs *r) {
   op_lda(r, rd_dp(r, 0x08)); op_and(r, 0x00FF); op_tay(r);
   op_lda(r, (uint16_t)(rd_abs(r, 0x0729, r->y) - 1)); wr_abs(r, 0x0729, r->y, r->a);
   if (!f_z(r)) return true;
-  regs_leave(r); r->s->cpu.pc = 0x8DDF; return false;        /* (the type's last unit: never seen, original) */
+  op_lda(r, 0xFFFF); wr_abs(r, 0x0721, r->y, r->a);          /* 8DDF: the type's last unit */
+  op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); wr_dp(r, 0x2B, r->a);
+  op_push16(r, r->x);
+  op_lda(r, nat_r16(r->s, 0x7F645D)); op_tax(r);
+  op_lda(r, rd_dp(r, 0x2B)); nat_w16(r->s, (0x7F645F + r->x) & 0xFFFFFF, r->a);
+  op_ldx(r, op_pull16(r));
+  op_lda(r, nat_r16(r->s, 0x7F645D)); op_lda(r, (uint16_t)(r->a + 2)); nat_w16(r->s, 0x7F645D, r->a);
+  op_lda(r, 0x0001); wr_dp(r, 0x06, r->a);
+  op_lda(r, nat_r16(r->s, 0x7F65E3)); op_clc(r); op_adc(r, 0x0041); nat_w16(r->s, 0x7F65E3, r->a);
+  return true;
 }
 void kaw_unit_leave(Snes *s) {
   if ((obj_get(s, s->cpu.x, OBJ_UNIT) >> 8) == 0xFF) {       /* a ghost (home.c): in no troop, nothing to leave */

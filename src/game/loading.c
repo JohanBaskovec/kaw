@@ -1,7 +1,7 @@
 /*
  * Loading and setup routines, as plain C.
  */
-#include "kaw_game.h"
+#include "kaw_util.h"
 #include "kaw_level.h"
 
 /* 04:B6C0 (jsr, a screen script step; X = the script cursor W_SCRIPT_CURSOR):
@@ -265,7 +265,7 @@ void kaw_scene_setup_grid(Snes *s) {
  * handler, position, animation, collision, drawing and countdown from the
  * entry, chained to the previous one through OBJ_TARGET ($FEFE ends the
  * chain), and listed at W $0771 (the one with handler $FC6C noted in W
- * $078D). The rest (from 0E:FDF8) goes on as original code. */
+ * $078D). Then the boss's script settings, if the level has a boss. */
 void kaw_level_objects(Snes *s) {
   Cpu *c = &s->cpu;
   uint32_t db = (uint32_t)c->db << 16;
@@ -313,7 +313,27 @@ void kaw_level_objects(Snes *s) {
   }
   c->x = x;
   nat_nz16(s, 0);                                          /* (lda: 0, the end) */
-  c->pc = 0xFDF8;                                          /* the rest: original */
+  /* FDF8: the boss's script (7E:0791..0797) from the table at 08:EABD (8
+   * bytes an entry: level, step, start, step reader; ended by 0) */
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, 0xFFFF); wr_abs(r, 0x078F, 0, r->a);
+  op_lda(r, 0x0000); nat_w16(s, 0x00079B, r->a);
+  op_ldx(r, 0x0000);
+  for (;;) {
+    op_lda(r, rd_long(r, 0x08EABD, r->x));
+    if (f_z(r)) break;
+    op_cmp(r, rd_dp(r, DP_LEVEL));
+    if (f_z(r)) {
+      op_lda(r, rd_long(r, 0x08EABF, r->x)); wr_abs(r, 0x0795, 0, r->a);
+      op_lda(r, rd_long(r, 0x08EAC1, r->x)); wr_abs(r, 0x0793, 0, r->a);
+      op_sec(r); op_sbc(r, rd_abs(r, 0x0795, 0)); wr_abs(r, 0x0791, 0, r->a);
+      op_lda(r, rd_long(r, 0x08EAC3, r->x)); wr_abs(r, 0x0797, 0, r->a);
+      break;
+    }
+    op_txa(r); op_clc(r); op_adc(r, 0x0008); op_tax(r);
+  }
+  regs_leave(r);
+  nat_rts(s);
 }
 
 /* 04:D3C6 (jsl, level start): the level's enemy waves and units.

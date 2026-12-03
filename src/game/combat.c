@@ -169,6 +169,61 @@ static void unit_note(Regs *r, uint16_t v) {
 void kaw_unit_note5(Snes *s) { Regs rr = regs_enter(s), *r = &rr; unit_note(r, 0x0005); regs_leave(r); nat_rts(s); }
 void kaw_unit_note_m17(Snes *s) { Regs rr = regs_enter(s), *r = &rr; unit_note(r, 0xFFEF); regs_leave(r); nat_rts(s); }
 
+static void set_sound(Regs *r, uint16_t v);
+/* 0E:9D32 (jsr, X = an object): it's killed. No more collisions, no
+ * secondary handler; the leader with the box state 1 (7F:646F) closes the
+ * box (7, timer $28); unless "off" (bit 0 of $12) it's noted (0E:C2A8).
+ * Units (kind 1): an "off" one takes one from 7F:6417 (not below 0); a unit
+ * type's own death routine (04:9EE4 by its record 7E:F340) runs if it has
+ * one, else the routine in 7F:6709 (normally 0E:9DF6: start dying, handler
+ * 0E:9E04); 7F:6709 is reset to 0E:9DF6. Other kinds: handler 0E:8CBA
+ * (gone). Unit types $14 and up (never seen) hand over. */
+void kaw_kill(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  wr_dp(r, 0x59, r->x);
+  wr_f(r, r->x, OBJ_COLLIDE, 0);
+  op_lda(r, 0x877D); wr_f(r, r->x, OBJ_HANDLER2, r->a);
+  op_cmp_v(r, r->x, rd_dp(r, DP_LEADER));
+  if (f_z(r)) {
+    op_lda(r, nat_r16(s, 0x7F646F)); op_cmp(r, 0x0001);
+    if (f_z(r)) {
+      op_lda(r, 0x0007); nat_w16(s, 0x7F646F, r->a);
+      op_lda(r, 0x0028); nat_w16(s, 0x7F6471, r->a);
+    }
+  }
+  op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0001);         /* 9D56 */
+  if (f_z(r)) jsr_keep(r, 0xC2A8);
+  op_ldx(r, rd_dp(r, 0x59));
+  op_lda(r, rd_f(r, r->x, OBJ_KIND)); op_cmp(r, 0x0001);
+  if (!f_z(r)) {                                                  /* 9DD7 */
+    op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);
+    set_sound(r, 0x9DF6);
+    regs_leave(r); nat_rts(s); return;
+  }
+  op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0001);
+  if (!f_z(r)) {
+    op_lda(r, nat_r16(s, 0x7F6417)); op_lda(r, (uint16_t)(r->a - 1));
+    if (!f_n(r)) nat_w16(s, 0x7F6417, r->a);
+  }
+  op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_cmp(r, 0x0014);   /* 9D7B */
+  if (f_c(r)) { regs_leave(r); s->cpu.pc = 0x9D9F; return; }     /* (never seen: original) */
+  op_tax(r); op_lda(r, rd_long(r, 0x7EF340, r->x));
+  op_tax(r); op_lda(r, rd_long(r, 0x049EE4, r->x));
+  uint16_t to;
+  if (!f_z(r)) {
+    wr_dp(r, 0x08, r->a); to = r->a;
+  } else {
+    op_lda(r, nat_r16(s, 0x7F6709)); wr_dp(r, 0x08, r->a); to = r->a;   /* 9DE4 */
+  }
+  set_sound(r, 0x9DF6);
+  op_ldx(r, rd_dp(r, 0x59));
+  if (to != 0x9DF6) { regs_leave(r); s->cpu.pc = to; return; }   /* jmp ($0008): the type's own */
+  op_lda(r, 0x9E04); wr_dp(r, 0x08, r->a);                        /* 9DF6 */
+  op_lda(r, 0x0086); wr_dp(r, 0x0A, r->a);
+  jsr_keep(r, 0xA136);
+  regs_leave(r); nat_rts(s);
+}
+
 /* ---- pair handlers (entered by 0E:C22F's jmp; see kaw_pair_run) ---- */
 
 static void set_sound(Regs *r, uint16_t v) {               /* lda #v ; sta $7f6709 */
@@ -694,6 +749,78 @@ void kaw_handler_d4ac(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_ldx(r, rd_dp(r, 0x59));
   op_lda(r, 0xD4AC); wr_f(r, r->x, 0x24, r->a);
+  regs_leave(r); nat_rts(s);
+}
+
+/* 0E:BA38: a unit held by a hook (its $26 = the hook): effects (0E:AFCD);
+ * it hangs 1 right of and 1 above the hook, not moving; with bits 14-15 of
+ * its $0E set (up / down) it lets go: the hook gets strength -30,
+ * countdown 60, drawing $20, and the unit walks again (kind 1, handler
+ * 0E:A1F0, back on the grid). */
+void kaw_hooked(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  wr_dp(r, 0x59, r->x);
+  jsr_keep(r, 0xAFCD);
+  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0xC000);
+  if (!f_z(r)) {
+    op_push16(r, r->x);
+    op_lda(r, rd_f(r, r->x, OBJ_KIND)); op_tax(r);
+    op_lda(r, 0xFFE2); wr_f(r, r->x, 0x3A, r->a);
+    op_lda(r, 0x003C); wr_f(r, r->x, 0x36, r->a);
+    op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
+    op_ldx(r, op_pull16(r));
+    op_lda(r, 0x0001); wr_f(r, r->x, OBJ_KIND, r->a);
+    op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x3FFF); wr_f(r, r->x, OBJ_MOVE, r->a);
+    op_lda(r, 0xA1F0); wr_f(r, r->x, OBJ_HANDLER, r->a);
+    op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0xDFFF); wr_f(r, r->x, OBJ_STATE, r->a);
+    next_object(r); return;
+  }
+  op_lda(r, rd_f(r, r->x, OBJ_KIND)); op_tax(r);              /* BA73 */
+  op_lda(r, rd_f(r, r->x, OBJ_X)); wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_Y)); wr_dp(r, 0x0A, r->a);
+  op_ldx(r, rd_dp(r, 0x59));
+  op_lda(r, rd_f(r, r->x, 0x10)); op_ora(r, 0x0020); wr_f(r, r->x, 0x10, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_ora(r, 0x0002); wr_f(r, r->x, OBJ_MOVE, r->a);
+  op_lda(r, (uint16_t)(rd_dp(r, 0x08) + 1)); wr_f(r, r->x, OBJ_X, r->a);
+  op_lda(r, (uint16_t)(rd_dp(r, 0x0A) - 1)); wr_f(r, r->x, OBJ_Y, r->a);
+  next_object(r);
+}
+
+/* 0E:AA1F (jsr): the troop's next unit (dp $08 += 2, by 0E:D5AC, up to
+ * $0C): A = 1 with $0A = it when it stands at ($45, $47), walking (handler
+ * 0E:A1F0, no secondary handler); A = 1 too when there's none left; else
+ * A = 0, and that unit loses its intents (bits of $0E, $10). X, Y kept. */
+void kaw_troop_unit_at(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_push16(r, r->x); op_push16(r, r->y);
+  op_inc_dp(r, 0x08); op_inc_dp(r, 0x08);
+  op_lda(r, rd_dp(r, 0x08)); op_cmp(r, 0x000C);
+  uint16_t res = 1;
+  if (!f_z(r)) {
+    for (;;) {
+      jsr_keep(r, 0xD5AC);                                     /* AA2C */
+      if (!f_n(r)) break;
+      op_inc_dp(r, 0x08); op_inc_dp(r, 0x08);                  /* AA54 */
+      op_lda(r, rd_dp(r, 0x08)); op_cmp(r, 0x000C);
+      if (f_z(r)) goto out;
+    }
+    op_tax(r);
+    bool here = false;
+    op_lda(r, rd_f(r, r->x, OBJ_X)); op_cmp(r, rd_dp(r, 0x45));
+    if (f_z(r)) { op_lda(r, rd_f(r, r->x, OBJ_Y)); op_cmp(r, rd_dp(r, 0x47)); }
+    if (f_z(r)) { op_lda(r, rd_f(r, r->x, OBJ_HANDLER)); op_cmp(r, 0xA1F0); }
+    if (f_z(r)) { op_lda(r, rd_f(r, r->x, OBJ_HANDLER2)); op_cmp(r, 0x877D); here = f_z(r); }
+    if (here) {
+      wr_dp(r, 0x0A, r->x);
+    } else {
+      op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x3F7D); wr_f(r, r->x, OBJ_MOVE, r->a);
+      op_lda(r, rd_f(r, r->x, 0x10)); op_and(r, 0xFFDF); wr_f(r, r->x, 0x10, r->a);
+      res = 0;
+    }
+  }
+out:
+  op_ldy(r, op_pull16(r)); op_ldx(r, op_pull16(r));
+  op_lda(r, res);
   regs_leave(r); nat_rts(s);
 }
 
