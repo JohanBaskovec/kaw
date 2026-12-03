@@ -207,8 +207,51 @@ untouched (this is only in the mouse & keyboard layer).
   column). In the game the first builder to reach each column fills it with
   a barrel (the tile becomes ground); that builder then leaves the troop (its
   `$08` = `$8000`, `$0E` bit 7: it walks off and is removed) and the order
-  goes on with the nearest builder left in the troop. The troop's size isn't
-  checked: if it runs out of builders on the way, the order just ends.
+  goes on with the troop's new head (the builder that followed the one that
+  left, or one whose target has left: the game makes it head, `$08` = 0, a
+  frame or so later; the others follow it, so the order must drive it), else
+  the nearest builder left. The troop's size isn't checked for holes: if it
+  runs out of builders on the way, the order just ends.
+- **Barrels down a deadly drop** (tested; Cloud World 1's left dome, the
+  Training ground with `floor`): the same action stacks barrels. At an edge
+  the head drops a barrel into the column ahead whenever that column is empty
+  at body and ground height (`0D:F964` > `0B:EF66`, at `X & 3 = 1`) and
+  leaves the troop; the barrel (kind 5, handler `0E:E019`) falls to the first
+  ground (`& $010F`, deadly included) and becomes a solid barrel tile on the
+  cell above (dp `$33`; not on a cell with the priority bit `$2000`), so the
+  builders that come after stack them one column wide. A drop of h rows that
+  kills (more than 5, or onto deadly ground) is a way for the troop when
+  h - 5 barrels (1 onto deadly ground) make it safe, and the troop has that
+  many builders plus one to go down (`kaw_path_stack`; flags
+  `KAW_PATH_BARRELS(n)`: n = the troop's size less one): a `stack` move to
+  the stack's top, cost 60 a barrel. The dome's drop is 7 rows: 2 barrels.
+  The executor counts the barrels landed and still falling in that column;
+  once the stack will be high enough it ends the action (`7E:0719[g]` = 0),
+  so no more builders are spent and the rest walk off onto the stack.
+  Falling units keep their walking speed and followers catch up faster, so
+  from the edge they'd drift past a one-column stack: for 15 s after, a unit
+  of the troop falling in the column past the stack, above its top, is kept
+  over the stack (`stack_guard_step`). The order's flags stay on until it
+  ends (the last barrels are still falling when the action ends, and the
+  route checks would find the drop deadly until they land).
+- **Snake pipes** (Cloud World, levels `$0B`-`$15`; tested on Cloud World 1):
+  a pipe's mouth is two cells whose tiles (`& $3FF`) are `$294` / `$295`
+  with attribute `$0200`, at the height of a unit's body. A unit walking
+  into it (`0E:A5DE`, the cell at its `(X >> 3, Y >> 3)`, entered at
+  `X & 7 = 0` walking right, 7 walking left) gathers (`0E:A703`) and rides
+  (handler `0E:A786`): 4 pixels a frame, turning at aligned cells by the
+  corner tiles `$2B8`, `$2BD`, `$304`, `$307` (`0E:A82E`, turn table
+  `0E:A889`), until an exit tile (`0E:A7A0`: `& $43FF` = `$4296` / `$4295`
+  out facing left, `$0295` / `$0296` facing right), where it comes out
+  walking (handler `0E:A1F0`). The planner simulates the ride exactly
+  (`pipe_ride`) and a walk into a mouth is a `pipe` move to where it comes
+  out (or the ground below it, within a safe drop), cost 80 plus 4 a cell; a
+  walk never goes past a mouth (it would go in). The executor walks the unit
+  in the way whose ride comes out at the next place, and waits while it's in
+  the pipe. Units come out walking (the game clears their halt) and would
+  walk on, into a pit or past the point: the player's units are halted as
+  they come out (`pipe_exit_step`, enhanced mode), and an order walks its
+  unit on from there. The sandbox's `pipes` lists every mouth's ride.
 - **Builders with their door action** (class 1, action `7E:0719[g]` = 3, two
   builders at least; tested) may go through doors. A door is map tiles: the
   bottom cell of a wall column whose attribute has both bits `$2008` (`$380A`
@@ -310,7 +353,11 @@ untouched (this is only in the mouse & keyboard layer).
   a soldier walking away from the point turns round; the king fights an enemy
   soldier in his way and goes on; builders with barrels fill the 2-tile hole
   at x 1144 and the other three cross to the point, without barrels the same
-  order is refused; builders right of the castle door at x 384 ordered past
+  order is refused; five builders with barrels at the top of Cloud World 1's
+  left dome stack 2 barrels down its 7-row drop and the other three reach
+  the point (ordered, and placed with the ghost); the king ordered through
+  a snake pipe comes out at x 1056 and walks to the point, and walking into
+  it on his own he's halted where it lets him out; builders right of the castle door at x 384 ordered past
   it: refused without their door action, with it the ram breaks the door and
   they go home.
 
@@ -319,9 +366,10 @@ untouched (this is only in the mouse & keyboard layer).
 - Whether 6-tile drops should stay forbidden for all unit types (no type is
   exempt in the code; some objects are).
 - How far to avoid moving trap objects (cost vs refusal).
-- Whether builders fill other holes too (a gap over a fatal drop with no
-  deadly tiles, a hole wider than the troop): only the deadly-tile case is
-  tested and planned for.
+- Whether builders fill other holes too (a hole wider than the troop, a
+  one-column gap over a fatal drop with ground on both sides): holes over
+  deadly tiles and barrels stacked down a drop past an edge are tested and
+  planned for.
 - How the other actions mix with routes. Builders with their tent action
   build when 4 or more of them meet a tent pole (the action itself sends
   them nowhere; `docs/SANDBOX.md`, Tent poles). Tested with a route over a

@@ -236,6 +236,23 @@ if [ "$mode" != "--quick" ]; then
   # go (the down intent), drops to the ground and walks to the point
   run pf_sheep 300 -O -l 4 -G -K 1600 -k 1600:128:90:- -e 1605:noenemies -e 1700:path:091D:300:300 -n 1701
   run pf_hook 300 -O -l 5 -G -K 1600 -k 1600:128:90:- -e 1605:noenemies -e 1700:move:091D:1288:166 -e 1700:walk:091D:0 -e 1750:order:091D:1240:190 -n 2200
+  # Cloud World 1's snake pipes: an order through one (the king walks into
+  # the mouth at x 1136, comes out at 1056 232, walks on to the point); a unit
+  # walking into one on its own is halted where it comes out
+  run pf_pipe 300 -O -l 12 -G -K 1600 -e 1605:noenemies -e 1620:move:091D:1150:408 -e 1640:path:091D:1100:225 -e 1640:order:091D:1100:225 -n 2600
+  run pf_pipe_exit 300 -O -l 12 -G -K 1600 -e 1605:noenemies -e 1620:move:091D:1150:408 -e 1640:walk:091D:-1 -n 2001
+  # the left dome's drop (7 rows, deadly): five builders with the barrels
+  # action ordered down it stack 2 barrels in the column past the edge (a
+  # builder each), the other 3 drop onto them and walk to the point; the
+  # same placed with the barrels' ghost (build.c snaps it to the edge)
+  dome="-O -l 12 -G -K 1600 -k 1600:128:90:- -e 1605:noenemies -k 1620:208:100:L -k 1624:208:100:- -k 1680:64:208:- -k 1700:64:208:L -k 1704:64:208:- -e 1995:camera:0:90"
+  for u in 16AD:172 1403:166 1539:160 0FA7:162 09D7:164; do
+    dome="$dome -e 1995:move:${u%%:*}:${u##*:}:176 -e 1996:walk:${u%%:*}:0"
+  done
+  dome_box="-k 2000:160:208:- -k 2004:160:208:L -k 2008:160:208:- -k 2030:186:150:-"
+  run pf_stack 300 $dome -e 2000:poke:719:4 -e 2001:order:16AD:200:250 -e 2699:peek:719:1 -e 2699:tiles:176:199:224:255 -n 2700
+  run stack_ghost 300 $dome $dome_box -n 2041
+  run stack_build 300 $dome $dome_box -k 2050:186:150:L -k 2054:186:150:- -e 2799:peek:719:1 -e 2799:tiles:176:199:224:255 -n 2800
   # unit info (info.c): a troop's size over its head, 5/5, then 4/5 when one
   # dies; none for a troop of one (the fifth box's units, class 4); health
   # bars, a builder's health set to 1 of 3 shows 85/255; the minimap
@@ -445,6 +462,19 @@ if [ "$mode" != "--quick" ]; then
   rts_check pf_sheep "^sandbox: path: [0-9]+ nodes: start\\(992,304\\)" "pathfinding: Real World 4's sheep block the way"
   rts_check pf_hook "^rts units: 091D@12[23][0-9]\\b" "pathfinding: the king ordered off Cavern 1's hook didn't drop and walk to the point"
   rts_check pf_hook "^rts orders: 0" "pathfinding: the order off Cavern 1's hook didn't finish"
+  rts_check pf_pipe "^sandbox: path: [0-9]+ nodes: start\\(1152,424\\) walk\\(1136,432\\) pipe\\(1056,232\\)" "pathfinding: no route through Cloud World 1's snake pipe"
+  rts_check pf_pipe "^rts units: 091D@109[0-9]\\b" "pathfinding: the king ordered through the snake pipe didn't come out and walk to the point"
+  rts_check pf_pipe "^rts orders: 0" "pathfinding: the order through the snake pipe didn't finish"
+  rts_check pf_pipe_exit "^rts units: 091D@1056\\b" "pipes: a unit coming out of a snake pipe wasn't halted there"
+  for t in pf_stack stack_build; do
+    rts_check $t "^rts units: .*1539@19[0-9] 0FA7@19[0-9] 09D7@19[0-9]" "barrels: the builders didn't get down the dome's drop onto the stacked barrels ($t)"
+    rts_check $t "^sandbox:  232 \\.%\\.$" "barrels: no barrel stacked at x 184 y 232 ($t)"
+    rts_check $t "^sandbox:  240 \\.%\\.$" "barrels: no barrel stacked at x 184 y 240 ($t)"
+    rts_check $t "^sandbox: 7E0719: 0000" "barrels: the action is still on after the stack ($t)"
+    rts_check $t "^rts orders: 0" "barrels: the order down the stack didn't finish ($t)"
+  done
+  rts_check stack_ghost "^build: placing 4 at 160 176 ok target 23-23 row 24 side 1 far 24 31 .* stack 2 top 29" "barrels: the ghost isn't on the dome's drop (2 barrels, top row 29)"
+  rts_check stack_build "^build: placing 0$" "barrels: the ghost stayed after the stack"
   rts_check info_troop "^info: troops 5/5@189,114; [1-9][0-9]* health bars; minimap 256x57 from 0" "unit info: no 5/5 over the builders' head, or no health bars or minimap"
   rts_check info_hurt "^info: troops 4/5@" "unit info: the builders' size didn't go to 4/5 when one died"
   rts_check info_hurt "health bars.* 85@" "unit info: a builder at 1 of 3 health has no bar at a third"

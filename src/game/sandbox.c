@@ -42,6 +42,9 @@
  *   mapcheck                  decompress the level's map on the host (lz.c) and
  *                             compare it with the one the game decompressed
  *   camera:X:Y                hold the view's top-left at map X, Y
+ *   pipes                     the snake pipes (Cloud World): where each mouth leads
+ *   attrs[:A]                 the tile attributes in use (cells, an example);
+ *                             with A (hex), every cell that has it
  *   peek:ADDR[:N]             N (default 1) words of WRAM from ADDR (hex,
  *                             bank 7E unless 7Fxxxx)
  *
@@ -253,6 +256,41 @@ static void cmd_tiles(Snes *s, int x0, int x1, int y0, int y1) {
   }
 }
 
+/* the tile attributes in use (7E:E100), how many cells each, one example;
+ * with a value, the cells that have it */
+static void cmd_attrs(Snes *s, int want) {
+  static int count[0x10000], ex[0x10000];
+  memset(count, 0, sizeof count);
+  for (int r = 0; r < MAP_ROWS; r++)
+    for (int c = 0; c < MAP_COLS; c++) {
+      uint16_t a = attr(s, w16(s, W_LEVEL_MAP + map_at(c, r)));
+      if (want >= 0 && a == want) say("attr %04X at %d %d (tile %04X)", a, c * 8, r * 8, w16(s, W_LEVEL_MAP + map_at(c, r)));
+      if (!count[a]++) ex[a] = r * MAP_COLS + c;
+    }
+  if (want >= 0) return;
+  for (int a = 0; a < 0x10000; a++)
+    if (count[a]) say("attr %04X: %5d cells, e.g. %d %d", a, count[a], ex[a] % MAP_COLS * 8, ex[a] / MAP_COLS * 8);
+}
+
+/* the snake pipes (Cloud World): each mouth's ride, from the place a unit
+ * walks into it from */
+static void cmd_pipes(Snes *s) {
+  int n = 0;
+  for (int r = 2; r < MAP_ROWS; r++)
+    for (int c = 1; c < MAP_COLS - 1; c++)
+      for (int d = -1; d <= 1; d += 2) {
+        int ex, ey;
+        bool right;
+        if (!kaw_path_pipe(s, c, r, d, &ex, &ey, &right)) continue;
+        int ox, oy;                                  /* (each mouth is reached from two places: print the nearer) */
+        bool orr;
+        if (kaw_path_pipe(s, c - d, r, d, &ox, &oy, &orr) && ox == ex && oy == ey) continue;
+        say("pipe: walking %s at (%d,%d) > out at %d %d facing %s", d > 0 ? "right" : "left", c * 8, r * 8, ex, ey, right ? "right" : "left");
+        n++;
+      }
+  say("pipes: %d", n);
+}
+
 static void cmd_path(Snes *s, uint16_t o, int px, int py) {
   static KawPathNode route[1024];
   int sc, sr, gc, gr;
@@ -270,7 +308,7 @@ static void cmd_path(Snes *s, uint16_t o, int px, int py) {
   int n = kaw_path_find(s, sc, sr, gc, gr, route, 1024, flags);
   if (free) kaw_path_set_free_start(-1, -1);
   if (!n) { say("path: no way from (%d,%d) to (%d,%d): refused", sc, sr, gc, gr); return; }
-  static const char *const moves[] = { "walk", "drop", "up", "down", "fill" };
+  static const char *const moves[] = { "walk", "drop", "up", "down", "fill", "door", "pipe", "stack" };
   char line[200];
   char fill[40] = "";
   if (flags & KAW_PATH_FILL_HOLES) snprintf(fill, sizeof fill, " (fills holes, troop of %d)", kaw_path_troop_size(s, o));
@@ -448,6 +486,9 @@ static void run(Snes *s, const char *cmd) {
   }
   else if (sscanf(cmd, "tiles:%d:%d:%d:%d", &x0, &x1, &y, &y1) == 4) cmd_tiles(s, x0, x1, y, y1);
   else if (!strcmp(cmd, "doors")) cmd_doors(s);
+  else if (!strcmp(cmd, "attrs")) cmd_attrs(s, -1);
+  else if (!strcmp(cmd, "pipes")) cmd_pipes(s);
+  else if (sscanf(cmd, "attrs:%x", &x0) == 1) cmd_attrs(s, x0);
   else if (!strcmp(cmd, "catapults")) cmd_catapults(s);
   else if (!strcmp(cmd, "catapults:leave")) {                /* each catapult's builder 8 pixels up: off it */
     uint16_t end = dp_get(s, DP_ACTIVE_COUNT2);

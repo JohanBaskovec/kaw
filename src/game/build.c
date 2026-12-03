@@ -22,7 +22,10 @@
  *     door / hole over deadly tiles the head walks into (docs/PATHFINDING.md);
  *     here the ghost snaps to one, the troop walks to a place before it with
  *     no action, then gets the action and an order across (the barrels'
- *     action ends once across, so no other hole is filled on the way).
+ *     action ends once across, so no other hole is filled on the way). The
+ *     barrels' ghost also snaps to a drop that kills, shown as the barrels
+ *     stacked under the edge that make it safe (kaw_path_stack); the order
+ *     is down it (rts.c ends the action once the stack is high enough).
  * Here the box doesn't run the action: a ghost of the thing follows the
  * pointer, red where it can't be built (the same tests, the troop's size,
  * and a route there); a click places it (touch, with no hover: a tap shows
@@ -63,6 +66,9 @@ typedef struct {
    * (columns tc0-tc1, floor row tr); the troop comes from side d (1: from
    * the left); the head walks to (hx, hy) first, then crosses to node (fc, fr) */
   bool target; int tc0, tc1, tr, d, fc, fr;
+  /* the barrels down a deadly drop instead (path.c, KAW_MOVE_STACK): stack
+   * barrels stacked in column tc0 under the edge at row tr, their top row top */
+  int stack, top;
 } Place;
 
 static struct {
@@ -211,6 +217,27 @@ static bool find_target(Snes *s, int kind, int wx, int wy, int *tc, int *tr) {
   return best < (1 << 30);
 }
 
+/* the nearest drop too high (or onto deadly ground) that barrels stacked
+ * under it make safe (kaw_path_stack): the edge's place (c, r), the column
+ * c2 past it, the stack's top row and its barrels; nearest the pointer
+ * anywhere over that column, from the edge down to the ground */
+static int find_stack(Snes *s, int wx, int wy, int *ec, int *er, int *c2, int *top, int *dist) {
+  int c0 = (wx - 4) >> 3, r0 = wy >> 3, best = 1 << 30, bk = 0;
+  for (int r = r0 - 10; r <= r0 + TARGET_SNAP; r++)
+    for (int c = c0 - TARGET_SNAP - 1; c <= c0 + TARGET_SNAP + 1; c++) {
+      if (!kaw_path_standable(s, c, r)) continue;
+      for (int d = -1; d <= 1; d += 2) {
+        int t, k = kaw_path_stack(s, c, r, c + d, &t);
+        if (k <= 0 || kaw_path_standable(s, c + d, r)) continue;
+        int g = t + k, mx = (c + d) * 8 + 4, y0 = r * 8, y1 = g * 8;
+        int dd = abs(mx - wx) + (wy < y0 ? y0 - wy : wy > y1 ? wy - y1 : 0);
+        if (dd < best) { best = dd; bk = k; *ec = c; *er = r; *c2 = c + d; *top = t; }
+      }
+    }
+  *dist = best;
+  return bk;
+}
+
 /* a standable place at a column from `from` going `step` (up to n of them), near ground row r */
 static bool stand_near(Snes *s, int from, int step, int n, int r, int *fc, int *fr) {
   for (int k = 0; k < n; k++) {
@@ -224,14 +251,15 @@ static bool stand_near(Snes *s, int from, int step, int n, int r, int *fc, int *
 /* the crossing from the place before it to the far side: a route that goes
  * through the door / over the hole (checked again only when it changes) */
 static bool crossing_ok(Snes *s, const Place *p) {
-  if (B.xk == p->kind && B.xc == p->tc0 && B.xr == p->tr && B.xd == p->d && B.xsc == p->c && B.xsr == p->r) return B.xok;
-  B.xk = p->kind; B.xc = p->tc0; B.xr = p->tr; B.xd = p->d; B.xsc = p->c; B.xsr = p->r;
+  if (B.xk == p->kind + p->stack * 16 && B.xc == p->tc0 && B.xr == p->tr && B.xd == p->d && B.xsc == p->c && B.xsr == p->r) return B.xok;
+  B.xk = p->kind + p->stack * 16; B.xc = p->tc0; B.xr = p->tr; B.xd = p->d; B.xsc = p->c; B.xsr = p->r;
   static KawPathNode nodes[512];
-  int flags = p->kind == K_DOOR ? KAW_PATH_BREAK_DOORS : KAW_PATH_FILL_HOLES;
+  int flags = p->kind == K_DOOR ? KAW_PATH_BREAK_DOORS : KAW_PATH_FILL_HOLES | KAW_PATH_BARRELS(builders(s, p->g) - 1);
   int n = kaw_path_find(s, p->c, p->r, p->fc, p->fr, nodes, 512, flags);
   B.xok = false;
+  int want = p->kind == K_DOOR ? KAW_MOVE_DOOR : p->stack ? KAW_MOVE_STACK : KAW_MOVE_FILL;
   for (int i = 0; i < n; i++)
-    if (nodes[i].move == (p->kind == K_DOOR ? KAW_MOVE_DOOR : KAW_MOVE_FILL)) { B.xok = true; break; }
+    if (nodes[i].move == want) { B.xok = true; break; }
   return B.xok;
 }
 
@@ -239,7 +267,22 @@ static void place_crossing(Snes *s, Place *p, int wx, int wy) {
   int tc = 0, tr = 0;
   p->target = false;
   p->hx = wx - 8; p->hy = wy - 16; p->c = (p->hx + 4) >> 3; p->r = (p->hy + 16) >> 3;
-  if (!find_target(s, p->kind, wx, wy, &tc, &tr)) return;
+  bool hole = find_target(s, p->kind, wx, wy, &tc, &tr);
+  int ec = 0, er = 0, c2 = 0, top = 0, sd = 1 << 30, k = p->kind == K_BARRELS ? find_stack(s, wx, wy, &ec, &er, &c2, &top, &sd) : 0;
+  if (k && hole && abs(tc * 8 + 8 - wx) + abs(tr * 8 + 4 - wy) <= sd) k = 0;   /* (a hole nearer the pointer) */
+  p->stack = 0;
+  if (k) {                                                      /* barrels down a drop: from the edge's side */
+    p->target = true; p->stack = k; p->top = top;
+    p->tc0 = p->tc1 = c2; p->tr = er; p->d = c2 - ec;
+    int nc, nr;
+    if (!stand_near(s, c2 - 3 * p->d, p->d, 3, er, &nc, &nr)) return;
+    int g = kaw_path_ground_below(s, c2 + p->d, top);
+    if (!stand_near(s, c2 + p->d, p->d, 6, g, &p->fc, &p->fr)) { p->fc = c2; p->fr = top; }   /* (no floor past it: the stack's top) */
+    p->c = nc; p->r = nr; p->hx = nc * 8; p->hy = nr * 8 - 16;
+    p->ok = builders(s, p->g) >= k + 1 && route_ok(s, p->head, nc, nr) && crossing_ok(s, p);
+    return;
+  }
+  if (!hole) return;
   p->target = true;
   int ux = sx16(obj_get(s, p->head, OBJ_X)) + 8, ground, n = 1;
   if (p->kind == K_DOOR) {
@@ -453,6 +496,11 @@ static bool picture(Snes *s, const Place *p, uint32_t *px, int *x0, int *y0, int
         cells[i * 2 + (p->d > 0 ? 0 : 1)] = a;
         cells[i * 2 + (p->d > 0 ? 1 : 0)] = b;
       }
+    } else if (p->stack) {
+      /* the barrels stacked: the tile in dp $33 from the ground up to the top */
+      cw = 1; ch = p->stack; left = p->tc0; top = p->top;
+      if (ch > 6) return false;
+      for (int i = 0; i < ch; i++) cells[i] = dp_get(s, 0x33);
     } else {
       /* the hole filled: a barrel (the tile in dp $33, 0E:E066) where each
        * column's barrel lands, on the first solid cell below the floor */
@@ -535,6 +583,7 @@ void kaw_build_status(Snes *s, char *buf, int size) {
   int len = snprintf(buf, (size_t)size, "build: placing %d", B.p.kind);
   if (B.p.kind) len += snprintf(buf + len, (size_t)(size - len), " at %d %d %s", B.p.hx, B.p.hy, B.p.ok ? "ok" : "no");
   if (B.p.kind && crossing(B.p.kind) && B.p.target) len += snprintf(buf + len, (size_t)(size - len), " target %d-%d row %d side %d far %d %d (builders %d route %d cross %d)", B.p.tc0, B.p.tc1, B.p.tr, B.p.d, B.p.fc, B.p.fr, builders(s, B.p.g), B.rok, B.xok);
+  if (B.p.kind && crossing(B.p.kind) && B.p.target && B.p.stack) len += snprintf(buf + len, (size_t)(size - len), " stack %d top %d", B.p.stack, B.p.top);
   for (int j = 0; j < 4 && len < size; j++)
     if (B.job[j].p.kind) len += snprintf(buf + len, (size_t)(size - len), "; troop %d: %d at %d %d phase %d", j * 2, B.job[j].p.kind, B.job[j].p.hx, B.job[j].p.hy, B.job[j].phase);
 }

@@ -26,6 +26,16 @@
  * lower-body height whose attribute has $2008, 0B:EE03) is a way, a
  * KAW_MOVE_DOOR node.
  *
+ * Snake pipes (Cloud World, levels $FE $0B-$15; 0E:A5DE): a unit walking
+ * into a pipe's mouth (two cells, tiles $294 / $295 with attribute $0200, at
+ * its own height: X / 8, Y / 8) as X reaches the mouth's left column (X % 8
+ * = 0 walking right, 7 walking left) is swallowed: the troop gathers there
+ * (0E:A703), then each unit rides the pipe (0E:A786: 4 pixels a frame, turning
+ * at corner tiles, 0E:A82E) to the mouth at the other end (0E:A7A0), and
+ * comes out walking. The ride depends only on the map's tiles, so the planner
+ * follows it the same way (pipe_ride): a walk into a mouth is a KAW_MOVE_PIPE
+ * move to where the unit comes out, and never a walk past it.
+ *
  * Trapdoors (kind 3 objects, a 2 x 2 cell floor at the object's position,
  * map pixels): they open and close on their timers, and bridges are made of
  * them (Training 1: three side by side, opening one after another, then
@@ -153,7 +163,7 @@ int kaw_path_troop_flags(Snes *s, uint16_t unit) {
   uint16_t g = obj_get(s, unit, OBJ_UNIT) & 0xFF;
   if (g >= 0x10 || wram_get(s, W_TROOP_CLASS + g) != CLASS_BUILDERS) return 0;
   uint16_t a = wram_get(s, W_TROOP_ACTION + g);
-  if (a == ACTION_BARRELS) return KAW_PATH_FILL_HOLES;
+  if (a == ACTION_BARRELS) return KAW_PATH_FILL_HOLES | KAW_PATH_BARRELS(wram_get(s, W_TROOP_COUNT + g) - 1);
   return a == ACTION_DOORS && wram_get(s, W_TROOP_COUNT + g) >= 2 ? KAW_PATH_BREAK_DOORS : 0;   /* (the ram takes two: 0E:E16B) */
 }
 
@@ -168,6 +178,110 @@ int kaw_path_troop_size(Snes *s, uint16_t unit) {
   return g < 0x10 ? wram_get(s, W_TROOP_COUNT + g) : 1;
 }
 
+/* ---- snake pipes (Cloud World) ---- */
+#define COST_PIPE_ENTER 80          /* the troop gathers at the mouth (0E:A703) */
+#define COST_PIPE_CELL 4            /* 2 frames a cell */
+#define PIPE_MAX_STEPS 4096
+
+static bool pipe_level(void) { uint16_t l = dp_get(S, 0xFE); return l >= 0x0B && l < 0x16; }   /* (0E:A5DE) */
+static uint16_t map_word(int c, int r) { return c < 0 || c >= COLS || r < 0 || r >= ROWS ? 0 : tile(c, r); }
+
+/* a mouth: cells (c, r) and (c + 1, r) are tiles $294 / $295 (either), both $0200 */
+static bool pipe_mouth(int c, int r) {
+  for (int k = 0; k < 2; k++) {
+    uint16_t t = map_word(c + k, r) & 0x03FF;
+    if ((t != 0x294 && t != 0x295) || !(wram_get(S, W_TILE_ATTR + (t << 1)) & 0x0200)) return false;
+  }
+  return true;
+}
+
+/* the ride from unit position X, Y (X a multiple of 8) going right / left, as
+ * 0E:A786 makes it: where it comes out (X, Y, facing) and how many cells */
+static bool pipe_ride(int x, int y, bool right, int *ex, int *ey, bool *eright, int *cells) {
+  static const int8_t dx[4] = { 0, 0, 4, -4 }, dy[4] = { -4, 4, 0, 0 };
+  static const uint8_t turn[16] = { 2, 1, 2, 1, 3, 1, 1, 3, 0, 2, 2, 0, 0, 3, 0, 3 };   /* 0E:A889 */
+  int dir = right ? 2 : 3;                                   /* (0E:A8DB) */
+  x &= ~7;
+  for (int step = 0; step < PIPE_MAX_STEPS; step++) {
+    x += dx[dir]; y += dy[dir];
+    if (x < 0 || y < 0 || x >= COLS * 8 || y >= ROWS * 8) return false;
+    if ((x & 7) || (y & 7)) continue;
+    int c = x >> 3, r = y >> 3;
+    uint16_t t00 = map_word(c, r) & 0x43FF, t01 = map_word(c + 1, r) & 0x43FF;
+    int k = (t00 & 0x3FF) == 0x2B8 ? 0 : (t01 & 0x3FF) == 0x2BD ? 4 :          /* corners (0E:A82E) */
+            (map_word(c, r + 1) & 0x3FF) == 0x304 ? 8 : (map_word(c + 1, r + 1) & 0x3FF) == 0x307 ? 12 : -1;
+    if (k >= 0) dir = turn[k + dir];
+    if ((t00 == 0x4296 && t01 == 0x4295) || (t00 == 0x0295 && t01 == 0x0296)) {   /* the far mouth (0E:A7A0) */
+      *ex = x; *ey = y; *eright = t00 == 0x0295; *cells = step / 2;
+      return true;
+    }
+  }
+  return false;
+}
+
+/* the mouth a walk from (c, r) that way goes into: the unit is swallowed as
+ * X reaches the mouth's left column p (8p walking right: foot column p; 8p + 7
+ * walking left: foot column p + 1), from this place or the next */
+static bool pipe_entry(int c, int r, int d, int *px) {
+  if (!pipe_level()) return false;
+  int rm = r - 2;                                            /* (the unit's Y / 8: two rows above its ground) */
+  for (int k = 0; k <= 1; k++) {
+    int p = d > 0 ? c + k : c - k - 1;
+    if (pipe_mouth(p, rm)) { *px = p * 8; return true; }
+  }
+  return false;
+}
+
+/* where a ride ends up standing: the place it comes out at, or the ground
+ * below it (falling out: within the safe drop) */
+static int pipe_landing(int ex, int ey, int *drop) {
+  int c = (ex + 4) >> 3, r = (ey + 16) >> 3;
+  *drop = 0;
+  if (kaw_path_standable(S, c, r)) return r * COLS + c;
+  if (kaw_path_standable(S, c, r - 1)) return (r - 1) * COLS + c;
+  for (int r2 = r + 1; r2 < ROWS && r2 <= r + MAX_DROP; r2++)
+    if (attr(c, r2) & A_GROUND) { *drop = r2 - r; return kaw_path_standable(S, c, r2) ? r2 * COLS + c : -1; }
+  return -1;
+}
+
+bool kaw_path_pipe(Snes *s, int c, int r, int d, int *ex, int *ey, bool *right) {
+  S = s;
+  int px, cells;
+  return pipe_entry(c, r, d, &px) && pipe_ride(px, r * 8 - 16, d > 0, ex, ey, right, &cells);
+}
+
+/* ---- barrels stacked under too high a drop ----
+ * Builders with their barrels action drop a barrel off any edge whose next
+ * column is empty at the body's and the ground's rows (0D:F964, 0B:EF66),
+ * each from x & 3 = 1, and leave the troop; the barrel falls in that column
+ * (0E:E019) and becomes a solid tile on the first ground (& $010F, deadly
+ * included), so they stack. A drop of h rows needs h - MAX_DROP of them;
+ * walking off the stack's top is a drop of as many rows. */
+#define COST_BARREL 60
+
+int kaw_path_ground_below(Snes *s, int c, int r) {
+  S = s;
+  while (r < ROWS && !(live_attr(c, r) & 0x010F)) r++;
+  return r;
+}
+
+int kaw_path_stack(Snes *s, int c, int r, int c2, int *top) {
+  S = s;
+  if (c2 < 1 || c2 >= COLS - 1 || (attr(c2, r) & (A_GROUND | A_WALL)) || (attr(c2, r - 1) & (A_GROUND | A_WALL | A_DEADLY))) return -1;
+  (void)c;
+  int r2 = kaw_path_ground_below(s, c2, r);
+  if (r2 >= ROWS) return -1;                                 /* (nothing under it: the barrels fall out of the level) */
+  int h = r2 - r;
+  bool deadly = (live_attr(c2, r2) & A_DEADLY) != 0;
+  if (h <= MAX_DROP && !deadly && kaw_path_standable(s, c2, r2)) { *top = r2; return 0; }
+  int k = h > MAX_DROP ? h - MAX_DROP : 1;
+  if (k >= h || k > MAX_DROP) return -1;                     /* (the stack would reach the edge, or be too high to walk off) */
+  int t = r2 - k;
+  if ((attr(c2 - 1, t) & A_DEADLY) || (attr(c2 + 1, t) & A_DEADLY)) return -1;
+  *top = t;
+  return k;
+}
+
 /* ---- the moves from a node ---- */
 typedef struct { int node, cost; uint8_t move; } Edge;
 static int Flags;
@@ -175,7 +289,14 @@ static int Flags;
 static int edges(int c, int r, Edge *e) {
   int n = 0;
   for (int d = -1; d <= 1; d += 2) {
-    int c2 = c + d;
+    int c2 = c + d, px;
+    if (pipe_entry(c, r, d, &px)) {                           /* a snake's mouth: into the pipe, never past it */
+      int ex, ey, cells, drop, to;
+      bool er;
+      if (pipe_ride(px, r * 8 - 16, d > 0, &ex, &ey, &er, &cells) && (to = pipe_landing(ex, ey, &drop)) >= 0)
+        e[n++] = (Edge){ to, COST_WALK + COST_PIPE_ENTER + COST_PIPE_CELL * cells + COST_DROP_ROW * drop + (drop >= 3 ? COST_HURT : 0), KAW_MOVE_PIPE };
+      continue;
+    }
     if (attr(c2, r - 1) & A_WALL) {                           /* a wall: the unit turns round */
       if ((Flags & KAW_PATH_BREAK_DOORS) && kaw_path_door(S, c2, r))   /* (builders: a door, they break it) */
         e[n++] = (Edge){ r * COLS + c2, COST_WALK + COST_DOOR, KAW_MOVE_DOOR };
@@ -194,7 +315,12 @@ static int edges(int c, int r, Edge *e) {
     int r2 = r + 1;
     while (r2 < ROWS && r2 <= r + MAX_DROP + 1 && !(attr(c2, r2) & A_GROUND)) r2++;
     int h = r2 - r;
-    if (r2 >= ROWS || h > MAX_DROP || !kaw_path_standable(S, c2, r2)) continue;   /* fatal, deadly or nowhere */
+    if (r2 >= ROWS || h > MAX_DROP || !kaw_path_standable(S, c2, r2)) {   /* fatal, deadly or nowhere */
+      int top, k;                                           /* (builders with barrels: stacked under it) */
+      if ((Flags & KAW_PATH_FILL_HOLES) && (k = kaw_path_stack(S, c, r, c2, &top)) > 0 && k <= (Flags >> 4 & 15))
+        e[n++] = (Edge){ top * COLS + c2, COST_WALK + COST_BARREL * k + COST_DROP_ROW * (top - r) + COST_HURT, KAW_MOVE_STACK };
+      continue;
+    }
     e[n++] = (Edge){ r2 * COLS + c2, COST_WALK + COST_DROP_ROW * h + (h >= 3 ? COST_HURT : 0),
                      h == 1 ? KAW_MOVE_WALK : KAW_MOVE_DROP };
   }
@@ -309,6 +435,7 @@ bool kaw_path_still_valid(Snes *s, const KawPathNode *p, int n, int flags) {
   Edge e[8];
   for (int i = 0; i + 1 < n; i++) {
     if (!kaw_path_standable(s, p[i].c, p[i].r) && !((flags & KAW_PATH_FILL_HOLES) && kaw_path_hole(s, p[i].c, p[i].r))
+        && p[i].move != KAW_MOVE_STACK
         && !((flags & KAW_PATH_BREAK_DOORS) && kaw_path_door(s, p[i].c, p[i].r))) return false;
     int k = edges(p[i].c, p[i].r, e), want = p[i + 1].r * COLS + p[i + 1].c;
     bool ok = false;

@@ -376,7 +376,8 @@ static bool plan(Snes *s, Order *o) {
 static bool leaving(Snes *s, uint16_t u) { return obj(s, u, 0x08) & 0x8000; }
 
 /* the builder that filled a hole has left: the order goes on with the
- * nearest builder left in its troop */
+ * troop's new head (the one that followed it, or a builder that left: the
+ * game makes it head, $08 = 0, a little later), else the nearest one */
 static bool order_pass_on(Snes *s, Order *o) {
   uint16_t g = o->type & 0xFF, best = 0xFFFF;
   int best_d = 1 << 30;
@@ -384,6 +385,8 @@ static bool order_pass_on(Snes *s, Order *o) {
     uint16_t u = m16(s, (uint16_t)(0x0739 + y));
     if (u & 0x8000 || u >= 0x2000 || u == o->unit || (obj(s, u, OBJ_UNIT) & 0xFF) != g || leaving(s, u)) continue;
     int d = abs(sx16(obj(s, u, OBJ_X)) - o->last_x) + abs(sx16(obj(s, u, OBJ_Y)) - o->last_y);
+    uint16_t t = obj(s, u, 0x08);                           /* (the troop's new head: no one of the troop left to follow) */
+    if (t == 0 || t == o->unit || t < W_OBJ_POOL || t >= 0x2000 || leaving(s, t)) d -= 1 << 20;
     if (d < best_d) { best_d = d; best = u; }
   }
   if (best == 0xFFFF) return false;
@@ -528,6 +531,92 @@ static bool troop_busy(Snes *s, uint16_t u) {
   return g < 0x10 && nat_r16(s, 0x7E0000u + W_TROOP_ACTION + g) == ACTION_BUSY;
 }
 
+/* every place on row r from column a to b can be stood on */
+static bool floor_between(Snes *s, int a, int b, int r) {
+  for (int c = a < b ? a : b; c <= (a < b ? b : a); c++) if (!kaw_path_standable(s, c, r)) return false;
+  return true;
+}
+
+/* in a snake pipe (Cloud World): gathering at its mouth (0E:A703) or riding it (0E:A786) */
+static bool in_pipe(Snes *s, uint16_t u) { return obj(s, u, OBJ_HANDLER) == 0xA786 || obj(s, u, 0x1C) == 0xA703; }
+
+/* the way to walk from (c, r) into the pipe that comes out at place nx */
+static int pipe_way(Snes *s, int c, int r, KawPathNode nx) {
+  int found = 0;
+  for (int d = -1; d <= 1; d += 2) {
+    int ex, ey;
+    bool right;
+    if (!kaw_path_pipe(s, c, r, d, &ex, &ey, &right)) continue;
+    if (((ex + 4) >> 3) == nx.c) return d;
+    if (!found) found = d;
+  }
+  return found;
+}
+
+/* barrels stacked under a drop (path.c, KAW_MOVE_STACK): the builders drop
+ * them at the edge themselves (their barrels action, a builder each); once
+ * the stack (with the barrels still falling, 0E:E019) is as high as planned
+ * the action ends, so the rest walk off onto it */
+#define H_BARREL_FALL 0xE019
+#define STACK_GUARD 900            /* steps a finished stack keeps the troop falling onto it */
+static struct { int c, top, d, left; uint16_t g; } SG[4];
+
+/* units keep walking as they fall, and followers catch up faster: from the
+ * edge they'd drift past a one-column stack and fall the whole height. A
+ * unit of the troop falling in the column past the stack, above its top, is
+ * kept over it (it falls straight down onto the barrels) */
+static void stack_guard_step(Snes *s) {
+  for (int i = 0; i < 4; i++) {
+    if (SG[i].left <= 0) continue;
+    SG[i].left--;
+    for (int y = 0; y <= 0x2E; y += 2) {
+      uint16_t u = m16(s, (uint16_t)(0x0739 + y));
+      if (u & 0x8000 || u >= 0x2000 || (obj(s, u, OBJ_UNIT) & 0xFF) != SG[i].g || !(obj(s, u, OBJ_MOVE) & 0x3000)) continue;
+      int x = sx16(obj(s, u, OBJ_X)), uy = sx16(obj(s, u, OBJ_Y));
+      if (((x + 4) >> 3) != SG[i].c + SG[i].d || uy + 16 > SG[i].top * 8) continue;
+      m16_set(s, u, (uint16_t)(SG[i].d > 0 ? SG[i].c * 8 + 3 : SG[i].c * 8 - 4));
+    }
+  }
+}
+
+static void stack_guard(uint16_t g, int c, int top, int d) {
+  int k = 0;
+  for (int i = 0; i < 4; i++) if (SG[i].left <= 0 || (SG[i].g == g && SG[i].c == c)) { k = i; break; }
+  SG[k].g = g; SG[k].c = c; SG[k].top = top; SG[k].d = d; SG[k].left = STACK_GUARD;
+}
+
+/* units come out of a snake pipe walking (0E:A7A0 clears the halt), and
+ * keep walking (into a pit, past the point): the player's units are halted
+ * as they come out; an order walks its unit on from there */
+static uint8_t was_piped[(0x2000 - W_OBJ_POOL) / 0x40 + 1];
+static void pipe_exit_step(Snes *s) {
+  for (int y = 0; y <= 0x2E; y += 2) {
+    uint16_t u = m16(s, (uint16_t)(0x0739 + y));
+    if (u & 0x8000 || u < W_OBJ_POOL || u >= 0x2000) continue;
+    int k = (u - W_OBJ_POOL) / 0x40;
+    bool riding = obj(s, u, OBJ_HANDLER) == 0xA786;
+    if (was_piped[k] && !riding && !leaving(s, u)) halt_unit(s, u);
+    was_piped[k] = riding;
+  }
+}
+
+static void stack_step(Snes *s, Order *o, int r, KawPathNode nx) {
+  uint16_t g = o->type & 0xFF;
+  if (g >= 0x10 || nat_r16(s, 0x7E0000u + W_TROOP_ACTION + g) != BUILD_BARRELS) return;
+  int ground = kaw_path_ground_below(s, nx.c, r), falling = 0;
+  uint16_t n = dp_get(s, DP_ACTIVE_COUNT2);
+  for (uint16_t i = 2; i < n && i < 0x100; i += 2) {
+    uint16_t b = m16(s, (uint16_t)(W_ACTIVE_LIST + i));
+    if (b < W_OBJ_POOL || b >= 0x2000 || obj(s, b, OBJ_HANDLER) != H_BARREL_FALL) continue;
+    if (abs(((sx16(obj(s, b, OBJ_X)) + 4) >> 3) - nx.c) <= 1) falling++;
+  }
+  if (ground - falling > nx.r) return;
+  nat_w16(s, 0x7E0000u + W_TROOP_ACTION + g, 0);           /* high enough: no more barrels */
+  stack_guard(g, nx.c, nx.r, nx.c > o->route[o->at].c ? 1 : -1);
+  /* (the order's flags stay: the last barrels are still falling, and the
+   * route checks would find the drop deadly until they land) */
+}
+
 /* one game step of an order; false when it's over */
 static bool order_exec(Snes *s, Order *o) {
   if (o->ghost) {
@@ -544,6 +633,7 @@ static bool order_exec(Snes *s, Order *o) {
   uint16_t u = o->unit;
   int x = sx16(obj(s, u, OBJ_X)), y = sx16(obj(s, u, OBJ_Y));
   if (!o->ghost && troop_busy(s, u)) { o->last_x = x; o->last_y = y; o->still = 0; return true; }   /* (the ram at a door: it waits) */
+  if (in_pipe(s, u)) { o->last_x = x; o->last_y = y; o->still = 0; return true; }   /* (a snake pipe: gathering at the mouth, riding) */
   uint16_t mv = obj(s, u, OBJ_MOVE);
   bool climbing = obj(s, u, OBJ_HANDLER) == 0x87F5, falling = mv & 0x3000;
   if (x != o->last_x || y != o->last_y) { o->last_x = x; o->last_y = y; o->still = 0; }
@@ -569,6 +659,8 @@ static bool order_exec(Snes *s, Order *o) {
   for (int k = o->at; k < o->n; k++) if (o->route[k].c == c && o->route[k].r == r) { j = k; break; }
   if (j < 0) {
     if (o->route[o->at].r == r && abs(o->route[o->at].c - c) <= 1) j = o->at;   /* (between two places) */
+    else if (o->route[o->at].r == r && abs(o->route[o->at].c - c) <= 8 && floor_between(s, c, o->route[o->at].c, r))
+      j = o->at;                                            /* (the order passed on to a builder a little behind, on that floor) */
     else {                                                  /* off the route (pushed, knocked): plan again */
       if (++o->replans > MAX_REPLANS || !plan(s, o)) { give_up(s, o); return false; }
       return true;
@@ -601,6 +693,7 @@ static bool order_exec(Snes *s, Order *o) {
     return true;
   }
   KawPathNode nx = o->route[o->at + 1];
+  if (nx.move == KAW_MOVE_STACK) stack_step(s, o, r, nx);
   if (nx.move == KAW_MOVE_UP || nx.move == KAW_MOVE_DOWN) { /* a ladder: over its left column with the intent */
     int L = nx.c - 1, col = x >> 3;
     bool up = nx.move == KAW_MOVE_UP;
@@ -613,6 +706,7 @@ static bool order_exec(Snes *s, Order *o) {
     return true;
   }
   int d = nx.c > c ? 1 : nx.c < c ? -1 : 0;                 /* walk (or drop) to the next place */
+  if (nx.move == KAW_MOVE_PIPE) d = pipe_way(s, c, r, nx);  /* (into the mouth: the way that comes out there) */
   clear_intent(s, u);
   if (d && !walking_way(s, u, d)) walk_way(s, u, d);
   return true;
@@ -834,7 +928,9 @@ void kaw_rts_frame(Snes *s) {
   m8_set(s, M_PRESSED, pressed);
   R.pressed = 0;
   settle_step(s);
+  pipe_exit_step(s);
   order_step(s);
+  stack_guard_step(s);
   camera_step(s);
   R.keys_pressed = 0;
 }
@@ -859,6 +955,7 @@ int kaw_rts_orders(Snes *s, int seg[][5], int max) {
         if (b->move == a->move && a->move == KAW_MOVE_WALK && d0 == d1 && b->r == a->r) continue;
       }
       int qx = last ? o->gx : o->route[k].c * 8 + 4, qy = o->route[k].r * 8 - 1;
+      if (o->route[k].move == KAW_MOVE_PIPE && !last) { px = qx; py = qy; continue; }   /* (through a pipe: no line across the map) */
       seg[n][0] = px - cx; seg[n][1] = py - cy; seg[n][2] = qx - cx; seg[n][3] = qy - cy; seg[n][4] = last;
       n++;
       px = qx; py = qy;
