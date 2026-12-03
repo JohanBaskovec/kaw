@@ -72,8 +72,10 @@ difference, and six runs that use the units' actions with the joypad
 (`verify_act_*`: on level 1 a troop of builders from the tent, X then B; its
 box chosen with A + right, run with B: the catapult and its aim, the
 ladder, the barrels, the tent on an added pole, back to the tent, the ram at
-a door, a catapult left alone; archers with their three boxes, classes 2
-and 4, the king's first box twice), each outcome checked (verify mode has no mouse & keyboard layer,
+a door, a catapult left alone; archers with their three boxes, classes 2, 4
+and 0, the king's first box twice, each of the 8 spells; troops of the
+classes level 1's tent doesn't have come from the sandbox's `army:`, spells
+from `poke`), each outcome checked (verify mode has no mouse & keyboard layer,
 and the units' object numbers vary with timing: the sandbox's `movetroop`
 moves a troop by its group), then plays every level with random input in normal (`-N on`)
 mode, failing on hangs and escapes. Its runs go through one pool, as many at
@@ -246,6 +248,8 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0E:D80D`, `D9E4`, `D9F8`; `0E:D542`, `0D:FA5C`, `0E:D56E` | `kaw_catapult`, `kaw_catapult_left`, `kaw_catapult_blink`; `kaw_walk_towards`, `kaw_unit_drop_out`, `kaw_ram_troop_home` (`actions.c`) | ~470 per catapult run | **the catapult object**: the angle from its builder's up / down intent (-1 to -10), the aim marker while he's the leader, a rock every 128 steps (the camera follows it); left alone it waits, blinks and goes. A unit turned to walk towards an x (used by going home, the ram, the ladder, the catapult), leaving its troop, a ram's troop dropping out. (`0E:D4E4`, going home, stays original: `home.c` replaces it in enhanced mode, and the first native at an address wins) |
 | `0E:852B`, `8536`, `8541`, `854C`, `8E15`, `8E43`, `8FAC` | `kaw_archers_low` / `_mid` / `_high`, `kaw_archers_attack`, `kaw_archer_wait`, `kaw_archer_shoot`, `kaw_spawn_arrow` (`actions.c`) | 2-120 | **the archers**: their three boxes (angle bits `$1000` / `$4000` / `$5000` in `$12`), the round (each free archer halts and draws after a stagger), drawing (`00:9263`), the shot (vy -2 / -4 / -6, vx +-4) |
 | `0E:850C`, `9218`, `8641`, `86A1` | `kaw_king_give_up`, `kaw_guard_action`, `kaw_class4_action`, `kaw_class4_acting` (`actions.c`) | 1-385 | the king's box 0 (twice in a row: the level is given up), class 2's and the king's box 1, class 4's action (collision type `$13`, its animation `00:9243`, until it moves). Still original: class 0's (`0E:86EF`), the king's spells (`0E:923A`..), classes 5 and 6 (`0E:9940`.., `9C16`..: not in level 1's tent) |
+| `0E:86EF`, `8797`, `8EDF` | `kaw_drop_bomb`, `kaw_bomb`, `kaw_debris` (`actions.c`) | 1-211 | **class 0**: its box drops a bomb (template `$0204`) and the unit goes in; the bomb's fuse, then (or with no ground under it) a burst of five pieces of debris |
+| `0E:9A66`, `9550`; `9940`, `9AD2`, `9ABB`, `9C16`, `9980`, `9894`, `990C`, `98E6`; `96A5`, `96F1` | `kaw_cast`, `kaw_cast_start`; `kaw_cast_0` .. `kaw_cast_18`; `kaw_spread_source`, `kaw_spread` (`actions.c`) | 1 per spell; ~5,800 for the spread | **spells** (classes 5 and 6, a box each): one of the spell in stock (`7F:FF21` + spell, 0-18) and room for objects; the caster leaves and starts casting, the spell's routine (`00:8732` + spell) runs. Spell 10's spreading effect (pieces that flicker and spawn neighbours) was the busiest code left. The spells' own routines stay original (cheap) |
 | `0E:C816` | `pair_treasure` (`combat.c`, run by `kaw_collide`) | every frame a unit stands on one | a unit touching a treasure (kind `$16`): only the king takes it (its value into the score `7F:6567`) |
 
 ### Toward no interpreter

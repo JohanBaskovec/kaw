@@ -1657,3 +1657,282 @@ void kaw_class4_acting(Snes *s) {
   regs_leave(&r);
   jump_to(s, 0x0E877D);
 }
+
+/* ---- class 6's spreading effect ---- */
+
+/* 0E:96A5 (handler, its source): for $1E steps, one time in 16 (random &
+ * $0F = 4) a piece (template $0784) 16 right, 8 down of it, living $19
+ * steps; then it's freed */
+void kaw_spread_source(Snes *s) {
+  Regs r = regs_enter(s);
+  wr_dp(&r, 0x59, r.x);
+  LDA_F(OBJ_COUNTER); op_lda(&r, (uint16_t)(r.a - 1));
+  if (f_n(&r)) { op_ldy(&r, rd_abs(&r, 0x0114, 0)); call_near(&r, 0x8FF9); regs_leave(&r); jump_to(s, 0x0E877D); return; }
+  STA_F(OBJ_COUNTER);
+  call_near(&r, CODE_RANDOM & 0xFFFF);
+  op_and(&r, 0x000F); op_cmp(&r, 0x0004);
+  if (f_z(&r)) {
+    op_ldx(&r, 0x0784);
+    call_near(&r, CODE_SPAWN & 0xFFFF);
+    op_cmp_v(&r, r.x, 0xFFFF);
+    if (!f_z(&r)) {
+      wr_dp(&r, 0x45, r.x);
+      op_ldx(&r, rd_dp(&r, 0x59)); LDA_F(OBJ_X); op_clc(&r); op_adc(&r, 0x0010);
+      op_ldx(&r, rd_dp(&r, 0x45)); STA_F(OBJ_X);
+      op_ldx(&r, rd_dp(&r, 0x59)); LDA_F(OBJ_Y); op_clc(&r); op_adc(&r, 0x0008);
+      op_ldx(&r, rd_dp(&r, 0x45)); STA_F(OBJ_Y);
+      op_lda(&r, 0x0019); STA_F(OBJ_MOVE);
+    }
+  }
+  regs_leave(&r);
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:96F1 (handler, a piece of the effect): lives $0E steps (freed after),
+ * its palette flickering ($22 ^ $0E00); at its counter's 4 (it counts down
+ * from 5) it spreads: a new piece left / right ($0A bit 0, random bit $20)
+ * or up ($0A bit 1, random bit $10) or ahead, tiles $0130 / $0131, living
+ * as long as it has left; sometimes (random & 7 = 2, the first this step)
+ * once more, from the new piece (X is left on it, as in the original) */
+void kaw_spread(Snes *s) {
+  Regs r = regs_enter(s);
+  wr_dp(&r, 0x59, r.x);
+  { uint16_t v = (uint16_t)(rd_f(&r, r.x, OBJ_MOVE) - 1); wr_f(&r, r.x, OBJ_MOVE, v); nat_nz16(s, v);   /* dec $0e,x */
+    if (v & 0x8000) goto free_it; }
+  op_lda(&r, 0); wr_dp(&r, 0x4B, 0);
+  LDA_F(OBJ_ATTR); op_eor(&r, 0x0600); op_eor(&r, 0x0800); STA_F(OBJ_ATTR);
+  op_ldx(&r, rd_dp(&r, 0x59));
+  LDA_F(OBJ_COUNTER); op_lda(&r, (uint16_t)(r.a - 1));
+  if (f_n(&r)) goto free_it;
+  STA_F(OBJ_COUNTER);
+  LDA_F(OBJ_COUNTER); op_cmp(&r, 0x0005);
+  if (f_c(&r)) goto next;
+  op_cmp(&r, 0x0004);
+  if (!f_c(&r)) goto next;
+  for (;;) {                                                 /* 0E:972C */
+    uint16_t dx, dy = 0x0008, tile, attr;
+    call_near(&r, CODE_RANDOM & 0xFFFF);
+    LDA_F(OBJ_GOAL_X); op_and(&r, 0x0001);
+    bool side = false, up = false;
+    if (f_z(&r)) { LDA_DP(0xB0); op_and(&r, 0x0020); side = !f_z(&r); }
+    if (!side) {
+      call_near(&r, CODE_RANDOM & 0xFFFF);
+      LDA_F(OBJ_GOAL_X); op_and(&r, 0x0002);
+      if (f_z(&r)) { LDA_DP(0xB0); op_and(&r, 0x0010); up = !f_z(&r); }
+    }
+    if (side) {                                              /* 9760 */
+      LDA_F(OBJ_GOAL_X); op_ora(&r, 0x0001); STA_F(OBJ_GOAL_X);
+      LDA_F(OBJ_TILE); op_cmp(&r, 0x0131);
+      bool left = f_z(&r);
+      if (!left) { LDA_F(OBJ_ATTR); op_and(&r, 0x4000); left = !f_z(&r); }
+      op_lda(&r, left ? 0xFFF8 : 0x0000); dx = r.a;
+      tile = 0x0130; attr = 0x6600;
+    } else if (up) {                                         /* 9790 */
+      LDA_F(OBJ_GOAL_X); op_ora(&r, 0x0002); STA_F(OBJ_GOAL_X);
+      LDA_F(OBJ_ATTR); op_and(&r, 0x4000);
+      bool zero = !f_z(&r);
+      if (!zero) { LDA_F(OBJ_TILE); op_cmp(&r, 0x0131); zero = f_z(&r); }
+      op_lda(&r, zero ? 0x0000 : 0x0008); dx = r.a;
+      tile = 0x0130; attr = 0x2600;
+    } else {                                                 /* 97C0 */
+      LDA_F(OBJ_TILE); op_cmp(&r, 0x0130);
+      bool eight = f_z(&r);
+      if (eight) { LDA_F(OBJ_ATTR); op_and(&r, 0x4000); eight = f_z(&r); }
+      if (eight) op_lda(&r, 0x0008);
+      dx = eight ? 0x0008 : 0x0000;
+      tile = 0x0131; attr = 0x2600;
+    }
+    wr_dp(&r, 0x0A, dx);
+    op_lda(&r, dy); wr_dp(&r, 0x0C, r.a);
+    op_lda(&r, tile); wr_dp(&r, 0x0E, r.a);
+    op_lda(&r, attr); wr_dp(&r, 0x49, r.a);
+    LDA_F(OBJ_MOVE); wr_dp(&r, 0x2F, r.a);                  /* 97E6 */
+    op_ldx(&r, 0x0784);
+    call_near(&r, CODE_SPAWN & 0xFFFF);
+    op_cmp_v(&r, r.x, 0xFFFF);
+    if (f_z(&r)) break;
+    wr_dp(&r, 0x45, r.x);
+    op_ldx(&r, rd_dp(&r, 0x59)); LDA_F(OBJ_X); op_clc(&r); op_adc(&r, rd_dp(&r, 0x0A));
+    op_ldx(&r, rd_dp(&r, 0x45)); STA_F(OBJ_X);
+    LDA_DP(0x2F); STA_F(OBJ_MOVE);
+    op_ldx(&r, rd_dp(&r, 0x59)); LDA_F(OBJ_Y); op_clc(&r); op_adc(&r, rd_dp(&r, 0x0C));
+    op_ldx(&r, rd_dp(&r, 0x45)); STA_F(OBJ_Y);
+    STZ_F(OBJ_GOAL_X);
+    LDA_DP(0xAC); op_and(&r, 0x0003); op_clc(&r); op_adc(&r, 0x0006);
+    op_lda(&r, 0x0005); STA_F(OBJ_COUNTER);
+    LDA_DP(0x0E); STA_F(OBJ_TILE);
+    LDA_DP(0x49); STA_F(OBJ_ATTR);
+    op_inc_dp(&r, 0x4B);
+    call_near(&r, CODE_RANDOM & 0xFFFF);
+    op_and(&r, 0x0007); op_cmp(&r, 0x0002);
+    if (!f_z(&r)) break;
+    LDA_DP(0x4B); op_cmp(&r, 0x0001);
+    if (!f_z(&r)) break;
+  }
+next:
+  regs_leave(&r);
+  jump_to(s, 0x0E877D);
+  return;
+free_it:
+  op_ldy(&r, rd_abs(&r, 0x0114, 0));
+  call_near(&r, 0x8FF9);
+  regs_leave(&r);
+  jump_to(s, 0x0E877D);
+}
+
+/* ---- class 0: a bomb ---- */
+
+/* 0E:86EF (class 0's box 1): a walking unit (0E:A1F0), not leaving: it drops
+ * a bomb (template $0204) at its x + 4 (to the 8 below), leaves the troop
+ * and goes in; dp $F8 bit 15. X = the bomb after */
+void kaw_drop_bomb(Snes *s) {
+  Regs r = regs_enter(s);
+  LDA_F(OBJ_TARGET); op_cmp(&r, 0x8000);
+  if (f_z(&r)) goto end;
+  LDA_F(OBJ_MOVE); op_and(&r, 0x0080);
+  if (!f_z(&r)) goto end;
+  LDA_F(OBJ_HANDLER); op_cmp(&r, 0xA1F0);
+  if (!f_z(&r)) goto end;
+  op_ldx(&r, 0x0204);
+  call_near(&r, CODE_SPAWN & 0xFFFF);
+  op_cmp_v(&r, r.x, 0xFFFF);
+  if (f_z(&r)) goto end;
+  wr_dp(&r, 0x45, r.x);
+  op_ldx(&r, rd_dp(&r, 0x59));
+  op_lda(&r, 0x8000); STA_F(OBJ_TARGET);
+  LDA_F(OBJ_MOVE); op_and(&r, 0xFFFD); op_ora(&r, 0x0080); STA_F(OBJ_MOVE);
+  LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
+  LDA_DP(0xE6);
+  call_near(&r, 0xD542);
+  call_near(&r, 0xA4F6);
+  op_lda(&r, rd_dp(&r, 0xF8)); op_ora(&r, 0x8000); wr_dp(&r, 0xF8, r.a);
+  LDA_F(OBJ_X); op_clc(&r); op_adc(&r, 0x0004);
+  op_ldx(&r, rd_dp(&r, 0x45)); STA_F(OBJ_X);
+  op_ldx(&r, rd_dp(&r, 0x59)); LDA_F(OBJ_Y);
+  op_ldx(&r, rd_dp(&r, 0x45)); STA_F(OBJ_Y);
+  LDA_F(OBJ_X); op_clc(&r); op_adc(&r, 0x0004); op_and(&r, 0xFFF8); STA_F(OBJ_X);
+end:
+  regs_leave(&r);
+  nat_rts(s);
+}
+
+/* 0E:8EDF (jsr): a piece of debris (0E:8F74 with template $0604) at X's place */
+void kaw_debris(Snes *s) {
+  Regs r = regs_enter(s);
+  uint16_t x0 = r.x;
+  LDA_F(OBJ_X); wr_dp(&r, 0x0A, r.a);
+  LDA_F(OBJ_Y); wr_dp(&r, 0x0C, r.a);
+  op_lda(&r, 0x0604);
+  call_near(&r, 0x8F74);
+  op_ldx(&r, x0);
+  regs_leave(&r);
+  nat_rts(s);
+}
+
+/* 0E:8797 (handler, a bomb): its counter starts at $1E: then a fuse spark
+ * (0E:B92A at x + 3); while it counts down it must have ground under it
+ * (01:FEF2, attribute & 5); at the end, or with nothing under it, it bursts:
+ * a sound ($9C), five pieces of debris (0E:8EDF), handler 0E:8CBA */
+void kaw_bomb(Snes *s) {
+  Regs r = regs_enter(s);
+  LDA_F(OBJ_COUNTER); op_cmp(&r, 0x001E);
+  if (f_z(&r)) {
+    uint16_t v = (uint16_t)(rd_f(&r, r.x, OBJ_COUNTER) - 1); wr_f(&r, r.x, OBJ_COUNTER, v); nat_nz16(s, v);   /* dec $1e,x */
+    LDA_F(OBJ_X); op_clc(&r); op_adc(&r, 0x0003); wr_dp(&r, 0x08, r.a);
+    LDA_F(OBJ_Y); wr_dp(&r, 0x0A, r.a);
+    wr_dp(&r, 0x0C, 0); wr_dp(&r, 0x0E, 0);
+    call_near(&r, 0xB92A);
+    regs_leave(&r); jump_to(s, 0x0E877D); return;
+  }
+  op_lda(&r, (uint16_t)(r.a - 1));
+  if (!f_n(&r)) {
+    STA_F(OBJ_COUNTER);
+    jsl_keep(&r, 0x01FEF2);
+    op_lda(&r, rd_abs(&r, 0x0200, r.y)); op_and(&r, 0x03FF); op_asl(&r); op_tay(&r);
+    op_lda(&r, rd_abs(&r, W_TILE_ATTR, r.y)); op_and(&r, 0x0005);
+    if (!f_z(&r)) { regs_leave(&r); jump_to(s, 0x0E877D); return; }
+  }
+  uint16_t x0 = r.x;                                        /* phx */
+  op_lda(&r, 0x009C); call_near(&r, 0xC005);
+  for (int i = 0; i < 5; i++) call_near(&r, 0x8EDF);
+  op_ldx(&r, x0);                                           /* plx */
+  op_lda(&r, 0x8CBA); STA_F(OBJ_HANDLER);
+  regs_leave(&r);
+  jump_to(s, 0x0E877D);
+}
+
+/* ---- spells (classes 5 and 6): each box casts a spell from the stock ---- */
+
+/* 0E:9550 (jsr, X = the caster): it starts casting: a sparkle unless "off"
+ * ($12 bit 0: 0D:EF17), 0E:B286, $3C steps (handler 0E:957B), $0E bit 11,
+ * $12 bit 13 */
+void kaw_cast_start(Snes *s) {
+  Regs r = regs_enter(s);
+  uint16_t x0 = r.x;
+  LDA_F(OBJ_STATE); op_and(&r, 0x0001);
+  if (f_z(&r)) { jsl_keep(&r, 0x0DEF17); op_ldx(&r, x0); }
+  call_near(&r, 0xB286); op_ldx(&r, x0);
+  op_lda(&r, 0x003C); STA_F(OBJ_COUNTER);
+  LDA_F(OBJ_MOVE); op_ora(&r, 0x0800); STA_F(OBJ_MOVE);
+  LDA_F(OBJ_STATE); op_ora(&r, 0x2000); STA_F(OBJ_STATE);
+  op_lda(&r, 0x957B); STA_F(OBJ_HANDLER);
+  regs_leave(&r);
+  nat_rts(s);
+}
+
+/* 0E:9A66 (jsr, X = the caster, dp $08 = the spell, 0-18): with room for
+ * objects (dp $5D < $A2), one of that spell in stock (7F:FF21 + spell) and
+ * the caster not leaving: it leaves ($08 = $8000), the stock goes down
+ * (the status bar redrawn when it's out: dp $21 = 2), it starts casting
+ * (0E:9550), and the spell's routine (00:8732 + spell) runs, returning to
+ * the box's caller */
+void kaw_cast(Snes *s) {
+  Regs r = regs_enter(s);
+  wr_dp(&r, 0x59, r.x);
+  op_lda(&r, rd_dp(&r, 0x5D)); op_cmp(&r, 0x00A2);
+  if (f_c(&r)) goto no;
+  op_ldy(&r, rd_abs(&r, 0x0114, 0));
+  op_ldx(&r, rd_dp(&r, 0x08)); wr_dp(&r, 0x45, r.x);
+  op_lda(&r, rd_long(&r, 0x7E0000u + W_SPELLS, r.x));
+  if (f_z(&r)) goto no;
+  op_ldx(&r, rd_dp(&r, 0x59));
+  LDA_F(OBJ_TARGET); op_cmp(&r, 0x8000);
+  if (f_z(&r)) goto no;
+  op_lda(&r, 0x8000); STA_F(OBJ_TARGET);
+  op_ldx(&r, rd_dp(&r, 0x45));
+  op_lda(&r, rd_long(&r, 0x7E0000u + W_SPELLS, r.x)); op_lda(&r, (uint16_t)(r.a - 1));
+  if (f_z(&r)) {
+    op_lda(&r, 0x0002); wr_dp(&r, 0x21, r.a);
+    op_lda(&r, rd_long(&r, 0x7E0000u + W_SPELLS, r.x)); op_lda(&r, (uint16_t)(r.a - 1));
+  }
+  nat_w16(s, (0x7E0000u + W_SPELLS + r.x) & 0xFFFFFF, r.a);
+  op_ldx(&r, rd_dp(&r, 0x59));
+  { uint16_t x0 = r.x; call_near(&r, 0x9550); op_ldx(&r, x0); }
+  op_ldx(&r, rd_dp(&r, 0x45));
+  op_lda(&r, rd_abs(&r, 0x8732, r.x)); wr_dp(&r, 0xE0, r.a);
+  op_ldx(&r, rd_dp(&r, 0x59));
+  regs_leave(&r);
+  s->cpu.pc = r.a;                                          /* jmp ($00e0) */
+  return;
+no:
+  regs_leave(&r);
+  nat_rts(s);
+}
+
+/* the boxes: dp $08 = the spell (class 5's first also dp $0E = 1) */
+static void cast_box(Snes *s, uint16_t spell, bool e) {
+  Regs r = regs_enter(s);
+  if (e) { op_lda(&r, 0x0001); wr_dp(&r, 0x0E, r.a); }
+  op_lda(&r, spell); wr_dp(&r, 0x08, r.a);
+  regs_leave(&r);
+  nat_call_near(s, 0x9A66);
+  nat_rts(s);
+}
+void kaw_cast_0(Snes *s) { cast_box(s, 0x0000, true); }     /* 0E:9940 */
+void kaw_cast_2(Snes *s) { cast_box(s, 0x0002, false); }    /* 0E:9AD2 */
+void kaw_cast_4(Snes *s) { cast_box(s, 0x0004, false); }    /* 0E:9ABB */
+void kaw_cast_10(Snes *s) { cast_box(s, 0x000A, false); }   /* 0E:9C16 */
+void kaw_cast_12(Snes *s) { cast_box(s, 0x000C, false); }   /* 0E:9980 */
+void kaw_cast_14(Snes *s) { cast_box(s, 0x000E, false); }   /* 0E:9894 */
+void kaw_cast_16(Snes *s) { cast_box(s, 0x0010, false); }   /* 0E:990C */
+void kaw_cast_18(Snes *s) { cast_box(s, 0x0012, false); }   /* 0E:98E6 */

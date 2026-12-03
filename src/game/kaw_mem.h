@@ -138,6 +138,7 @@ enum {
 #define W_UNIT_COUNTS W7F(0x5F03)     /* 7 unit counters (status bar), bit 15 = shown blank */
 #define W_UNIT_COUNTS_SHOWN W7F(0x5F11) /* the values the status bar shows now */
 #define W_TROOPS_LEFT W7F(0xFF0D)     /* troops left in the tent, per unit type (a word each) */
+#define W_SPELLS W7F(0xFF21)          /* spells in stock, by spell (0-18, a word each; classes 5 and 6 cast them, 0E:9A66) */
 #define W_ACTION_TABLE 0x008694       /* the actions: 8 code addresses (bank 0E) per class; box 0 home, 6 pause */
 #define W_BOX 0x011A                  /* (DB) the status bar's box chosen */
 /* troops' classes (W_TROOP_CLASS), the action states, the builders' actions */

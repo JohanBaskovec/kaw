@@ -75,7 +75,12 @@ act_rec="-l 1 -G -i $(at -500):A -i $(at -490):- -e $(at -395):noenemies -i $(at
 act_box() { local n=$1 t=100 a=""; for ((i=0;i<n;i++)); do a="$a -i $(at $t):AR -i $(at $((t+4))):-"; t=$((t+10)); done; echo "$a -i $(at $t):B -i $(at $((t+4))):-"; }
 run verify_act_catapult 900 -N verify $act_rec $(act_box 3) -i $(at 300):U -i $(at 303):- -i $(at 320):U -i $(at 323):- -i $(at 400):D -i $(at 403):- -i $(at 500):B -i $(at 504):- -e $(at 1190):catapults -n $(at 1200)
 run verify_act_catapult_left 900 -N verify $act_rec $(act_box 3) -e $(at 700):catapults:leave -e $(at 1090):catapults -e $(at 1290):catapults -n $(at 1300)
-act_pick() { local n=$1 t=-250 a="-l 1 -G -i $(at -500):A -i $(at -490):- -e $(at -395):noenemies -i $(at -300):X -i $(at -296):-"; for ((i=0;i<n;i++)); do a="$a -i $(at $t):R -i $(at $((t+4))):-"; t=$((t+20)); done; echo "$a -i $(at $((t+20))):B -i $(at $((t+24))):- -e $(at 90):peek:721:1"; }
+act_pick() { local n=$1 d=${2:-R} t=-250 a="-l 1 -G -i $(at -500):A -i $(at -490):- -e $(at -395):noenemies -e $(at -390):army:5,5,5,5,5,5,5 -i $(at -300):X -i $(at -296):-"; for ((i=0;i<n;i++)); do a="$a -i $(at $t):$d -i $(at $((t+4))):-"; t=$((t+20)); done; echo "$a -i $(at $((t+20))):B -i $(at $((t+24))):- -e $(at 90):peek:721:1"; }
+# (spells: 5 of each in stock, 7F:FF21 + spell; a caster casts once and leaves: a run per spell; their box starts at 1)
+spells=""; for i in 0 2 4 6 8 10 12 14 16 18; do spells="$spells -e $(at -380):poke:$(printf '7FFF%02X' $((0x21 + i))):5"; done
+run verify_act_class0 900 -N verify $(act_pick 1 L) $(act_box 3) -n $(at 900)
+for i in 0 1 2; do run verify_act_spell5_$i 900 -N verify $(act_pick 4) $spells $(act_box $i) -n $(at 700); done
+for i in 0 1 2 3 4; do run verify_act_spell6_$i 900 -N verify $(act_pick 5) $spells $(act_box $i) -n $(at 700); done
 run verify_act_archers 900 -N verify $(act_pick 2) $(act_box 3) -i $(at 400):AR -i $(at 404):- -i $(at 420):B -i $(at 424):- -i $(at 700):AR -i $(at 704):- -i $(at 720):B -i $(at 724):- -n $(at 1000)
 run verify_act_class2 900 -N verify $(act_pick 1) $(act_box 3) -n $(at 600)
 run verify_act_class4 900 -N verify $(act_pick 3) $(act_box 3) -n $(at 900)
@@ -299,7 +304,7 @@ done
 for level in $levels; do
   [ "$(rc_of verify_$level)" = 0 ] || { echo "level $level: translated code differs from the original (see $out/verify_$level.out)"; fail=1; }
 done
-for k in catapult catapult_left ladder barrels tent home door archers class2 class4 king; do
+for k in catapult catapult_left ladder barrels tent home door archers class2 class4 king class0 spell5_0 spell5_1 spell5_2 spell6_0 spell6_1 spell6_2 spell6_3 spell6_4; do
   [ "$(rc_of verify_act_$k)" = 0 ] || { echo "actions ($k): translated code differs from the original (see $out/verify_act_$k.out)"; fail=1; }
 done
 act_check() { grep -Eq "$2" "$out/verify_act_$1.out" || { echo "actions ($1): $3"; fail=1; }; }
@@ -314,6 +319,10 @@ act_check door "^sandbox: 6 door columns" "the builders' ram didn't break the do
 act_check archers "^sandbox: 7E0721: 0003" "no troop of archers"
 act_check class2 "^sandbox: 7E0721: 0002" "no troop of class 2"
 act_check class4 "^sandbox: 7E0721: 0004" "no troop of class 4"
+act_check class0 "^verify 0E86EF drop_bomb +calls +1 " "class 0 dropped no bomb"
+n=0; for i in 0 1 2; do grep -Eq "^verify 0E9A66 cast +calls +1 " "$out/verify_act_spell5_$i.out" && n=$((n+1)); done
+for i in 0 1 2 3 4; do grep -Eq "^verify 0E9A66 cast +calls +1 " "$out/verify_act_spell6_$i.out" && n=$((n+1)); done
+[ "$n" = 8 ] || { echo "actions: only $n of the 8 spells were cast"; fail=1; }
 if [ "$mode" != "--quick" ]; then
   # 3.
   for level in $levels; do

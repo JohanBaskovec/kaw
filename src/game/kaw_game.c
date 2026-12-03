@@ -336,6 +336,18 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0E850C, kaw_king_give_up, "king_give_up", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E9218, kaw_guard_action, "guard_action", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E8641, kaw_class4_action, "class4_action", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E86EF, kaw_drop_bomb, "drop_bomb", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E8EDF, kaw_debris, "debris", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E9550, kaw_cast_start, "cast_start", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E9A66, kaw_cast, "cast", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E9940, kaw_cast_0, "cast_0", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E9AD2, kaw_cast_2, "cast_2", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E9ABB, kaw_cast_4, "cast_4", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E9C16, kaw_cast_10, "cast_10", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E9980, kaw_cast_12, "cast_12", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E9894, kaw_cast_14, "cast_14", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E990C, kaw_cast_16, "cast_16", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E98E6, kaw_cast_18, "cast_18", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0ED73D, kaw_work_anim, "work_anim", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0ED735, kaw_work_anim_drawn, "work_anim_drawn", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0ED731, kaw_work_anim_long, "work_anim_long", SNES_NATIVE_RTL);
@@ -359,5 +371,8 @@ void kaw_install_natives(Snes *s) {
     snes_set_native_jump(s, 0x0E8E15, kaw_archer_wait, "archer_wait", SNES_NATIVE_FLAGS_DEAD, next, 1);
     snes_set_native_jump(s, 0x0E8E43, kaw_archer_shoot, "archer_shoot", SNES_NATIVE_FLAGS_DEAD, next, 1);
     snes_set_native_jump(s, 0x0E86A1, kaw_class4_acting, "class4_acting", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0E96A5, kaw_spread_source, "spread_source", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0E96F1, kaw_spread, "spread", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0E8797, kaw_bomb, "bomb", SNES_NATIVE_FLAGS_DEAD, next, 1);
   }
 }

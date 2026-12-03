@@ -305,6 +305,21 @@ void kaw_king_give_up(Snes *s);       /* 0E:850C */
 void kaw_guard_action(Snes *s);       /* 0E:9218 */
 void kaw_class4_action(Snes *s);      /* 0E:8641 */
 void kaw_class4_acting(Snes *s);      /* 0E:86A1, handler2 */
+void kaw_spread_source(Snes *s);      /* 0E:96A5, handler */
+void kaw_spread(Snes *s);             /* 0E:96F1, handler */
+void kaw_drop_bomb(Snes *s);          /* 0E:86EF */
+void kaw_debris(Snes *s);             /* 0E:8EDF */
+void kaw_bomb(Snes *s);               /* 0E:8797, handler */
+void kaw_cast_start(Snes *s);         /* 0E:9550 */
+void kaw_cast(Snes *s);               /* 0E:9A66 */
+void kaw_cast_0(Snes *s);             /* 0E:9940 */
+void kaw_cast_2(Snes *s);             /* 0E:9AD2 */
+void kaw_cast_4(Snes *s);             /* 0E:9ABB */
+void kaw_cast_10(Snes *s);            /* 0E:9C16 */
+void kaw_cast_12(Snes *s);            /* 0E:9980 */
+void kaw_cast_14(Snes *s);            /* 0E:9894 */
+void kaw_cast_16(Snes *s);            /* 0E:990C */
+void kaw_cast_18(Snes *s);            /* 0E:98E6 */
 void kaw_free_when_done(Snes *s);     /* 0E:95E3, object state handler */
 void kaw_free_when_done2(Snes *s);    /* 0E:9698, object state handler */
 void kaw_sparks(Snes *s);             /* 0E:9638, object state handler */
