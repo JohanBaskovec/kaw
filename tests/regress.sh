@@ -109,16 +109,19 @@ if [ "$mode" != "--quick" ]; then
   run pf_turn 300 $pf $recruit -e 1990:order:1995:1960:330 -n 2500
   run pf_enemy 300 $pf -e 1620:move:091D:1620:296 -e 1625:spawn:0504:1585:296 -e 1640:order:091D:1420:300 -n 3000 -e 1798:list
   # builders (the status bar's second box) put by the 2-tile hole over the
-  # deadly tiles at x 1144-1159, halted; with their barrels action (the
-  # fifth box) they fill it (a builder per column) and the others cross;
-  # without it the order is refused
+  # deadly tiles at x 1144-1159, halted; their barrels (the fifth box) placed
+  # on it (build.c: the ghost snaps to the hole): they walk to a place before
+  # it, then with the action on fill it (a builder per column) and the others
+  # cross; the action ends after. Without it an order over it is refused
   recruit_b="-k 1620:195:100:L -k 1624:195:100:- -k 1680:64:208:- -k 1700:64:208:L -k 1704:64:208:-"
   builders="-k 1620:195:100:L -k 1624:195:100:- -k 1680:64:208:- -k 1700:64:208:L -k 1704:64:208:-"
   for u in 1995:1180 1919:1196 1A8D:1212 1ACB:1228 0ACF:1244; do
     builders="$builders -e 1990:move:$u:344 -e 1992:walk:${u%%:*}:0"
   done
-  barrels="-k 1995:160:208:- -k 2000:160:208:L -k 2004:160:208:-"
-  run pf_barrels 300 $pf $builders $barrels -e 2012:order:1995:1100:344 -n 2700
+  barrels="-k 1995:160:208:- -k 2000:160:208:L -k 2004:160:208:- -e 2005:camera:1050:250 -k 2020:100:100:-"
+  run pf_barrels 300 $pf $builders $barrels -k 2050:100:100:L -k 2054:100:100:- -k 2056:200:20:- -e 2699:peek:719:1 -e 2699:tiles:1136:1167:344:351 -n 2700
+  run barrels_ghost 300 $pf $builders $barrels -n 2041
+  run barrels_none 300 $pf $builders $barrels -k 2030:190:40:- -n 2041
   run pf_no_barrels 300 $pf $builders -e 2012:order:1995:1100:344 -n 2100
   # a troop sent back to the tent (the first box) on its way to a point: its
   # order ends at once (they're ghosts walking home now), a new one is ignored
@@ -204,14 +207,19 @@ if [ "$mode" != "--quick" ]; then
   # an action chosen again is cancelled: the archers' attack (third box), the builders'
   # barrels (fifth box); the box of the action that's on is reported (the front end's red cross)
   run archers_again 300 $pf $recruit $attack -k 2195:96:208:- -k 2200:96:208:L -k 2204:96:208:- -n 2400
-  run barrels_again 300 $pf $recruit_b -k 1995:160:208:- -k 2000:160:208:L -k 2004:160:208:- -e 2100:peek:719:1 -k 2195:160:208:- -k 2200:160:208:L -k 2204:160:208:- -e 2250:peek:719:1 -n 2251
+  run barrels_once 300 $pf $recruit_b -k 1995:160:208:- -k 2000:160:208:L -k 2004:160:208:- -n 2101
+  run barrels_again 300 $pf $recruit_b -k 1995:160:208:- -k 2000:160:208:L -k 2004:160:208:- -k 2195:160:208:- -k 2200:160:208:L -k 2204:160:208:- -n 2251
   # builders (second box) right of the castle's door at x 384 (a wall cell, attribute
   # $380A), ordered past it: refused without their door action (the fourth
-  # box); with it they walk into it, the ram breaks it, and they go home
+  # box). Their ram placed on it (build.c: the ghost snaps to the door, from
+  # the right): they walk 6 columns back, then with the action on into it,
+  # the ram breaks it, and they go home
   doorb="-k 1620:195:100:L -k 1624:195:100:- -k 1680:64:208:- -k 1700:64:208:L -k 1704:64:208:-"
   for u in 1995:412 1919:415 1A8D:418 1ACB:421 0ACF:424; do doorb="$doorb -e 1990:move:${u%%:*}:${u##*:}:344 -e 1992:walk:${u%%:*}:0"; done
   run doors_none 300 $pf $doorb -e 2012:order:1995:378:350 -n 2014
-  run doors_ram 300 $pf $doorb -k 1995:128:208:- -k 2000:128:208:L -k 2004:128:208:- -e 2012:order:1995:378:350 -e 2400:peek:719:1 -e 2900:doors -n 2901
+  ram="-e 2005:camera:300:250 -k 1995:128:208:- -k 2000:128:208:L -k 2004:128:208:- -k 2020:90:95:-"
+  run doors_ghost 300 $pf $doorb $ram -n 2041
+  run doors_ram 300 $pf $doorb $ram -k 2050:90:95:L -k 2054:90:95:- -k 2056:200:20:- -e 2100:peek:719:1 -e 2400:peek:719:1 -e 3000:doors -n 3001
   # an order belongs to its unit: a troop's head walks left (to x 1899, the point's middle 1907, short
   # of the level's pit) and the king is selected while it walks; it must still be halted there
   run rts_order_kept 300 $rts -e 1605:noenemies $recruit -k 1990:115:122:R -k 1994:115:122:- -k 2000:230:122:- -k 2003:230:122:L -k 2007:230:122:- -n 2400
@@ -314,8 +322,12 @@ if [ "$mode" != "--quick" ]; then
   rts_check pf_turn " 1995@19(4[8-9]|5[0-9])" "pathfinding: a soldier walking away from the point didn't turn and go there"
   rts_check pf_enemy "^sandbox:   [0-9A-F]{4} x= 158[0-9] y= 296 unit=0008 .*state=4001.* E$" "pathfinding: the king didn't fight the enemy on his way"
   rts_check pf_enemy "^rts: leader 091D at 141[1-5] 296," "pathfinding: the king didn't go on to the point after the fight"
-  rts_check pf_barrels "^rts units: 1A8D@(109[0-9]|110[0-9]) 1ACB@(10[89][0-9]|110[0-9]) 0ACF@(10[89][0-9]|110[0-9]) 091D" "pathfinding: builders with barrels didn't fill the hole and cross it to the point"
-  rts_check pf_barrels "^rts orders: 0" "pathfinding: (the builders' order should be over)"
+  rts_check pf_barrels "^rts units: 1A8D@113[0-9] 1ACB@113[0-9] 0ACF@113[0-9] 091D" "builders: with barrels placed on the hole they didn't fill it and cross it"
+  rts_check pf_barrels "^rts orders: 0" "builders: (the barrels' order should be over)"
+  rts_check pf_barrels "^sandbox: 7E0719: 0000" "builders: the barrels action is still on after crossing"
+  rts_check pf_barrels "^build: placing 0$" "builders: the barrels' ghost stayed after the hole was filled"
+  rts_check barrels_ghost "^build: placing 4 at 1176 344 ok target 143-144 row 43 side -1 far 142 45" "builders: the barrels' ghost isn't on the hole at x 1144, the troop coming from the right"
+  rts_check barrels_none "^build: placing 4 .* no$" "builders: the barrels' ghost isn't red away from a hole"
   rts_check pf_no_barrels "^sandbox: order: 1995 to 1100 344 refused" "pathfinding: builders without barrels were ordered over the hole"
   rts_check sandbox_pole "^sandbox: pole 2 at 1830 328" "sandbox: the pole wasn't added"
   rts_check sandbox_pole "^sandbox:   pole 2: built on" "sandbox: the builders didn't build on the added pole"
@@ -378,17 +390,20 @@ if [ "$mode" != "--quick" ]; then
   rts_check archers_hold "^rts cancel box: 2" "archers: the attack's box isn't marked as the one that cancels"
   rts_check archers_again "^rts attacking: 0, volleys" "archers: the attack chosen again didn't stop it"
   rts_check archers_again "^rts cancel box: -1" "archers: a box is still marked after the attack stopped"
-  rts_check barrels_again "^sandbox: 7E0719: 0004" "builders: the barrels action wasn't chosen"
-  rts_check barrels_again "^sandbox: 7E0719: 0000" "builders: the barrels action chosen again wasn't cancelled"
+  rts_check barrels_once "^build: placing 4" "builders: the barrels' box didn't start placing them"
+  rts_check barrels_once "^rts cancel box: 4" "builders: the barrels' box isn't marked while placing"
+  rts_check barrels_again "^build: placing 0$" "builders: the barrels' box again didn't cancel the placing"
+  rts_check barrels_again "^rts cancel box: -1" "builders: a box is still marked after the barrels were cancelled"
   rts_check archers_hold "^rts attacking: 1, volleys [4-9]" "archers: the attack wasn't repeated"
   [ "$(grep '^sandbox:   1995 x=' "$out/archers_hold.out" | sort -u | wc -l)" = 1 ] || { echo "archers: the troop didn't stop where it was attacking"; fail=1; }
   rts_check archers_move "^rts attacking: 0" "archers: a move order didn't end the attack"
   rts_check archers_move "^sandbox:   1995 x= 18[0-9][0-9] y= 328 " "archers: a move order after the attack didn't take them there"
   rts_check doors_none "^sandbox: order: 1995 to 378 350 refused" "doors: builders without their door action were sent through a door"
-  rts_check doors_ram "^sandbox: 1995 ordered to 378 350" "doors: builders with their door action weren't sent through the door"
+  rts_check doors_ghost "^build: placing 3 at 432 344 ok target 48-48 row 44 side -1 far 47 45" "doors: the ram's ghost isn't on the door at x 384, the troop coming from the right"
+  rts_check doors_ram "^sandbox: 7E0719: 0000" "doors: the ram's action was on before the troop got to its place"
   rts_check doors_ram "^sandbox: 7E0719: 0080" "doors: the ram didn't start at the door"
   rts_check doors_ram "^sandbox: 6 door columns" "doors: the door wasn't broken"
-  rts_check doors_ram "^rts ghosts: 5" "doors: the troop didn't go home after the ram"
+  rts_check doors_ram "^build: placing 0$" "doors: the ram's ghost stayed after the door was broken"
   rts_check pf_no_barrels "^rts units: 1995@11(79|80) 1919@1196 1A8D@1212 1ACB@1228 0ACF@124(3|4) " "pathfinding: builders without barrels moved"
   for n in king early bar; do
     rts_check rts_pick_$n "^rts: leader 091D .* mode 1, panel 0" "unit picking ($n) didn't end with the king selected and the bar showing his actions"

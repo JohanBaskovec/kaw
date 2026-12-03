@@ -30,7 +30,7 @@ touchscreens; pathfinding for orders (ladders, drops, holes filled with
 barrels, doors broken with the ram, trapdoor bridges); archers holding an
 attack; troops sent home leaving the status bar at once; actions cancelled by
 choosing them again; blood ([ARCHITECTURE.md](ARCHITECTURE.md)); builders
-placing their catapult, tent and ladder with a ghost ([MOUSE.md](MOUSE.md)).
+placing their catapult, tent, ladder, ram and barrels with a ghost ([MOUSE.md](MOUSE.md)).
 
 The next features and improvements are in [Next](#next-features-and-improvements),
 below the milestones.

@@ -196,6 +196,10 @@ untouched (this is only in the mouse & keyboard layer).
   map changed, halts and plans again; not moving for 3 s it plans again
   unless an enemy soldier is next to it (a fight). More than 4 re-plans, or
   none possible: halted, and the red cross.
+- (With mouse & keyboard and touch, the barrels and the ram are placed with a
+  ghost, `src/game/build.c`: the troop walks to a place before the hole or
+  door with no action, then gets the action and an order across, which is
+  planned as below; the barrels action is cleared once across.)
 - **Builders with their barrels action** (the troop's class `7E:0721[g]` = 1,
   its chosen action `7E:0719[g]` = 4, g = the unit's `$20` low byte; both
   tested) may cross a hole: a floor gap with deadly tiles as the first ground

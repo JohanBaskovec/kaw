@@ -97,6 +97,7 @@ int kaw_rts_ghosts(void);                              /* how many are on their 
 int kaw_rts_order_unit(Snes *s, uint16_t unit, int wx, int wy);    /* (sandbox: a right click's order: 1, none 0, -1 RTS off) */
 bool kaw_rts_order_exact(Snes *s, uint16_t unit, int gc, int gr, int gx);  /* an order to node (gc, gr), the middle stopping at gx (build.c) */
 bool kaw_rts_order_goal(uint16_t unit, int *gx);                   /* the unit has an order: where its middle stops */
+bool kaw_rts_order_to(int gx, int gr);                             /* an order is going to that point */
 void kaw_rts_refuse_at(int x, int y);                              /* the red cross at a map point */
 /* builders place what they build (build.c, enhanced, mouse & keyboard /
  * touch): the catapult, tent and ladder boxes show a ghost of it that a left

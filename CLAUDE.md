@@ -92,7 +92,7 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/game/pointer.c` | Menu pointer and buttons: the first clean (plain C) subsystem |
 | `src/game/mouse.c` | The SNES Mouse in levels (reading it, the pointer, the arrow) |
 | `src/game/rts.c` | Mouse & keyboard controls (select, move, free camera) on top of the SNES Mouse |
-| `src/game/build.c` | Builders place what they build: the catapult, tent and ladder ghosts, the game's own rules, the troop sent there (`docs/MOUSE.md`) |
+| `src/game/build.c` | Builders place what they build: the catapult, tent, ladder, ram and barrels ghosts, the game's own rules, the troop sent there (`docs/MOUSE.md`) |
 | `src/game/path.c` | Pathfinding over the level map for the right-click orders (`docs/PATHFINDING.md`) |
 | `src/game/level.c`, `kaw_level.h` | Custom levels: the level file, playing one (`docs/EDITOR.md`) |
 | `src/game/editor.c`, `kaw_editor.h` | The level editor: catalogue, editing a frozen level, its panels (a display list the front end draws) |
