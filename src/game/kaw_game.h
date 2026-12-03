@@ -288,6 +288,12 @@ void kaw_ram_knock(Snes *s);          /* 0E:DE40, handler2 */
 void kaw_door_open(Snes *s);          /* 0E:DECE */
 void kaw_catapult_worker(Snes *s);    /* 0E:D6C7, handler2 */
 void kaw_catapult_helpers(Snes *s);   /* 0E:D7E8, handler2 */
+void kaw_catapult(Snes *s);           /* 0E:D80D, handler: the catapult object */
+void kaw_catapult_left(Snes *s);      /* 0E:D9E4, handler */
+void kaw_catapult_blink(Snes *s);     /* 0E:D9F8, handler */
+void kaw_walk_towards(Snes *s);       /* 0E:D542 */
+void kaw_unit_drop_out(Snes *s);      /* 0D:FA5C */
+void kaw_ram_troop_home(Snes *s);     /* 0E:D56E */
 void kaw_free_when_done(Snes *s);     /* 0E:95E3, object state handler */
 void kaw_free_when_done2(Snes *s);    /* 0E:9698, object state handler */
 void kaw_sparks(Snes *s);             /* 0E:9638, object state handler */

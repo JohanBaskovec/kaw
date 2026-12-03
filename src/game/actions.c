@@ -1245,3 +1245,203 @@ void kaw_catapult_helpers(Snes *s) {
   regs_leave(&r);
   jump_to(s, 0x0E877D);
 }
+
+/* ---- the catapult object (handler, X = the catapult; its builder in $08) ---- */
+
+#define CODE_RUN_HANDLER2 0x0E8778
+
+/* 0E:D9B1 (in 0E:D80D, X = the builder, off the catapult): he leaves the
+ * troop and goes in; the catapult waits $5A steps (0E:D9E4) */
+static void catapult_abandoned(Snes *s, Regs *r) {
+  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0xFF7D); op_ora(r, 0x0080); wr_f(r, r->x, OBJ_MOVE, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_TILE)); op_and(r, 0xFFDF); wr_f(r, r->x, OBJ_TILE, r->a);
+  wr_f(r, r->x, OBJ_GOAL_X, 0); wr_f(r, r->x, OBJ_GOAL_Y, 0);
+  op_lda(r, 0x8000); wr_f(r, r->x, OBJ_TARGET, r->a);
+  op_lda(r, H2_NONE); wr_f(r, r->x, OBJ_HANDLER2, r->a);
+  op_lda(r, rd_dp(r, 0xE6));
+  call_near(r, 0xD542);
+  op_ldx(r, rd_dp(r, 0x59));
+  op_lda(r, 0xD9E4); wr_f(r, r->x, OBJ_HANDLER, r->a);
+  op_lda(r, 0x005A); wr_f(r, r->x, OBJ_COUNTER, r->a);
+  regs_leave(r);
+  jump_to(s, CODE_RUN_HANDLER2);
+}
+
+/* 0E:D80D (handler, the catapult): with its builder on it (same y, working
+ * it: 0E:D6C7) his up / down intent (his $0E bits 14 / 15, cleared) moves
+ * the angle ($0C, -1 to -10, dp $0E); while he's the leader a marker shows
+ * where the shot goes (template $1338: 9 right / 25 left of it, higher with
+ * the angle); its counter ($1E, & $7F) at $1F the arm back (parts $0634), at
+ * 0 it shoots: a rock (template $0684, parts $069A here) 8 ahead, 20 up,
+ * speed 5 / -5, vy = the angle, vy fraction random (0 with the joypad's
+ * pointer mode 2), kind 2, the camera follows it (mode 3, 7F:6475) when the
+ * builder is the leader. No builder: gone once off the screen's sides;
+ * builder elsewhere: he goes in, it waits, blinks, and is freed */
+void kaw_catapult(Snes *s) {
+  Regs r = regs_enter(s);
+  LDA_F(OBJ_Y); wr_dp(&r, 0x08, r.a);
+  LDA_F(OBJ_TARGET);
+  if (f_n(&r)) {                                             /* D991: no builder */
+    op_ldx(&r, rd_dp(&r, 0x59));
+    LDA_F(OBJ_X); op_sec(&r); op_sbc(&r, rd_dp(&r, 0x9E)); op_clc(&r); op_adc(&r, 0x0020);
+    if (!f_n(&r)) { op_cmp(&r, 0x0140); if (!f_c(&r)) { regs_leave(&r); jump_to(s, CODE_RUN_HANDLER2); return; } }
+    op_ldx(&r, rd_dp(&r, 0x59));
+    op_ldy(&r, rd_abs(&r, 0x0114, 0));
+    call_near(&r, 0x8FF9);
+    regs_leave(&r); jump_to(s, 0x0E877D); return;
+  }
+  op_tax(&r);
+  LDA_F(OBJ_Y); op_cmp(&r, rd_dp(&r, 0x08));
+  if (!f_z(&r)) { catapult_abandoned(s, &r); return; }
+  LDA_F(OBJ_HANDLER2); op_cmp(&r, H2_CATAPULT_WORKER);
+  if (!f_z(&r)) { catapult_abandoned(s, &r); return; }
+  wr_dp(&r, 0x08, 0); wr_dp(&r, 0x0C, 0);
+  op_cmp_v(&r, r.x, rd_dp(&r, DP_LEADER));
+  if (f_z(&r)) { op_lda(&r, 0x0001); wr_dp(&r, 0x0C, r.a); }
+  LDA_F(OBJ_MOVE); op_and(&r, 0x4000);
+  if (!f_z(&r)) { op_lda(&r, 0xFFFF); wr_dp(&r, 0x08, r.a); }
+  LDA_F(OBJ_MOVE); op_and(&r, 0x8000);
+  if (!f_z(&r)) { op_lda(&r, 0x0001); wr_dp(&r, 0x08, r.a); }
+  LDA_F(OBJ_MOVE); op_and(&r, 0x3FFF); STA_F(OBJ_MOVE);
+  op_ldx(&r, rd_dp(&r, 0x59));
+  LDA_F(OBJ_GOAL_Y); wr_dp(&r, 0x0E, r.a);
+  op_clc(&r); op_adc(&r, rd_dp(&r, 0x08));
+  if (f_n(&r)) {
+    op_cmp(&r, 0xFFF6);
+    if (f_c(&r)) { STA_F(OBJ_GOAL_Y); wr_dp(&r, 0x0E, r.a); }
+  }
+  uint16_t cat = r.x;                                       /* phx */
+  LDA_F(OBJ_TARGET); op_cmp(&r, rd_dp(&r, DP_LEADER));
+  if (f_z(&r)) {
+    LDA_F(OBJ_ATTR); op_and(&r, 0x4000);
+    if (f_z(&r)) { LDA_F(OBJ_X); op_clc(&r); op_adc(&r, 0x0009); wr_dp(&r, 0x08, r.a); LDA_F(OBJ_Y); }
+    else { LDA_F(OBJ_X); op_sec(&r); op_sbc(&r, 0x0019); wr_dp(&r, 0x08, r.a); }
+    LDA_F(OBJ_GOAL_Y); op_eor(&r, 0xFFFF); op_asl(&r); wr_dp(&r, 0x0A, r.a);
+    LDA_F(OBJ_Y); op_clc(&r); op_sbc(&r, rd_dp(&r, 0x0A)); op_sec(&r); op_sbc(&r, 0x000C); wr_dp(&r, 0x0A, r.a);
+    op_ldx(&r, 0x1338);
+    call_near(&r, CODE_SPAWN & 0xFFFF);
+    op_cmp_v(&r, r.x, 0xFFFF);
+    if (!f_z(&r)) {
+      LDA_DP(0x08); STA_F(OBJ_X);
+      LDA_DP(0x0A); STA_F(OBJ_Y);
+    }
+  }
+  op_ldx(&r, cat);                                          /* plx */
+  LDA_F(OBJ_COUNTER); op_lda(&r, (uint16_t)(r.a + 1)); op_and(&r, 0x007F); STA_F(OBJ_COUNTER);
+  op_cmp(&r, 0x001F);
+  if (f_z(&r)) { op_lda(&r, 0x0634); STA_F(OBJ_PARTS); }
+  LDA_F(OBJ_COUNTER);
+  if (!f_z(&r)) goto done;
+  op_lda(&r, 0x069A); STA_F(OBJ_PARTS);                     /* shoot */
+  LDA_F(OBJ_X); wr_dp(&r, 0x45, r.a);
+  LDA_F(OBJ_Y); wr_dp(&r, 0x47, r.a);
+  LDA_F(OBJ_ATTR); wr_dp(&r, 0x08, r.a);
+  op_ldx(&r, 0x0684);
+  call_near(&r, CODE_SPAWN & 0xFFFF);
+  op_cmp_v(&r, r.x, 0xFFFF);
+  if (f_z(&r)) goto done;
+  LDA_DP(0x45); STA_F(OBJ_X);
+  LDA_DP(0x47); STA_F(OBJ_Y);
+  STZ_F(OBJ_X_FRAC); STZ_F(OBJ_Y_FRAC); STZ_F(OBJ_VX_FRAC);
+  op_lda(&r, nat_r16(s, 0x0007AB)); op_cmp(&r, 0x0002);
+  if (f_z(&r)) STZ_F(OBJ_VY_FRAC);
+  else { call_near(&r, CODE_RANDOM & 0xFFFF); STA_F(OBJ_VY_FRAC); }
+  LDA_DP(0x08); op_and(&r, 0x4000);
+  if (!f_z(&r)) { op_lda(&r, 0x0005); STA_F(OBJ_VX); LDA_F(OBJ_X); op_clc(&r); op_adc(&r, 0x0008); STA_F(OBJ_X); }
+  else { op_lda(&r, 0xFFFB); STA_F(OBJ_VX); LDA_F(OBJ_X); op_sec(&r); op_sbc(&r, 0x0008); STA_F(OBJ_X); }
+  LDA_DP(0xAE); op_and(&r, 0x0001); op_clc(&r);
+  LDA_DP(0x0E); STA_F(OBJ_VY);
+  LDA_F(OBJ_Y); op_sec(&r); op_sbc(&r, 0x0014); STA_F(OBJ_Y);
+  op_lda(&r, 0x8000); STA_F(OBJ_TARGET);
+  op_lda(&r, 0x0002); STA_F(OBJ_KIND);
+  STZ_F(OBJ_GRID_PARTS); STZ_F(OBJ_COUNTER);
+  op_lda(&r, 0x0250); STA_F(OBJ_MOVE);
+  STZ_F(OBJ_LAYER);
+  op_lda(&r, 0xFFFF); STA_F(OBJ_UNIT);
+  op_lda(&r, H2_NONE); STA_F(OBJ_HANDLER2);
+  op_lda(&r, 0xA000); STA_F(OBJ_GRID_CELL);
+  LDA_DP(0x0C); op_cmp(&r, 0x0001);
+  if (!f_z(&r)) goto done;
+  op_lda(&r, nat_r16(s, 0x7F646F)); op_cmp(&r, 0x0002);
+  if (f_z(&r)) goto done;
+  op_lda(&r, nat_r16(s, 0x0007AB)); op_cmp(&r, 0x0001);
+  if (f_z(&r)) goto done;
+  op_lda(&r, 0x0003); nat_w16(s, 0x7F646F, r.a);
+  op_txa(&r); nat_w16(s, 0x7F6475, r.a);
+done:
+  op_ldx(&r, rd_dp(&r, 0x59));
+  regs_leave(&r);
+  jump_to(s, CODE_RUN_HANDLER2);
+}
+
+/* 0E:D9E4 / D9F8 (handlers, a catapult left alone): $5A steps, then $5A
+ * more blinking (parts $0634 / $0E8B), then freed */
+void kaw_catapult_left(Snes *s) {
+  Regs r = regs_enter(s);
+  uint16_t v = (uint16_t)(rd_f(&r, r.x, OBJ_COUNTER) - 1); wr_f(&r, r.x, OBJ_COUNTER, v);   /* dec $1e,x */ nat_nz16(s, v);
+  if (v & 0x8000) { op_lda(&r, 0xD9F8); STA_F(OBJ_HANDLER); op_lda(&r, 0x005A); STA_F(OBJ_COUNTER); }
+  regs_leave(&r);
+  jump_to(s, 0x0E877D);
+}
+void kaw_catapult_blink(Snes *s) {
+  Regs r = regs_enter(s);
+  uint16_t v = (uint16_t)(rd_f(&r, r.x, OBJ_COUNTER) - 1); wr_f(&r, r.x, OBJ_COUNTER, v); nat_nz16(s, v);
+  if (v & 0x8000) { call_near(&r, 0x8FF9); regs_leave(&r); jump_to(s, 0x0E877D); return; }
+  LDA_F(OBJ_COUNTER); op_and(&r, 0x0001);
+  op_lda(&r, f_z(&r) ? 0x0E8B : 0x0634); STA_F(OBJ_PARTS);
+  regs_leave(&r);
+  jump_to(s, 0x0E877D);
+}
+
+/* ---- walking off ---- */
+
+/* 0E:D542 body (A = an x): the unit faces that way and walks (speed
+ * -0.43 / +0.57, its counter $1E = $7F) */
+static void walk_towards(Regs *r) {
+  op_cmp(r, rd_f(r, r->x, OBJ_X));
+  if (f_c(r)) {
+    op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_ora(r, 0x4000); wr_f(r, r->x, OBJ_ATTR, r->a);
+    op_lda(r, 0x91D5); wr_f(r, r->x, OBJ_VX_FRAC, r->a);
+    wr_f(r, r->x, OBJ_VX, 0);
+  } else {
+    op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xBFFF); wr_f(r, r->x, OBJ_ATTR, r->a);
+    op_lda(r, 0x6E2B); wr_f(r, r->x, OBJ_VX_FRAC, r->a);
+    op_lda(r, 0xFFFF); wr_f(r, r->x, OBJ_VX, r->a);
+  }
+  op_lda(r, 0x007F); wr_f(r, r->x, OBJ_COUNTER, r->a);
+}
+void kaw_walk_towards(Snes *s) { Regs r = regs_enter(s); walk_towards(&r); regs_leave(&r); nat_rts(s); }
+
+/* 0D:FA5C (jsl): the unit leaves its troop ($08 = $8000, $0E bit 7) and
+ * stops what it was doing */
+void kaw_unit_drop_out(Snes *s) {
+  Regs r = regs_enter(s);
+  op_lda(&r, H2_NONE); STA_F(OBJ_HANDLER2);
+  LDA_F(OBJ_MOVE); op_and(&r, 0xFFFD); op_ora(&r, 0x0080); STA_F(OBJ_MOVE);
+  LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
+  STZ_F(OBJ_GOAL_X); STZ_F(OBJ_GOAL_Y); STZ_F(OBJ_PARTS); STZ_F(OBJ_DRAW);
+  op_lda(&r, 0x8000); STA_F(OBJ_TARGET);
+  regs_leave(&r);
+  nat_rtl(s);
+}
+
+/* 0E:D56E (jsr, from 0E:D4E4 for a troop with the ram): its units carrying
+ * or knocking (0E:DD7D / DE40) drop out and go in */
+void kaw_ram_troop_home(Snes *s) {
+  Regs r = regs_enter(s);
+  uint16_t x0 = r.x, y0 = r.y;
+  wr_dp(&r, 0x08, 0);
+  do {
+    troop_unit(&r);
+    if (f_n(&r)) continue;
+    op_tax(&r);
+    LDA_F(OBJ_HANDLER2); op_cmp(&r, H2_RAM_CARRY);
+    if (!f_z(&r)) { op_cmp(&r, H2_RAM_KNOCK); if (!f_z(&r)) continue; }
+    jsl_keep(&r, 0x0DFA5C);
+    LDA_DP(0xE6);
+    call_near(&r, 0xD542);
+  } while (next_place(&r));
+  restore_xy(&r, x0, y0);
+  regs_leave(&r);
+  nat_rts(s);
+}

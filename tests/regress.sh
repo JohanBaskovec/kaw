@@ -74,6 +74,7 @@ at() { echo $((T + $1)); }
 act_rec="-l 1 -G -i $(at -500):A -i $(at -490):- -e $(at -395):noenemies -i $(at -300):X -i $(at -296):- -i $(at -250):B -i $(at -246):-"
 act_box() { local n=$1 t=100 a=""; for ((i=0;i<n;i++)); do a="$a -i $(at $t):AR -i $(at $((t+4))):-"; t=$((t+10)); done; echo "$a -i $(at $t):B -i $(at $((t+4))):-"; }
 run verify_act_catapult 900 -N verify $act_rec $(act_box 3) -i $(at 300):U -i $(at 303):- -i $(at 320):U -i $(at 323):- -i $(at 400):D -i $(at 403):- -i $(at 500):B -i $(at 504):- -e $(at 1190):catapults -n $(at 1200)
+run verify_act_catapult_left 900 -N verify $act_rec $(act_box 3) -e $(at 700):catapults:leave -e $(at 1090):catapults -e $(at 1290):catapults -n $(at 1300)
 run verify_act_ladder 900 -N verify $act_rec $(act_box 0) -e $(at 990):tiles:1800:1990:312:343 -n $(at 1000)
 run verify_act_barrels 900 -N verify $act_rec $(act_box 6) -e $(at 3190):list -n $(at 3200)
 run verify_act_tent 900 -N verify $act_rec -e $(at -10):pole:1830:328 $(act_box 4) -e $(at 1590):peek:E6:1 -n $(at 1600)
@@ -293,11 +294,13 @@ done
 for level in $levels; do
   [ "$(rc_of verify_$level)" = 0 ] || { echo "level $level: translated code differs from the original (see $out/verify_$level.out)"; fail=1; }
 done
-for k in catapult ladder barrels tent home door; do
+for k in catapult catapult_left ladder barrels tent home door; do
   [ "$(rc_of verify_act_$k)" = 0 ] || { echo "actions ($k): translated code differs from the original (see $out/verify_act_$k.out)"; fail=1; }
 done
 act_check() { grep -Eq "$2" "$out/verify_act_$1.out" || { echo "actions ($1): $3"; fail=1; }; }
 act_check catapult "^sandbox: catapult at [0-9]+ 328 angle FFFA" "the builders built no catapult (or didn't aim it)"
+act_check catapult_left "^sandbox: builder [0-9A-F]{4} off catapult" "no builder was taken off the catapult"
+act_check catapult_left "^sandbox: 0 catapults" "the catapult left alone wasn't freed"
 act_check ladder "^sandbox:  3(20|28|36) .*H" "the builders built no ladder"
 act_check barrels "^sandbox: +[0-9A-F]{4} x= *1[01][0-9]{2} y= 344 unit=0[0-9A-F]00 " "the builders didn't fill the hole and cross it"
 act_check tent "^sandbox: 7E00E6: 0726" "the builders didn't build the tent on the pole"

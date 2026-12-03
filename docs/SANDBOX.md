@@ -43,6 +43,7 @@ routines can be called the way it calls them. Each prints what it did
 | `doors` | The doors (map cells whose attribute has `$2008`, what the builders' ram breaks): x, y, attribute, and how many |
 | `movetroop:G:X:Y:DX` | Every unit of troop G (its group, hex: 0, 2, 4) to X + i * DX, Y, halted |
 | `catapults` | The catapults (handler `0E:D80D`): position, angle (`$0C`, -1 to -10), the builder working it |
+| `catapults:leave` | Each catapult's builder 8 pixels up, off it: he goes in, the catapult waits, blinks and goes |
 | `statesave:PATH` / `stateload:PATH` | The machine's portable state (as in save files) to / from a file |
 
 OBJ and TEMPLATE are hex, as `list` and `templates` print them.

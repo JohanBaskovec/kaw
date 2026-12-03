@@ -443,6 +443,15 @@ static void run(Snes *s, const char *cmd) {
   else if (sscanf(cmd, "tiles:%d:%d:%d:%d", &x0, &x1, &y, &y1) == 4) cmd_tiles(s, x0, x1, y, y1);
   else if (!strcmp(cmd, "doors")) cmd_doors(s);
   else if (!strcmp(cmd, "catapults")) cmd_catapults(s);
+  else if (!strcmp(cmd, "catapults:leave")) {                /* each catapult's builder 8 pixels up: off it */
+    uint16_t end = dp_get(s, DP_ACTIVE_COUNT2);
+    for (uint16_t i = 2; i < end && i < 0x100; i += 2) {
+      uint16_t o = w16(s, W_ACTIVE_LIST + i), b = obj_get(s, o, OBJ_TARGET);
+      if (obj_get(s, o, OBJ_HANDLER) != 0xD80D || (b & 0x8000)) continue;
+      obj_set(s, b, OBJ_Y, (uint16_t)(obj_get(s, b, OBJ_Y) - 8));
+      say("builder %04X off catapult %04X", b, o);
+    }
+  }
   else if (!strncmp(cmd, "statesave:", 10) || !strncmp(cmd, "stateload:", 10)) cmd_state(s, cmd[5] == 's', cmd + 10);
   else if (sscanf(cmd, "walk:%x:%d", &a, &x0) == 2)
     say(kaw_rts_walk_unit(s, (uint16_t)a, x0) ? "%04X walks %d" : "walk: %04X isn't an object", a, x0);
