@@ -312,18 +312,6 @@ void kaw_camera_offset(Snes *s) {
   c->pc = level == 0x15 ? 0xFCDB : 0xFCC6;                 /* (not seen in testing: original) */
 }
 
-/* 0E:932E (jsl; jsr $9332 ; rtl), X = an object: A = DB $0719[its unit
- * type]; when that is 0, nothing. Otherwise (never seen in play) the
- * original goes on, with its stack as at 0E:933D. */
-void kaw_unit_group_action(Snes *s) {
-  Cpu *c = &s->cpu;
-  c->y = obj_get(s, c->x, OBJ_UNIT) & 0x00FF;
-  c->a = nat_r16(s, ((uint32_t)c->db << 16) | (uint16_t)(0x0719 + c->y));
-  nat_nz16(s, c->a);
-  if (c->a) { nat_push8(s, 0x93); nat_push8(s, 0x30); c->pc = 0x933D; return; }
-  nat_rtl(s);
-}
-
 /* ---- the title / attract scene loop (0E:E4D8), between its waits ---- */
 
 /* 0E:E4F0: input mode and the scene script's command (0E:E598); ends where

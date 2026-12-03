@@ -248,6 +248,30 @@ void kaw_test_door(Snes *s);          /* 0B:EE03 */
 void kaw_test_ground(Snes *s);        /* 0B:EE43 */
 void kaw_test_ladder(Snes *s);        /* 0B:EEB7 */
 void kaw_test_ahead(Snes *s);         /* 0B:EF66 */
+void kaw_box_action(Snes *s);         /* 0E:930F */
+void kaw_troop_action(Snes *s);       /* 0E:932E */
+void kaw_troop_unit(Snes *s);         /* 0E:D5AC */
+void kaw_action_clear_rts(Snes *s);   /* 0E:D59F */
+void kaw_action_clear_rtl(Snes *s);   /* 0E:D59B */
+void kaw_troop_workers(Snes *s);      /* 0E:E16B */
+void kaw_troop_gathered_rts(Snes *s); /* 0E:E19B */
+void kaw_troop_gathered_rtl(Snes *s); /* 0E:E197 */
+void kaw_troop_take_rts(Snes *s);     /* 0E:E1D9 */
+void kaw_troop_take_rtl(Snes *s);     /* 0E:E1D5 */
+void kaw_troop_release_follower(Snes *s);   /* 0E:E13C */
+void kaw_spawn_pole(Snes *s);         /* 0E:DA1E */
+void kaw_spawn_tent(Snes *s);         /* 0E:DA24 */
+void kaw_spawn_piece_rts(Snes *s);    /* 0E:E08E */
+void kaw_spawn_piece_rtl(Snes *s);    /* 0E:E08A */
+void kaw_catapult_start(Snes *s);     /* 0D:F7A6 */
+void kaw_pole_here(Snes *s);          /* 0D:F8C9 */
+void kaw_tent_action(Snes *s);        /* 0D:F7F0 */
+void kaw_ram_action(Snes *s);         /* 0D:F8F7 */
+void kaw_barrels_action(Snes *s);     /* 0D:F964 */
+void kaw_ladder_action(Snes *s);      /* 0D:F9AB */
+void kaw_catapult_init(Snes *s);      /* 0D:FA80 */
+void kaw_tent_moved(Snes *s);         /* 0D:FAD9 */
+void kaw_barrel_init(Snes *s);        /* 0D:FB11 */
 void kaw_free_when_done(Snes *s);     /* 0E:95E3, object state handler */
 void kaw_free_when_done2(Snes *s);    /* 0E:9698, object state handler */
 void kaw_sparks(Snes *s);             /* 0E:9638, object state handler */
@@ -389,7 +413,6 @@ void kaw_text_upload(Snes *s);        /* 0D:EC3C */
 void kaw_scene_setup_grid(Snes *s);   /* 0D:EC1B */
 void kaw_camera_offset(Snes *s);      /* 0E:FCB5 */
 void kaw_level_objects(Snes *s);      /* 0E:FCF4 */
-void kaw_unit_group_action(Snes *s);  /* 0E:932E */
 void kaw_run_handler2(Snes *s);       /* 0E:8778 */
 void kaw_fall_to_ground(Snes *s);     /* 0E:B3EC, object state handler */
 void kaw_object_done(Snes *s);        /* 0E:878A */
