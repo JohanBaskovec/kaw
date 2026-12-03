@@ -294,6 +294,17 @@ void kaw_catapult_blink(Snes *s);     /* 0E:D9F8, handler */
 void kaw_walk_towards(Snes *s);       /* 0E:D542 */
 void kaw_unit_drop_out(Snes *s);      /* 0D:FA5C */
 void kaw_ram_troop_home(Snes *s);     /* 0E:D56E */
+void kaw_archers_attack(Snes *s);     /* 0E:854C */
+void kaw_archers_low(Snes *s);        /* 0E:852B */
+void kaw_archers_mid(Snes *s);        /* 0E:8536 */
+void kaw_archers_high(Snes *s);       /* 0E:8541 */
+void kaw_spawn_arrow(Snes *s);        /* 0E:8FAC */
+void kaw_archer_wait(Snes *s);        /* 0E:8E15, handler2 */
+void kaw_archer_shoot(Snes *s);       /* 0E:8E43, handler2 */
+void kaw_king_give_up(Snes *s);       /* 0E:850C */
+void kaw_guard_action(Snes *s);       /* 0E:9218 */
+void kaw_class4_action(Snes *s);      /* 0E:8641 */
+void kaw_class4_acting(Snes *s);      /* 0E:86A1, handler2 */
 void kaw_free_when_done(Snes *s);     /* 0E:95E3, object state handler */
 void kaw_free_when_done2(Snes *s);    /* 0E:9698, object state handler */
 void kaw_sparks(Snes *s);             /* 0E:9638, object state handler */

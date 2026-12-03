@@ -407,6 +407,28 @@ static bool pair_hit3(Regs *r) {
   return true;
 }
 
+/* 0E:C816: something touches a treasure (kind $16; after a swap, the
+ * treasure is $79): taken only by the king (unit type 6) when he's not
+ * "off" ($12 bit 0): a sound ($AA), its value ($0A) added to the score
+ * (7F:6567), and it goes (no collision, drawing $20, handler 0E:8CBA) */
+static bool pair_treasure(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_KIND)); op_cmp(r, 0x0016);
+  if (!f_z(r)) jsr_keep(r, 0xC24A);
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0001);   /* C822 */
+  if (!f_z(r)) return true;
+  op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_cmp(r, 0x0006);
+  if (!f_z(r)) return true;
+  op_ldx(r, rd_dp(r, DP_COLL_A));
+  op_lda(r, 0x00AA); jsr_keep(r, 0xC005);
+  op_ldx(r, rd_dp(r, DP_COLL_A));
+  op_lda(r, nat_r16(r->s, 0x7F6567)); op_clc(r); op_adc(r, rd_f(r, r->x, OBJ_GOAL_X));
+  nat_w16(r->s, 0x7F6567, r->a);
+  wr_f(r, r->x, OBJ_COLLIDE, 0);
+  op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
+  op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);
+  return true;
+}
+
 /* Runs the translated pair handler at h (0E:C22F's target, with its
  * registers in r and the original's stack: 0E:C10B's and 0E:C22F's return
  * addresses pushed). Returns 0 if h isn't translated; 1 when it finished
@@ -424,6 +446,7 @@ int kaw_pair_run(Regs *r, uint16_t h) {
     case 0xC5C0: done = pair_carry(r); break;
     case 0xC5E7: done = pair_pick_up(r); break;
     case 0xC6C5: done = pair_hit3(r); break;
+    case 0xC816: done = pair_treasure(r); break;
     default: return 0;
   }
   return done ? 1 : 2;

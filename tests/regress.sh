@@ -75,6 +75,11 @@ act_rec="-l 1 -G -i $(at -500):A -i $(at -490):- -e $(at -395):noenemies -i $(at
 act_box() { local n=$1 t=100 a=""; for ((i=0;i<n;i++)); do a="$a -i $(at $t):AR -i $(at $((t+4))):-"; t=$((t+10)); done; echo "$a -i $(at $t):B -i $(at $((t+4))):-"; }
 run verify_act_catapult 900 -N verify $act_rec $(act_box 3) -i $(at 300):U -i $(at 303):- -i $(at 320):U -i $(at 323):- -i $(at 400):D -i $(at 403):- -i $(at 500):B -i $(at 504):- -e $(at 1190):catapults -n $(at 1200)
 run verify_act_catapult_left 900 -N verify $act_rec $(act_box 3) -e $(at 700):catapults:leave -e $(at 1090):catapults -e $(at 1290):catapults -n $(at 1300)
+act_pick() { local n=$1 t=-250 a="-l 1 -G -i $(at -500):A -i $(at -490):- -e $(at -395):noenemies -i $(at -300):X -i $(at -296):-"; for ((i=0;i<n;i++)); do a="$a -i $(at $t):R -i $(at $((t+4))):-"; t=$((t+20)); done; echo "$a -i $(at $((t+20))):B -i $(at $((t+24))):- -e $(at 90):peek:721:1"; }
+run verify_act_archers 900 -N verify $(act_pick 2) $(act_box 3) -i $(at 400):AR -i $(at 404):- -i $(at 420):B -i $(at 424):- -i $(at 700):AR -i $(at 704):- -i $(at 720):B -i $(at 724):- -n $(at 1000)
+run verify_act_class2 900 -N verify $(act_pick 1) $(act_box 3) -n $(at 600)
+run verify_act_class4 900 -N verify $(act_pick 3) $(act_box 3) -n $(at 900)
+run verify_act_king 900 -N verify -l 1 -G -i $(at -500):A -i $(at -490):- -e $(at -395):noenemies $(act_box 2) -i $(at 130):B -i $(at 134):- -n $(at 400)
 run verify_act_ladder 900 -N verify $act_rec $(act_box 0) -e $(at 990):tiles:1800:1990:312:343 -n $(at 1000)
 run verify_act_barrels 900 -N verify $act_rec $(act_box 6) -e $(at 3190):list -n $(at 3200)
 run verify_act_tent 900 -N verify $act_rec -e $(at -10):pole:1830:328 $(act_box 4) -e $(at 1590):peek:E6:1 -n $(at 1600)
@@ -294,7 +299,7 @@ done
 for level in $levels; do
   [ "$(rc_of verify_$level)" = 0 ] || { echo "level $level: translated code differs from the original (see $out/verify_$level.out)"; fail=1; }
 done
-for k in catapult catapult_left ladder barrels tent home door; do
+for k in catapult catapult_left ladder barrels tent home door archers class2 class4 king; do
   [ "$(rc_of verify_act_$k)" = 0 ] || { echo "actions ($k): translated code differs from the original (see $out/verify_act_$k.out)"; fail=1; }
 done
 act_check() { grep -Eq "$2" "$out/verify_act_$1.out" || { echo "actions ($1): $3"; fail=1; }; }
@@ -306,6 +311,9 @@ act_check barrels "^sandbox: +[0-9A-F]{4} x= *1[01][0-9]{2} y= 344 unit=0[0-9A-F
 act_check tent "^sandbox: 7E00E6: 0726" "the builders didn't build the tent on the pole"
 act_check home "^sandbox: 7E0721: FFFF" "the troop didn't go back to the tent"
 act_check door "^sandbox: 6 door columns" "the builders' ram didn't break the door"
+act_check archers "^sandbox: 7E0721: 0003" "no troop of archers"
+act_check class2 "^sandbox: 7E0721: 0002" "no troop of class 2"
+act_check class4 "^sandbox: 7E0721: 0004" "no troop of class 4"
 if [ "$mode" != "--quick" ]; then
   # 3.
   for level in $levels; do

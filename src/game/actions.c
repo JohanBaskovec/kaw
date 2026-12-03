@@ -1445,3 +1445,215 @@ void kaw_ram_troop_home(Snes *s) {
   regs_leave(&r);
   nat_rts(s);
 }
+
+/* ---- the archers (class 3): boxes 1-3 shoot at three angles ---- */
+
+/* 0E:854C body (X = a unit, dp $0A = the angle bits: $1000 / $4000 /
+ * $5000): each archer of the troop that's free (handler2 none; not
+ * shooting already 0E:A703 / A993, not leaving) halts and draws (0E:8E15
+ * after dp $08 steps: 0, 2 ... a stagger), its $12 with the angle; a unit
+ * leaving or busy, or the head in the way ($0E bit 7), stops the round */
+static void archers_attack(Regs *r) {
+  uint16_t x0 = r->x, y0 = r->y;
+  wr_dp(r, 0x08, 0);
+  do {
+    troop_unit(r);
+    if (f_n(r)) continue;
+    op_tax(r);
+    op_lda(r, rd_f(r, r->x, OBJ_HANDLER2));
+    op_cmp(r, 0xA703); if (f_z(r)) break;
+    op_cmp(r, 0xA993); if (f_z(r)) break;
+    op_cmp(r, H2_NONE); if (!f_z(r)) continue;
+    op_lda(r, rd_f(r, r->x, OBJ_TARGET));
+    if (f_n(r)) break;
+    if (f_z(r)) {
+      op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x0800);
+      if (!f_z(r)) continue;
+      op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x0080);
+      if (!f_z(r)) break;
+      op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_ora(r, 0x0080); wr_f(r, r->x, OBJ_MOVE, r->a);
+    }
+    op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_ora(r, 0x0002); wr_f(r, r->x, OBJ_MOVE, r->a);
+    op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_ora(r, rd_dp(r, 0x0A)); wr_f(r, r->x, OBJ_STATE, r->a);
+    wr_f(r, r->x, OBJ_COUNTER, 0);
+    op_lda(r, 0x8E15); wr_f(r, r->x, OBJ_HANDLER2, r->a);
+    op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, OBJ_COUNTER, r->a);
+  } while (op_lda(r, rd_dp(r, 0x08)), op_lda(r, (uint16_t)(r->a + 1)), op_lda(r, (uint16_t)(r->a + 1)),
+           wr_dp(r, 0x08, r->a), op_cmp(r, 0x000C), !f_z(r));
+  restore_xy(r, x0, y0);
+}
+void kaw_archers_attack(Snes *s) { Regs r = regs_enter(s); archers_attack(&r); regs_leave(&r); nat_rts(s); }
+/* 0E:852B / 8536 / 8541 (the archers' boxes 1-3): the leader's troop
+ * shoots low / middle / high */
+static void archers_box(Snes *s, uint16_t angle) {
+  Regs r = regs_enter(s);
+  op_ldx(&r, rd_dp(&r, DP_LEADER));
+  op_lda(&r, angle); wr_dp(&r, 0x0A, r.a);
+  regs_leave(&r);
+  nat_call_near(s, 0x854C);                                 /* (through the core: home.c's hook sees it) */
+  nat_rts(s);
+}
+void kaw_archers_low(Snes *s) { archers_box(s, 0x1000); }
+void kaw_archers_mid(Snes *s) { archers_box(s, 0x4000); }
+void kaw_archers_high(Snes *s) { archers_box(s, 0x5000); }
+
+/* 0E:8E15 (handler2, an archer before drawing): its counter, then its
+ * type's drawing animation (00:9263, timer 2 / 12), 0E:8E43 */
+void kaw_archer_wait(Snes *s) {
+  Regs r = regs_enter(s);
+  uint16_t v = (uint16_t)(rd_f(&r, r.x, OBJ_COUNTER) - 1); wr_f(&r, r.x, OBJ_COUNTER, v); nat_nz16(s, v);   /* dec $1e,x */
+  if (v & 0x8000) {
+    op_lda(&r, 0x0002); STA_F(OBJ_ANIM_STEP);
+    op_lda(&r, 0x000C); STA_F(OBJ_ANIM_PERIOD);
+    STZ_F(OBJ_ANIM_TIME);
+    LDA_F(OBJ_UNIT); op_and(&r, 0x00FF);
+    uint16_t x0 = r.x;
+    op_tax(&r);
+    op_lda(&r, nat_r16(s, 0x009263u + r.x));
+    op_ldx(&r, x0);
+    STA_F(OBJ_PARTS);
+    op_lda(&r, 0x0010); STA_F(OBJ_DRAW);
+    op_lda(&r, 0x8E43); STA_F(OBJ_HANDLER2);
+  }
+  regs_leave(&r);
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:8FAC body: an arrow (template $0B44) at dp $08 / $0A, vy dp $49 (and
+ * a random fraction), vx dp $0C */
+static void spawn_arrow(Regs *r) {
+  op_ldx(r, 0x0B44);
+  call_near(r, CODE_SPAWN & 0xFFFF);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (f_z(r)) return;
+  op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, OBJ_X, r->a);
+  op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, OBJ_Y, r->a);
+  op_lda(r, rd_dp(r, 0x49)); wr_f(r, r->x, OBJ_VY, r->a);
+  call_near(r, CODE_RANDOM & 0xFFFF); wr_f(r, r->x, OBJ_VY_FRAC, r->a);
+  op_lda(r, rd_dp(r, 0x0C)); wr_f(r, r->x, OBJ_VX, r->a);
+}
+void kaw_spawn_arrow(Snes *s) { Regs r = regs_enter(s); spawn_arrow(&r); regs_leave(&r); nat_rts(s); }
+
+/* 0E:8E43 (handler2, an archer drawing): once its animation is over, an
+ * arrow (0E:8FAC, sound $98): vy -2 / -4 / -6 for the angle in $12, vx 4
+ * / -4 with its facing, from 10 right / 6 left of it and 5 up (4 facing
+ * right); then it's free again, halted */
+void kaw_archer_shoot(Snes *s) {
+  Regs r = regs_enter(s);
+  LDA_F(OBJ_PARTS); op_cmp(&r, 0x0000);
+  if (!f_z(&r)) { regs_leave(&r); jump_to(s, 0x0E877D); return; }
+  LDA_F(OBJ_X); wr_dp(&r, 0x08, r.a);
+  LDA_F(OBJ_Y); wr_dp(&r, 0x0A, r.a);
+  LDA_F(OBJ_STATE); op_and(&r, 0x5000);
+  op_cmp(&r, 0x1000);
+  if (f_z(&r)) op_lda(&r, 0xFFFE);
+  else if (op_cmp(&r, 0x4000), f_z(&r)) op_lda(&r, 0xFFFC);
+  else op_lda(&r, 0xFFFA);
+  wr_dp(&r, 0x49, r.a);
+  LDA_F(OBJ_ATTR); op_and(&r, 0x4000); wr_dp(&r, 0x0E, r.a);
+  if (!f_z(&r)) {
+    op_lda(&r, 0x0004); wr_dp(&r, 0x0C, r.a);
+    LDA_DP(0x08); op_clc(&r); op_adc(&r, 0x000A); wr_dp(&r, 0x08, r.a);
+    LDA_DP(0x0A); op_lda(&r, (uint16_t)(r.a + 1)); wr_dp(&r, 0x0A, r.a);
+  } else {
+    op_lda(&r, 0xFFFC); wr_dp(&r, 0x0C, r.a);
+    LDA_DP(0x08); op_sec(&r); op_sbc(&r, 0x0006); wr_dp(&r, 0x08, r.a);
+  }
+  LDA_DP(0x0A); op_sec(&r); op_sbc(&r, 0x0005); wr_dp(&r, 0x0A, r.a);
+  op_lda(&r, 0x0098); call_near(&r, 0xC005);
+  call_near(&r, 0x8FAC);
+  op_cmp_v(&r, r.x, 0xFFFF);
+  if (!f_z(&r)) { LDA_F(OBJ_ATTR); op_ora(&r, rd_dp(&r, 0x0E)); STA_F(OBJ_ATTR); }
+  op_ldx(&r, rd_dp(&r, 0x59));
+  op_lda(&r, H2_NONE); STA_F(OBJ_HANDLER2);
+  LDA_F(OBJ_MOVE); op_and(&r, 0xFF7F); op_ora(&r, 0x0002); STA_F(OBJ_MOVE);
+  LDA_F(OBJ_STATE); op_and(&r, 0xAFFF); STA_F(OBJ_STATE);
+  LDA_F(OBJ_TILE); op_ora(&r, 0x0020); STA_F(OBJ_TILE);
+  regs_leave(&r);
+  jump_to(s, 0x0E877D);
+}
+
+/* ---- the other classes' actions ---- */
+
+/* 0E:850C (the king's box 0): pressed once, dp $F8 bit 15 and a 10-step
+ * warning (7F:63B1); again while it lasts, the level is given up (outcome
+ * 7F:6465 = 3: back to the main menu) */
+void kaw_king_give_up(Snes *s) {
+  Regs r = regs_enter(s);
+  op_lda(&r, nat_r16(s, 0x7F63B1));
+  if (f_z(&r)) {
+    op_lda(&r, rd_dp(&r, 0xF8)); op_ora(&r, 0x8000); wr_dp(&r, 0xF8, r.a);
+    op_lda(&r, 0x000A); nat_w16(s, 0x7F63B1, r.a);
+  } else {
+    op_lda(&r, 0x0003); nat_w16(s, 0x7F6465, r.a);
+    s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                  /* rep #$30 */
+  }
+  regs_leave(&r);
+  nat_rts(s);
+}
+
+/* 0E:9218 (class 2's boxes, the king's box 1): dp $F8 bit 15; unless X's
+ * $12 bits 1-4 are set already, the leader's $12 bit 1 and $3C bit 2 */
+void kaw_guard_action(Snes *s) {
+  Regs r = regs_enter(s);
+  op_lda(&r, rd_dp(&r, 0xF8)); op_ora(&r, 0x8000); wr_dp(&r, 0xF8, r.a);
+  LDA_F(OBJ_STATE); op_and(&r, 0x001E);
+  if (f_z(&r)) {
+    op_ldx(&r, rd_dp(&r, DP_LEADER));
+    LDA_F(OBJ_STATE); op_ora(&r, 0x0002); STA_F(OBJ_STATE);
+    LDA_F(OBJ_LAYER); op_and(&r, 0x0001); op_ora(&r, 0x0004); STA_F(OBJ_LAYER);
+  }
+  regs_leave(&r);
+  nat_rts(s);
+}
+
+/* 0E:8641 (class 4's box 1): a walking unit (0E:A1F0) that's free (no
+ * animation, handler2 none, not shooting, not leaving): the leader halts
+ * with collision type $13 and its type's action animation (00:9243, timer
+ * 1 / 7), handler2 0E:86A1 */
+void kaw_class4_action(Snes *s) {
+  Regs r = regs_enter(s);
+  LDA_F(OBJ_PARTS);
+  if (!f_z(&r)) goto end;
+  op_lda(&r, rd_dp(&r, 0xF8)); op_ora(&r, 0x8000); wr_dp(&r, 0xF8, r.a);
+  LDA_F(OBJ_HANDLER); op_cmp(&r, 0xA1F0);
+  if (!f_z(&r)) goto end;
+  LDA_F(OBJ_HANDLER2);
+  op_cmp(&r, 0xA703); if (f_z(&r)) goto end;
+  op_cmp(&r, 0xA993); if (f_z(&r)) goto end;
+  op_cmp(&r, H2_NONE); if (!f_z(&r)) goto end;
+  LDA_F(OBJ_MOVE); op_and(&r, 0x0080);
+  if (!f_z(&r)) goto end;
+  op_ldx(&r, rd_dp(&r, DP_LEADER));
+  op_lda(&r, 0x0013); STA_F(OBJ_COLLIDE);
+  op_lda(&r, 0x86A1); STA_F(OBJ_HANDLER2);
+  LDA_F(OBJ_MOVE); op_and(&r, 0x3FFF); op_ora(&r, 0x0002); STA_F(OBJ_MOVE);
+  op_lda(&r, 0x0001); STA_F(OBJ_ANIM_STEP);
+  op_lda(&r, 0x0007); STA_F(OBJ_ANIM_PERIOD);
+  STZ_F(OBJ_ANIM_TIME);
+  LDA_F(OBJ_UNIT);
+  { uint16_t x0 = r.x;
+    op_and(&r, 0x00FF); op_tax(&r);
+    op_lda(&r, nat_r16(s, 0x009243u + r.x));
+    op_ldx(&r, x0); }
+  STA_F(OBJ_PARTS);
+  op_lda(&r, 0x0030); STA_F(OBJ_DRAW);
+end:
+  regs_leave(&r);
+  nat_rts(s);
+}
+
+/* 0E:86A1 (handler2, class 4's unit in its action): once it moves again
+ * ($0E bit 1 clear) the action ends: handler2 none, no animation,
+ * collision type 1 */
+void kaw_class4_acting(Snes *s) {
+  Regs r = regs_enter(s);
+  LDA_F(OBJ_MOVE); op_and(&r, 0x0002);
+  if (f_z(&r)) {
+    op_lda(&r, H2_NONE); STA_F(OBJ_HANDLER2);
+    STZ_F(OBJ_PARTS);
+    op_lda(&r, 0x0001); STA_F(OBJ_COLLIDE);
+  }
+  regs_leave(&r);
+  jump_to(s, 0x0E877D);
+}
