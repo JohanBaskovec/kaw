@@ -464,3 +464,46 @@ void kaw_scene_next_frame(Snes *s) {
   dp_set(s, 0x8C, 1);
   scene_frame_start(s);
 }
+
+/* 02:DD24 (jsl from the reset handler 00:8000, once): the hardware at
+ * power-on. Screen off (forced blank, $2100 = $8F), every PPU and CPU I/O
+ * register to its start value (the double-write ones twice; VRAM increment
+ * after the high byte, Mode 7 matrix identity, $2130 = $30, colour math
+ * backdrop $E0, joypad I/O port $FF), then VRAM cleared (64K word writes:
+ * the whole of it, twice), OAM's 128 sprites at (-2, -2) with tile 0 and
+ * the high table cleared, the direct page and WRAM from 7E:2000 to 7F:FFFF
+ * zeroed. Ends with D = 0, DB = 0, A = X = Y = 0, 16-bit registers. */
+void kaw_boot_init(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint32_t db = (uint32_t)c->db << 16;
+#define IO(a, v) nat_w8(s, db | (a), (uint8_t)(v))
+  IO(0x2100, 0x8F);
+  static const uint16_t once[] = { 0x2101, 0x2102, 0x2103, 0x2105, 0x2106, 0x2107, 0x2108, 0x2109,
+                                   0x210A, 0x210B, 0x210C };
+  for (size_t i = 0; i < sizeof once / sizeof once[0]; i++) IO(once[i], 0);
+  for (uint16_t a = 0x210D; a <= 0x2114; a++) { IO(a, 0); IO(a, 0); }   /* scroll offsets */
+  IO(0x2115, 0x80); IO(0x2116, 0); IO(0x2117, 0); IO(0x211A, 0);
+  IO(0x211B, 0); IO(0x211B, 1);                                         /* Mode 7 matrix: A = 1 */
+  IO(0x211C, 0); IO(0x211C, 0); IO(0x211D, 0); IO(0x211D, 0);
+  IO(0x211E, 0); IO(0x211E, 1);                                         /* D = 1 */
+  IO(0x211F, 0); IO(0x211F, 0); IO(0x2120, 0); IO(0x2120, 0);
+  for (uint16_t a = 0x2121; a <= 0x212F; a++) IO(a, 0);
+  IO(0x2130, 0x30); IO(0x2131, 0); IO(0x2132, 0xE0); IO(0x2133, 0);
+  IO(0x4200, 0); IO(0x4201, 0xFF);
+  for (uint16_t a = 0x4202; a <= 0x420D; a++) IO(a, 0);
+#undef IO
+  c->e = false;                                                         /* clc ; xce (C = old E = 0) */
+  c->d = 0; c->db = 0;
+  nat_w8(s, 0x2116, 0); nat_w8(s, 0x2117, 0);
+  for (int i = 0; i < 0x10000; i++) { nat_w8(s, 0x2118, 0); nat_w8(s, 0x2119, 0); }
+  nat_w8(s, 0x2102, 0); nat_w8(s, 0x2103, 0);
+  for (int i = 0; i < 0x80; i++) {
+    nat_w8(s, 0x2104, 0xFE); nat_w8(s, 0x2104, 0xFE); nat_w8(s, 0x2104, 0); nat_w8(s, 0x2104, 0);
+  }
+  for (int i = 0; i < 0x40; i++) nat_w8(s, 0x2104, 0);
+  for (uint32_t a = 0; a < 0x100; a++) nat_w8(s, a, 0);
+  for (uint32_t a = 0x7E2000; a < 0x800000; a++) nat_w8(s, a, 0);
+  c->a = 0; c->x = 0; c->y = 0;
+  c->p = (uint8_t)((c->p & ~(FLAG_M | FLAG_X | FLAG_N)) | FLAG_Z | FLAG_C);   /* rep #$30; cpx: C; inx: Z */
+  nat_rtl(s);
+}

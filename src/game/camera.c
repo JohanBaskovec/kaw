@@ -68,7 +68,14 @@ static uint16_t follow(Regs *r) {
   bool hold = f_z(r);
   if (hold) { op_lda(r, 0x0001); nat_w16(r->s, STATE, r->a); }  /* EBC3 */
   else {
-    op_cmp(r, 0x0004); if (f_z(r)) return 0xEBCD;              /* (never seen) */
+    op_cmp(r, 0x0004);
+    if (f_z(r)) {                                              /* EBCD: count down, then state 1 */
+      op_lda(r, nat_r16(r->s, 0x7F6471)); op_lda(r, (uint16_t)(r->a - 1));
+      nat_w16(r->s, 0x7F6471, r->a);
+      op_cmp(r, 0x0001);
+      if (f_z(r)) { op_lda(r, 0x0001); nat_w16(r->s, STATE, r->a); }
+      return 0xECA6;
+    }
     op_cmp(r, 0x0003); if (f_z(r)) return 0xEBE8;              /* (never seen) */
     op_cmp(r, 0x0001);
     if (!f_z(r)) {
@@ -92,9 +99,13 @@ static uint16_t follow(Regs *r) {
     op_cmp(r, rd_dp(r, DP_LEVEL_MAX_X));
     if (f_c(r)) { op_lda(r, rd_dp(r, DP_LEVEL_MAX_X)); wr_dp(r, DP_CAMERA_X, r->a); }
   }
-  /* EC76: y at most $14C (the negative side never seen: original) */
+  /* EC76: y within -16..$14C */
   op_lda(r, rd_dp(r, DP_CAMERA_Y));
-  if (f_n(r)) return 0xEC7A;
+  if (f_n(r)) {
+    op_cmp(r, 0xFFF0);
+    if (!f_c(r)) { op_lda(r, 0xFFF0); wr_dp(r, DP_CAMERA_Y, r->a); }
+    return 0xEC98;
+  }
   op_cmp(r, 0x014C);
   if (f_c(r)) { op_lda(r, 0x014C); wr_dp(r, DP_CAMERA_Y, r->a); }
   return 0xEC98;                                               /* marker graphics (below) */

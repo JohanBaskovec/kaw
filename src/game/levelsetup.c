@@ -211,6 +211,41 @@ void kaw_number_tiles(Snes *s) {
   nat_rtl(s);
 }
 
+/* 0D:F0A9 (jsl, A = a number 0-99999, X = a place in the text buffer
+ * 7E:F368): its five digits (by subtracting DB $9259.. $9261, tiles from
+ * $044A) as 8 x 16 characters, the tile and the one below it ($40 on),
+ * palette bit 13; dp $2B steps along */
+void kaw_number5(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+  wr_dp(r, 0x08, r->a);
+  wr_dp(r, 0x2B, r->x);
+  op_ldx(r, 0x0000);
+  do {
+    op_ldy(r, 0x044A);
+    for (;;) {
+      op_lda(r, rd_dp(r, 0x08)); op_cmp(r, rd_abs(r, 0x9259, r->x));
+      if (!f_c(r)) break;
+      op_sec(r); op_sbc(r, rd_abs(r, 0x9259, r->x)); wr_dp(r, 0x08, r->a);
+      op_ldy(r, (uint16_t)(r->y + 1)); op_ldy(r, (uint16_t)(r->y + 1));
+    }
+    op_lda(r, r->y);
+    op_push16(r, r->x);
+    op_ldx(r, rd_dp(r, 0x2B));
+    op_ora(r, 0x2000);
+    nat_w16(s, (0x7EF368 + r->x) & 0xFFFFFF, r->a);
+    op_inc(r);
+    nat_w16(s, (0x7EF3A8 + r->x) & 0xFFFFFF, r->a);
+    op_ldx(r, (uint16_t)(r->x + 1)); op_ldx(r, (uint16_t)(r->x + 1));
+    wr_dp(r, 0x2B, r->x);
+    op_ldx(r, op_pull16(r));
+    op_ldx(r, (uint16_t)(r->x + 1)); op_ldx(r, (uint16_t)(r->x + 1));
+    op_cmp_v(r, r->x, 0x000A);
+  } while (!f_c(r));
+  regs_leave(r);
+  nat_rtl(s);
+}
+
 /* 0D:F0E3 (jsl): the level's entry point (0B:B208 / B248) into dp $E6 / $E8 */
 void kaw_level_entry(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
@@ -291,6 +326,41 @@ void kaw_scene_driver_end(Snes *s) {
   nat_w8(s, (uint16_t)(r->d + DP_BRIGHTNESS), 0x80);
   nat_w8(s, 0x2100, 0x80);
   s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
+  regs_leave(r);
+  nat_rtl(s);
+}
+
+/* 01:FE97 (jsl, at a level's start and restart): the level's units in the
+ * tent, seven counts (7F:FF0D..FF19, from 0B:A142 + 16 per level; 7F:FF1B =
+ * 0), and 7F:FF0B from 0B:A35E + 32 per level */
+void kaw_level_tent(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+  op_lda(r, rd_dp(r, DP_LEVEL)); op_lda(r, (uint16_t)(r->a - 1));
+  for (int i = 0; i < 4; i++) op_asl(r);
+  op_tax(r);
+  for (uint16_t i = 0; i < 14; i += 2) {
+    op_lda(r, rd_long(r, 0x0BA142 + i, r->x)); nat_w16(s, 0x7FFF0D + i, r->a);
+  }
+  op_lda(r, 0x0000); nat_w16(s, 0x7FFF1B, r->a);
+  op_lda(r, rd_dp(r, DP_LEVEL)); op_lda(r, (uint16_t)(r->a - 1));
+  for (int i = 0; i < 5; i++) op_asl(r);
+  op_tax(r);
+  op_lda(r, rd_long(r, 0x0BA35E, r->x)); nat_w16(s, 0x7FFF0B, r->a);
+  regs_leave(r);
+  nat_rtl(s);
+}
+
+/* 01:FEF2 (jsl, X = an object): Y = A = the level map address (from 7E:2200)
+ * of the tile left of the object's x + 4, on its row (DB $1C7D / $1C7E) */
+void kaw_tile_addr_left(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  wr_abs(r, 0x1C7D, 0, 0);
+  op_lda(r, rd_f(r, r->x, OBJ_Y)); op_lsr(r); op_lsr(r); op_and(r, 0x00FE);
+  wr_abs(r, 0x1C7E, 0, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_X)); op_clc(r); op_adc(r, 0x0004); op_lsr(r); op_lsr(r);
+  op_lda(r, (uint16_t)(r->a - 1)); op_and(r, 0x01FE); op_ora(r, rd_abs(r, 0x1C7D, 0));
+  op_clc(r); op_adc(r, 0x2200); op_tay(r);
   regs_leave(r);
   nat_rtl(s);
 }

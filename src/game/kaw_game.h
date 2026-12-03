@@ -332,6 +332,8 @@ void kaw_cast_12(Snes *s);            /* 0E:9980 */
 void kaw_cast_14(Snes *s);            /* 0E:9894 */
 void kaw_cast_16(Snes *s);            /* 0E:990C */
 void kaw_cast_18(Snes *s);            /* 0E:98E6 */
+void kaw_catapult_troop(Snes *s);     /* 0E:D75A */
+void kaw_spell_freeze(Snes *s);       /* 0E:9ADB */
 void kaw_free_when_done(Snes *s);     /* 0E:95E3, object state handler */
 void kaw_free_when_done2(Snes *s);    /* 0E:9698, object state handler */
 void kaw_sparks(Snes *s);             /* 0E:9638, object state handler */
@@ -512,6 +514,18 @@ void kaw_level_objects(Snes *s);      /* 0E:FCF4 */
 void kaw_run_handler2(Snes *s);       /* 0E:8778 */
 void kaw_fall_to_ground(Snes *s);     /* 0E:B3EC, object state handler */
 void kaw_object_done(Snes *s);        /* 0E:878A */
+void kaw_script_routine(Snes *s);     /* 0E:E72C */
+void kaw_script_tally(Snes *s);       /* 0E:ED7D */
+void kaw_script_flag(Snes *s);        /* 0E:EE5F */
+void kaw_score_box(Snes *s);          /* 0E:EDA1 */
+void kaw_score_to_zero(Snes *s);      /* 0E:EE34 */
+void kaw_score_up(Snes *s);           /* 0E:EE4D */
+void kaw_level_tent(Snes *s);         /* 01:FE97 */
+void kaw_tile_addr_left(Snes *s);     /* 01:FEF2 */
+void kaw_options_texts(Snes *s);      /* 0D:F12E */
+void kaw_number5(Snes *s);            /* 0D:F0A9 */
+void kaw_boot_init(Snes *s);          /* 02:DD24 */
+void kaw_bg3_window(Snes *s);         /* 00:84B3 */
 void kaw_vblank_level(Snes *s);       /* 00:80DB, VBlank */
 void kaw_vblank_stream(Snes *s);      /* 00:82D0, VBlank */
 void kaw_vblank_hud(Snes *s);         /* 00:83A9, VBlank */

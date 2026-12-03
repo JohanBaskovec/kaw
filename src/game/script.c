@@ -254,3 +254,197 @@ void kaw_text(Snes *s) {
   regs_leave(r);
   nat_rtl(s);
 }
+
+/* ---- the score tally (the input script's opcodes $10, $11, $16 and the
+ * routines its scripts call; 7F:6567 the points to add, 7F:6569 the total,
+ * 7F:656B the number shown, counting to 7F:656D; 7F:656F / 6571 the box's
+ * column and row) ---- */
+
+#define SCORE_ADD 0x7F6567
+#define SCORE_TOTAL 0x7F6569
+#define SCORE_SHOWN 0x7F656B
+#define SCORE_TARGET 0x7F656D
+#define BOX_COL 0x7F656F
+#define BOX_ROW 0x7F6571
+
+/* 0E:BFDC (jsr, 8-bit A): a command to the sound CPU: port 2 = Y, port 1 =
+ * X, or X + 1 every other call (00:0010 bit 0 toggles), so the same command
+ * twice in a row reads as a new one. B (A's high byte) is kept. (effects.c
+ * has its own copy for the sound effects.) */
+static void sound_cmd(Regs *r) {
+  Snes *s = r->s;
+  uint8_t t = (uint8_t)(nat_r8(s, 0x000010) ^ 0x01);
+  nat_w8(s, 0x000010, t);
+  nat_w8(s, 0x002142, (uint8_t)r->y);
+  uint8_t v = (uint8_t)((uint8_t)r->x + (t & 1));
+  nat_w8(s, 0x002141, v);
+  r->a = (uint16_t)((r->a & 0xFF00) | v);
+  nat_setp(s, FLAG_Z, v == 0); nat_setp(s, FLAG_N, v & 0x80);
+}
+
+/* 0E:EEED (jsl): one step of the count: the shown number moves 1/32 of the
+ * way (+1) to the target and is drawn (0D:F0A9) at the box's column + 6,
+ * row + 1; on the count's first step dp $02 (VBlank) $80DB becomes $8074 */
+static void tally_step(Regs *r) {
+  Snes *s = r->s;
+  op_lda(r, nat_r16(s, SCORE_SHOWN)); op_cmp(r, nat_r16(s, SCORE_TARGET));
+  if (f_z(r)) return;
+  op_lda(r, nat_r16(s, BOX_COL)); op_clc(r); op_adc(r, 0x0006); wr_dp(r, 0x08, r->a);
+  op_lda(r, nat_r16(s, BOX_ROW)); op_inc(r); wr_dp(r, 0x0A, r->a);
+  text_pos(r);                                               /* jsl 0E:E885 */
+  op_lda(r, nat_r16(s, SCORE_TARGET)); op_sec(r); op_sbc(r, nat_r16(s, SCORE_SHOWN));
+  bool down = f_n(r);
+  if (down) op_eor(r, 0xFFFF);
+  for (int i = 0; i < 5; i++) op_lsr(r);
+  op_inc(r); wr_dp(r, 0x2F, r->a);
+  op_lda(r, nat_r16(s, SCORE_SHOWN));
+  if (down) { op_sec(r); op_sbc(r, rd_dp(r, 0x2F)); }
+  else { op_clc(r); op_adc(r, rd_dp(r, 0x2F)); }
+  nat_w16(s, SCORE_SHOWN, r->a);
+  op_lda(r, nat_r16(s, SCORE_SHOWN));
+  op_ldx(r, rd_dp(r, 0x2B));
+  jsl_keep(r, 0x0DF0A9);
+  op_lda(r, rd_dp(r, 0x02)); op_cmp(r, 0x80DB);
+  if (f_z(r)) { op_lda(r, 0x8074); wr_dp(r, 0x02, r->a); }
+}
+
+/* 0E:ED7D (opcode $11): count until the shown number reaches the target,
+ * with a tick sound ($AA) each step; then the next step (+2) */
+static void op_tally(Regs *r) {
+  op_lda(r, nat_r16(r->s, SCORE_SHOWN)); op_cmp(r, nat_r16(r->s, SCORE_TARGET));
+  if (f_z(r)) { advance_by(r, 2); return; }
+  tally_step(r);
+  r->s->cpu.p |= FLAG_M;                                      /* sep #$20 */
+  op_ldy(r, 0x00AA); op_ldx(r, 0x00AA);
+  sound_cmd(r);                                               /* jsl 0E:C09E */
+  r->s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                 /* rep #$30 */
+}
+RTS_NATIVE(kaw_script_tally, op_tally(r))
+
+/* 0E:EE5F (opcode $16): 7F:6573 = 1; next step (+2) */
+static void op_flag(Regs *r) {
+  op_lda(r, 0x0001); nat_w16(r->s, 0x7F6573, r->a);
+  advance_by(r, 2);
+}
+RTS_NATIVE(kaw_script_flag, op_flag(r))
+
+/* 0E:E72C (opcode $10): call the routine at the operand (with A = $E747,
+ * the return address it was pushed as); the position and the step's state
+ * are kept around it; next step (+4). php / plp. */
+static void op_routine(Regs *r) {
+  Snes *s = r->s;
+  uint8_t p0 = s->cpu.p;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+  op_lda(r, operand(r, 0)); wr_dp(r, 0x08, r->a);
+  uint16_t pos = nat_r16(s, POS);
+  op_lda(r, nat_r16(s, 0x7F6577));
+  uint16_t st = r->a;
+  uint8_t p1 = s->cpu.p;                                      /* php */
+  op_lda(r, 0xE747);                                          /* lda #$e748 ; dec a */
+  jsr_keep(r, rd_dp(r, 0x08));
+  s->cpu.p = p1;                                              /* plp */
+  op_lda(r, st); nat_w16(s, 0x7F6577, r->a);
+  op_lda(r, pos); nat_w16(s, POS, r->a);
+  advance_by(r, 4);
+  s->cpu.p = p0;
+}
+RTS_NATIVE(kaw_script_routine, op_routine(r))
+
+/* 0E:EDA1 (an opcode $10 routine): the score box: a corner tile ($045E) at
+ * column + 5, row + 2; the 5 x 4 picture from tile $105F at the box's
+ * column, row; the shown number at column + 6, row + 1 */
+static void score_box(Regs *r) {
+  Snes *s = r->s;
+  op_lda(r, nat_r16(s, BOX_COL)); op_clc(r); op_adc(r, 0x0005); wr_dp(r, 0x08, r->a);
+  op_lda(r, nat_r16(s, BOX_ROW)); op_clc(r); op_adc(r, 0x0002); wr_dp(r, 0x0A, r->a);
+  text_pos(r);
+  op_ldx(r, rd_dp(r, 0x2B));
+  op_lda(r, 0x045E); nat_w16(s, (0x7EF368 + r->x) & 0xFFFFFF, r->a);
+  op_lda(r, nat_r16(s, BOX_COL)); wr_dp(r, 0x08, r->a);
+  op_lda(r, nat_r16(s, BOX_ROW)); wr_dp(r, 0x0A, r->a);
+  text_pos(r);
+  op_ldx(r, rd_dp(r, 0x2B));
+  op_lda(r, 0x105F); wr_dp(r, 0x08, r->a);
+  op_ldy(r, 0x0000);
+  do {
+    op_push16(r, r->y);
+    op_ldy(r, 0x0000);
+    do {
+      op_lda(r, rd_dp(r, 0x08)); nat_w16(s, (0x7EF368 + r->x) & 0xFFFFFF, r->a);
+      op_inc_dp(r, 0x08);
+      op_ldx(r, (uint16_t)(r->x + 1)); op_ldx(r, (uint16_t)(r->x + 1));
+      op_ldy(r, (uint16_t)(r->y + 1));
+      op_cmp_v(r, r->y, 0x0005);
+    } while (!f_z(r));
+    op_txa(r); op_clc(r); op_adc(r, 0x0036); op_tax(r);
+    op_ldy(r, op_pull16(r));
+    op_ldy(r, (uint16_t)(r->y + 1));
+    op_cmp_v(r, r->y, 0x0004);
+  } while (!f_z(r));
+  op_lda(r, nat_r16(s, BOX_COL)); op_clc(r); op_adc(r, 0x0006); wr_dp(r, 0x08, r->a);
+  op_lda(r, nat_r16(s, BOX_ROW)); op_inc(r); wr_dp(r, 0x0A, r->a);
+  text_pos(r);
+  op_lda(r, nat_r16(s, SCORE_SHOWN));
+  op_ldx(r, rd_dp(r, 0x2B));
+  jsl_keep(r, 0x0DF0A9);
+}
+RTS_NATIVE(kaw_score_box, score_box(r))
+
+/* 0E:EE34 / 0E:EE4D (opcode $10 routines): add the points to the total and
+ * count the shown number from it down to 0 / up from the old total to it */
+static void score_to_zero(Regs *r) {
+  Snes *s = r->s;
+  op_lda(r, nat_r16(s, SCORE_TOTAL)); op_clc(r); op_adc(r, nat_r16(s, SCORE_ADD));
+  nat_w16(s, SCORE_TOTAL, r->a); nat_w16(s, SCORE_SHOWN, r->a);
+  op_lda(r, 0x0000); nat_w16(s, SCORE_TARGET, r->a);
+}
+static void score_up(Regs *r) {
+  Snes *s = r->s;
+  op_lda(r, nat_r16(s, SCORE_TOTAL)); nat_w16(s, SCORE_SHOWN, r->a);
+  op_clc(r); op_adc(r, nat_r16(s, SCORE_ADD));
+  nat_w16(s, SCORE_TARGET, r->a);
+}
+RTS_NATIVE(kaw_score_to_zero, score_to_zero(r))
+RTS_NATIVE(kaw_score_up, score_up(r))
+
+/* 0D:F12E (jsl, from the original options screen at 0E:E927): its texts,
+ * each through 0E:E839 (bank $0D): the labels at column 11, rows 15 and 9
+ * ($FC07), the values of 7F:65EF and 7F:65ED (text pointers from 0D:FBD1 /
+ * 0D:FC22, 4 bytes an entry) there, at row 3 column 3 one of two texts by
+ * 7F:65E7, at column 18 one of two by bit 7 of 7F:65E9 (the sound mask). */
+static void place_text(Regs *r, uint16_t col, uint16_t row) {
+  op_lda(r, col); wr_dp(r, 0x08, r->a);
+  op_lda(r, row); wr_dp(r, 0x0A, r->a);
+}
+static void bank_d_text(Regs *r) {
+  wr_dp(r, 0x0C, r->a);
+  op_lda(r, 0x000D); wr_dp(r, 0x0E, r->a);
+  jsl_keep(r, 0x0EE839);
+}
+static void options_texts(Regs *r) {
+  Snes *s = r->s;
+  place_text(r, 0x0B, 0x0F); op_lda(r, 0xFC07); bank_d_text(r);
+  place_text(r, 0x0B, 0x0F);
+  op_lda(r, nat_r16(s, 0x7F65EF)); op_asl(r); op_asl(r); op_tax(r);
+  op_lda(r, nat_r16(s, (0x0DFBD1 + r->x) & 0xFFFFFF)); bank_d_text(r);
+  place_text(r, 0x0B, 0x09); op_lda(r, 0xFC07); bank_d_text(r);
+  place_text(r, 0x0B, 0x09);
+  op_lda(r, nat_r16(s, 0x7F65ED)); op_asl(r); op_asl(r); op_tax(r);
+  op_lda(r, nat_r16(s, (0x0DFC22 + r->x) & 0xFFFFFF)); bank_d_text(r);
+  place_text(r, 0x03, 0x03);
+  op_lda(r, 0x000D); wr_dp(r, 0x0E, r->a);
+  op_lda(r, nat_r16(s, 0x7F65E7));
+  op_lda(r, f_z(r) ? 0xFD06 : 0xFCF6);
+  wr_dp(r, 0x0C, r->a); jsl_keep(r, 0x0EE839);
+  place_text(r, 0x12, 0x03);
+  op_lda(r, 0x000D); wr_dp(r, 0x0E, r->a);
+  op_lda(r, nat_r16(s, 0x7F65E9)); op_and(r, 0x0080);
+  op_lda(r, f_z(r) ? 0xFD25 : 0xFD16);
+  wr_dp(r, 0x0C, r->a); jsl_keep(r, 0x0EE839);
+}
+void kaw_options_texts(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  options_texts(r);
+  regs_leave(r);
+  nat_rtl(s);
+}

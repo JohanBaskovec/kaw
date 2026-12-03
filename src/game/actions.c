@@ -745,6 +745,55 @@ void kaw_catapult_wait(Snes *s) {
   next_object(s, &r, p);
 }
 
+/* 0E:D75A (jsr, from 0E:D639): the troop at the head's place ($45 / $47)
+ * around the new catapult: of the troop's slots (0E:D5AC, dp $08 = 0..10),
+ * the first three standing there walk off (0E:D542 towards dp $E6; target
+ * $8000, waiting) with handler2 0E:D7E8 and a work position ($1E: $FF, then
+ * $24 less each); the next one standing there stops waiting. phx / phy. */
+void kaw_catapult_troop(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_push16(r, r->x); op_push16(r, r->y);
+  wr_dp(r, 0x0C, 0);
+  op_lda(r, 0x00FF); wr_dp(r, 0x0A, r->a);
+  wr_dp(r, 0x08, 0);
+  bool workers = true;
+  for (;;) {
+    if (workers) {
+      op_lda(r, rd_dp(r, 0x0C)); op_cmp(r, 0x0003);
+      if (f_z(r)) workers = false;                                /* D7B5 */
+    }
+    jsr_keep(r, 0xD5AC);
+    if (!f_n(r)) {
+      op_tax(r);
+      op_lda(r, rd_f(r, r->x, OBJ_X)); op_cmp(r, rd_dp(r, 0x45));
+      if (f_z(r)) { op_lda(r, rd_f(r, r->x, OBJ_Y)); op_cmp(r, rd_dp(r, 0x47)); }
+      if (f_z(r)) {
+        if (!workers) {
+          wr_f(r, r->x, OBJ_TARGET, 0);
+          op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0xFFFD); wr_f(r, r->x, OBJ_MOVE, r->a);
+          op_lda(r, rd_f(r, r->x, OBJ_TILE)); op_and(r, 0xFFDF); wr_f(r, r->x, OBJ_TILE, r->a);
+          break;
+        }
+        op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, OBJ_COUNTER, r->a);
+        op_lda(r, 0xD7E8); wr_f(r, r->x, OBJ_HANDLER2, r->a);
+        op_lda(r, rd_dp(r, 0x0A)); op_sec(r); op_sbc(r, 0x0024); wr_dp(r, 0x0A, r->a);
+        op_lda(r, rd_dp(r, 0xE6));
+        jsr_keep(r, 0xD542);
+        op_lda(r, 0x8000); wr_f(r, r->x, OBJ_TARGET, r->a);
+        op_lda(r, 0x0082); wr_f(r, r->x, OBJ_MOVE, r->a);
+        op_lda(r, rd_f(r, r->x, OBJ_TILE)); op_ora(r, 0x0020); wr_f(r, r->x, OBJ_TILE, r->a);
+        op_inc_dp(r, 0x0C);
+      }
+    }
+    op_inc_dp(r, 0x08); op_inc_dp(r, 0x08);
+    op_lda(r, rd_dp(r, 0x08)); op_cmp(r, 0x000C);
+    if (f_z(r)) break;
+  }
+  op_ldy(r, op_pull16(r)); op_ldx(r, op_pull16(r));
+  regs_leave(r);
+  nat_rts(s);
+}
+
 /* 0E:D639 (handler2, once the pieces are done): the catapult (0E:8FCF, then
  * 0D:FA80) at the head's place, the troop around it (0E:D75A), the head
  * works it (0E:D6C7), walking 24 left / 16 right of it (its facing flips) */
@@ -1936,3 +1985,68 @@ void kaw_cast_12(Snes *s) { cast_box(s, 0x000C, false); }   /* 0E:9980 */
 void kaw_cast_14(Snes *s) { cast_box(s, 0x000E, false); }   /* 0E:9894 */
 void kaw_cast_16(Snes *s) { cast_box(s, 0x0010, false); }   /* 0E:990C */
 void kaw_cast_18(Snes *s) { cast_box(s, 0x0012, false); }   /* 0E:98E6 */
+
+/* 0E:9ADB (spell 2's routine, from 0E:9A66's jmp ($00e0)): freeze the
+ * enemies on screen. 0E:9AE9 with dp $0E = 0 (the side: W $07A3) and dp $45
+ * = 2: every object from the last in the list (dp $5F) down to the second,
+ * of kind 1 (a unit), on that side (state bit 0), with a type (not $FFFF),
+ * within 2 pixels left / 254 right of the camera's x and above its y + $AA
+ * (dp $51 counts the ones left of it), gets 0E:9B71 (00:8746 + 2): state bit
+ * 1 (frozen: 0E:9BB9 counts it down) and $3C's timer = 600 frames. */
+void kaw_spell_freeze(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, 0x0000); wr_dp(r, 0x0E, r->a);
+  if (rd_abs(r, 0x8748, 0) != 0x9B71) {                       /* (another table: original) */
+    regs_leave(r);
+    jump_to(s, 0x0E9AE0);
+    return;
+  }
+  op_lda(r, 0x0002); wr_dp(r, 0x45, r->a);
+  op_lda(r, rd_dp(r, 0x0E)); wr_abs(r, 0x07A3, 0, r->a);     /* 9AE9 */
+  op_ldy(r, rd_dp(r, 0x5F));
+  op_ldy(r, (uint16_t)(r->y - 1)); op_ldy(r, (uint16_t)(r->y - 1));
+  for (;;) {
+    op_push16(r, r->y);                                       /* 9AF2 */
+    wr_abs(r, 0x0114, 0, r->y);
+    op_ldx(r, rd_abs(r, 0x0665, r->y));
+    wr_dp(r, 0x59, r->x);
+    bool hit = false;
+    op_lda(r, rd_f(r, r->x, OBJ_KIND)); op_cmp(r, 0x0001);
+    if (f_z(r)) {
+      op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0001); op_cmp(r, rd_abs(r, 0x07A3, 0));
+      if (f_z(r)) {
+        op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_cmp(r, 0xFFFF);
+        if (!f_z(r)) {
+          bool in;
+          op_lda(r, rd_f(r, r->x, OBJ_X)); op_sec(r); op_sbc(r, rd_dp(r, DP_CAMERA_X));
+          if (f_n(r)) {
+            op_inc_dp(r, 0x51);
+            op_cmp(r, 0xFFFE); in = f_c(r);
+          } else {
+            op_cmp(r, 0x00FE); in = !f_c(r);
+          }
+          if (in) {
+            op_lda(r, rd_f(r, r->x, OBJ_Y)); op_clc(r); op_sbc(r, rd_dp(r, DP_CAMERA_Y));
+            op_cmp(r, 0x00AA);
+            hit = !f_c(r);
+          }
+        }
+      }
+    }
+    if (hit) {
+      wr_dp(r, 0x0A, r->x);
+      op_ldx(r, rd_dp(r, 0x45));
+      op_lda(r, rd_abs(r, 0x8746, r->x)); wr_dp(r, 0xE0, r->a);
+      op_ldx(r, rd_dp(r, 0x59));
+      op_ldx(r, rd_dp(r, 0x0A));                              /* 9B71 */
+      op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_ora(r, 0x0002); wr_f(r, r->x, OBJ_STATE, r->a);
+      op_lda(r, rd_f(r, r->x, OBJ_LAYER)); op_and(r, 0x0001); op_ora(r, 0x04B0);
+      wr_f(r, r->x, OBJ_LAYER, r->a);
+    }
+    op_ldy(r, op_pull16(r));                                  /* 9B52 */
+    op_ldy(r, (uint16_t)(r->y - 1)); op_ldy(r, (uint16_t)(r->y - 1));
+    if (f_z(r)) break;
+  }
+  regs_leave(r);
+  nat_rts(s);
+}

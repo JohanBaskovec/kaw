@@ -16,7 +16,7 @@
  * before use; rti restores everything), except the M/X bits, which are left
  * as the original leaves them.
  */
-#include "kaw_game.h"
+#include "kaw_util.h"
 
 static void w8(Snes *s, uint16_t a, uint8_t v) { nat_w8(s, a, v); }       /* bank 00 (DB = 0) */
 static void w16(Snes *s, uint16_t a, uint16_t v) { nat_w16(s, a, v); }   /* low byte, then high */
@@ -35,6 +35,83 @@ static void dma0(Snes *s, uint8_t mode, uint8_t bbad, uint32_t src, uint16_t siz
   w8(s, 0x4304, (uint8_t)(src >> 16));
   w16(s, 0x4305, size);
   w8(s, 0x420B, 0x01);
+}
+
+/* 00:84B3: the HDMA table at 7F:65CF that opens BG3's window on levels $15
+ * and $0B (two lines of entries: count, then dp $EA, the window's edges),
+ * from the layer's vertical scroll (DB $012A): the window starts $48 lines
+ * above it ($0715) and ends $A8 below ($0717). Each part longer than 127
+ * lines is split in two halves (DB $0713); a $60-line part closes the first
+ * one. The table ends with a 1-line entry of 0 and a 0 count. */
+static void bg3_window(Regs *r) {
+  Snes *s = r->s;
+#define T8(off, v) nat_w8(s, (0x7F65CF + (off) + r->x) & 0xFFFFFF, (uint8_t)(v))
+#define T16(off, v) nat_w16(s, (0x7F65CF + (off) + r->x) & 0xFFFFFF, (uint16_t)(v))
+  op_ldx(r, 0);
+  op_lda(r, rd_abs(r, 0x012A, 0)); op_sec(r); op_sbc(r, 0x0048); wr_abs(r, 0x0715, 0, r->a);
+  op_clc(r); op_adc(r, 0x00A8); wr_abs(r, 0x0717, 0, r->a);
+  op_lda(r, rd_abs(r, 0x0715, 0)); op_cmp(r, 0x0002);
+  if (f_c(r) && !f_n(r)) {
+    op_lsr(r); wr_abs(r, 0x0713, 0, r->a); op_cmp(r, 0x0080);
+    if (!f_c(r)) {
+      uint8_t half = (uint8_t)rd_abs(r, 0x0713, 0);
+      T8(0, half);
+      T8(3, (uint8_t)rd_abs(r, 0x0715, 0) - half);                 /* (8-bit sbc: flags overwritten below) */
+      T16(1, 0); T16(4, 0);
+      op_txa(r); op_clc(r); op_adc(r, 0x0006); op_tax(r);
+      T8(0, 0x60); T8(3, 0x60);
+      op_lda(r, rd_dp(r, 0xEA)); T16(1, r->a); T16(4, r->a);
+      op_txa(r); op_clc(r); op_adc(r, 0x0006); op_tax(r);
+    }
+  } else {                                                          /* 8524 */
+    op_lda(r, rd_abs(r, 0x0717, 0)); op_cmp(r, 0x0002);
+    if (f_c(r) && !f_n(r)) {
+      op_lsr(r); wr_abs(r, 0x0713, 0, r->a);
+      uint8_t half = (uint8_t)rd_abs(r, 0x0713, 0);
+      T8(0, half);
+      T8(3, (uint8_t)rd_abs(r, 0x0717, 0) - half);
+      op_lda(r, rd_dp(r, 0xEA)); T16(1, r->a); T16(4, r->a);
+      op_txa(r); op_clc(r); op_adc(r, 0x0006); op_tax(r);
+    }
+  }
+  T8(0, 0x01); T16(1, 0); T8(3, 0);                                 /* 8558 */
+  r->a = 0;
+  nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);           /* lda #$00 (8-bit) */
+  set_mx(s, true, false);
+#undef T8
+#undef T16
+}
+
+/* 00:84B3 as a native (jsl from 00:8446 and 04:D2FB, the level's start) */
+void kaw_bg3_window(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  bg3_window(r);
+  regs_leave(r);
+  nat_rtl(s);
+}
+
+/* 00:8406: BG3 on levels $15 / $0B (the caller checks the level and W
+ * $0799): dp $EA, the window's horizontal edges (left byte, right byte),
+ * from the layer's horizontal scroll (DB $0128): on screen from x = $0128
+ * (or until $0128 + $C0 when negative), then the window table (00:84B3)
+ * and BG3's scroll (both offsets inverted, the vertical one + $48), mode 1. */
+static void bg3_level(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  uint16_t h = nat_r16(s, 0x0128), ea;
+  if (h & 0x8000) {
+    uint16_t e = (uint16_t)(h + 0x00C0);
+    ea = (e & 0x8000) ? 0 : (uint16_t)((e & 0x00FF) << 8);
+  } else {
+    ea = h >= 0x0100 ? 0 : (uint16_t)((h & 0x00FF) | 0xFF00);
+  }
+  dp_set(s, 0xEA, ea);
+  bg3_window(r);
+  regs_leave(r);
+  h = nat_r16(s, 0x0128) ^ 0x00FF;
+  w8(s, 0x2111, (uint8_t)h); w8(s, 0x2111, (uint8_t)(h >> 8));
+  uint16_t v = (uint16_t)((nat_r16(s, 0x012A) ^ 0x00FF) + 0x0048);
+  w8(s, 0x2112, (uint8_t)v); w8(s, 0x2112, (uint8_t)(v >> 8));
+  w8(s, 0x2105, 0x01);
 }
 
 /* 00:8478 (jsr from 00:80DB): the parallax layer's scroll, a quarter of the
@@ -62,12 +139,9 @@ void kaw_vblank_level(Snes *s) {
     nat_exec_hooks(s, 0x0080E2);                     /* (widescreen: the map as uploaded) */
     set_dp8(s, 0x92, (uint8_t)((dp8(s, DP_MAP_SCROLL_X) & 7) - 4));
     set_dp8(s, 0x65, (uint8_t)(dp8(s, DP_MAP_SCROLL_Y) & 7));
-    /* 00:8406: BG3 for the two levels with their own ($15, $0B; original) */
+    /* 00:8406: BG3 for the two levels with their own ($15, $0B) */
     uint16_t level = dp_get(s, DP_LEVEL);
-    if (wram_get(s, W_LEVEL_FLAG) && (level == 0x15 || level == 0x0B)) {
-      set_mx(s, false, false);
-      nat_call_near(s, 0x8406);
-    }
+    if (wram_get(s, W_LEVEL_FLAG) && (level == 0x15 || level == 0x0B)) bg3_level(s);
     parallax_scroll(s);
     set_mx(s, true, false);
     w16(s, 0x2116, 0x7C00);                          /* VRAM address */
