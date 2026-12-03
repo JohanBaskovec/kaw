@@ -743,6 +743,23 @@ static void camera_step(Snes *s) {
   nat_w16(s, CAMERA_HOLD, 0x7FFF);
 }
 
+/* the camera to a map point (a click on the minimap, info.c): free, the
+ * point in the middle of the play area, kept within the level */
+void kaw_rts_look_at(Snes *s, int x, int y) {
+  if (!R.on || nat_r16(s, CAMERA_MODE) == 2) return;
+  int cx = x - SNES_WIDTH / 2, cy = y - 84;
+  int x0 = sx16(dp_get(s, DP_LEVEL_MIN_X)), x1 = sx16(dp_get(s, DP_LEVEL_MAX_X));
+  if (cx < x0) cx = x0;
+  if (cx > x1) cx = x1;
+  if (cy < -16) cy = -16;
+  if (cy > 0x14C) cy = 0x14C;
+  R.free_camera = true;
+  dp_set(s, DP_CAMERA_X, (uint16_t)cx);
+  dp_set(s, DP_CAMERA_Y, (uint16_t)cy);
+  nat_w16(s, CAMERA_MODE, 7);
+  nat_w16(s, CAMERA_HOLD, 0x7FFF);
+}
+
 /* each time the game reads the mouse in a level (from kaw_mouse_level, after
  * kaw_rts_place): the play area's actions, and the buttons the game's own
  * handling sees (only over the status bar) */

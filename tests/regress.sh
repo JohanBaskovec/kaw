@@ -204,6 +204,12 @@ if [ "$mode" != "--quick" ]; then
   run blood_mine 300 $rts -k 1620:195:100:L -k 1624:195:100:- -k 1680:96:208:- -k 1700:96:208:L -k 1704:96:208:- -e 1999:peek:91D:1 -n 2100 -e 2000:kill:1995
   # blood isn't drawn over the screens after a level (lost here: outcome 1), the stains still kept
   run blood_end 300 $rts -e 1605:noenemies -e 1610:spawn:0504:1736:304 -e 1640:kill:1A8D -e 1700:poke:7F6465:1 -n 1900
+  # unit info (info.c): a troop's size over its head, 5/5, then 4/5 when one
+  # dies; none for a troop of one (the fifth box's units, class 4); health
+  # bars, a builder's health set to 1 of 3 shows 85/255; the minimap
+  run info_troop 300 $rts $recruit_b -n 2100
+  run info_hurt 300 $pf $recruit_b -e 2050:kill:1919 -e 2060:poke:7E19CB:1 -n 2100
+  run info_lone 300 $rts -k 1620:195:100:L -k 1624:195:100:- -k 1680:160:208:- -k 1700:160:208:L -k 1704:160:208:- -n 2100
   # an action chosen again is cancelled: the archers' attack (third box), the builders'
   # barrels (fifth box); the box of the action that's on is reported (the front end's red cross)
   run archers_again 300 $pf $recruit $attack -k 2195:96:208:- -k 2200:96:208:L -k 2204:96:208:- -n 2400
@@ -385,6 +391,10 @@ if [ "$mode" != "--quick" ]; then
   rts_check overlay_pan "^rts orders: 1 [0-9]+,129>108,129!" "overlays: the order's target moved with the game's camera before the picture did"
   rts_check blood_mine "^blood: [0-9]+ drops, [0-9]+ stains, [1-9][0-9]* on units" "blood: a soldier of the player's dying left none on his troop"
   rts_check blood_mine "^blood shown: [1-9]" "blood: none drawn over the level"
+  rts_check info_troop "^info: troops 5/5@189,114; [1-9][0-9]* health bars; minimap 256x57 from 0" "unit info: no 5/5 over the builders' head, or no health bars or minimap"
+  rts_check info_hurt "^info: troops 4/5@" "unit info: the builders' size didn't go to 4/5 when one died"
+  rts_check info_hurt "health bars.* 85@" "unit info: a builder at 1 of 3 health has no bar at a third"
+  rts_check info_lone "^info: troops;" "unit info: a troop of one unit has a size shown"
   rts_check blood_end "^blood: [0-9]+ drops, [1-9][0-9]* stains" "blood: the soldier killed before the level ended left no stains"
   rts_check blood_end "^blood shown: 0$" "blood: drawn over the screen after the level"
   rts_check archers_hold "^rts cancel box: 2" "archers: the attack's box isn't marked as the one that cancels"

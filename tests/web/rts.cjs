@@ -269,6 +269,33 @@ const LEADER = 0xFC, CAM_X = 0x9E, CAM_MODE = 0x1646F, KING = 0x091D;
     if (off > before + 20) fail('the red cross is still shown after choosing the attack again');
   }
 
+  // the minimap (top right, info.c): a click on its left end moves the camera there
+  {
+    const spot = await page.evaluate(() => {
+      const c = document.getElementById('canvas'), r = c.getBoundingClientRect();
+      let first = null, last = null;
+      for (let x = Math.floor(c.width * 0.5); x < c.width; x += 2)
+        for (let y = 0; y < c.height * 0.3; y += 2)
+          if (Module._kaw_web_minimap_at(x, y)) { if (!first) first = [x, y]; last = [x, y]; }
+      if (!first) return null;
+      const cx = first[0] + 4, cy = Math.round((first[1] + last[1]) / 2);
+      return [r.left + cx * r.width / c.width, r.top + cy * r.height / c.height, last[0] - first[0]];
+    });
+    if (!spot) fail('no minimap shown');
+    else {
+      await page.screenshot({ path: path.join(out, 'rts_info.png') });
+      const before = (await peek(0x9E) << 16) >> 16;
+      await page.mouse.move(spot[0], spot[1]);
+      await page.mouse.down(); await page.waitForTimeout(100); await page.mouse.up();
+      await page.waitForTimeout(400);
+      const after = (await peek(0x9E) << 16) >> 16;
+      console.log(`minimap ${spot[2]} canvas pixels wide; camera x ${before} -> ${after} after a click on its left end`);
+      if (after > before - 300) fail('a click on the minimap\'s left end didn\'t move the camera to the level\'s left');
+      await page.keyboard.press(' ');            // (back to the leader)
+      await page.waitForTimeout(800);
+    }
+  }
+
   // builders place what they build: the catapult's box shows its ghost under the pointer
   // (drawn over the map), a click places it, the troop walks there and builds it
   {

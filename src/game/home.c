@@ -119,6 +119,7 @@ static void on_step(Snes *s, void *user) {
   kaw_rts_ghost_step(s);
   kaw_rts_attack_step(s);
   kaw_build_step(s);
+  kaw_info_step(s);
   kaw_blood_step(s);
 }
 
@@ -135,6 +136,7 @@ static void on_map_loaded(Snes *s, void *user) {
   if (s->in_shadow) return;
   kaw_rts_level_reset();
   kaw_build_reset();
+  kaw_info_reset();
   kaw_blood_reset();
 }
 
@@ -189,6 +191,7 @@ void kaw_home_install(Snes *s) {
   installed = true;
   kaw_blood_install();
   kaw_build_install();
+  kaw_info_install();
   snes_set_exec_hook(s, CODE_ACTION, on_action, NULL);
   snes_set_native(s, CODE_GO_HOME, kaw_home_action, "go_home", SNES_NATIVE_RTS | SNES_NATIVE_ALWAYS);
   snes_set_exec_hook(s, CODE_GAME_STEP, on_step, NULL);

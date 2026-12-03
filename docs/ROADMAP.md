@@ -30,7 +30,8 @@ touchscreens; pathfinding for orders (ladders, drops, holes filled with
 barrels, doors broken with the ram, trapdoor bridges); archers holding an
 attack; troops sent home leaving the status bar at once; actions cancelled by
 choosing them again; blood ([ARCHITECTURE.md](ARCHITECTURE.md)); builders
-placing their catapult, tent, ladder, ram and barrels with a ghost ([MOUSE.md](MOUSE.md)).
+placing their catapult, tent, ladder, ram and barrels with a ghost ([MOUSE.md](MOUSE.md));
+a minimap, health bars and troop sizes.
 
 The next features and improvements are in [Next](#next-features-and-improvements),
 below the milestones.
@@ -191,12 +192,11 @@ the game is played on a phone.
 - **Queued orders:** Shift + right click adds a waypoint after the current
   order instead of replacing it; the drawn route shows them all. *Done when*
   a troop follows three waypoints in order.
-- **A small map of the level:** in a corner, the map's shape with dots for
-  your troops, enemies and the goal; a click on it moves the camera there.
-  *Done when* it works at every zoom and window shape and can be turned off.
-- **Unit information:** health bars over units (or when hovered), and a
-  tooltip with the troop's type and count. *Done when* it's readable at
-  every zoom and off in faithful mode.
+- ~~**A small map of the level**~~ (done: the minimap at the top right,
+  [ARCHITECTURE.md](ARCHITECTURE.md), Unit info). Still to do: the goal
+  marked on it.
+- ~~**Unit information**~~ (done: health bars over the units, each troop's
+  size over its leader). Still to do: a tooltip with the troop's type.
 
 ### Things that are half done
 

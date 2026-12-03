@@ -99,6 +99,19 @@ bool kaw_rts_order_exact(Snes *s, uint16_t unit, int gc, int gr, int gx);  /* an
 bool kaw_rts_order_goal(uint16_t unit, int *gx);                   /* the unit has an order: where its middle stops */
 bool kaw_rts_order_to(int gx, int gr);                             /* an order is going to that point */
 void kaw_rts_refuse_at(int x, int y);                              /* the red cross at a map point */
+/* unit info (info.c, enhanced): a minimap, health bars, troop sizes, drawn
+ * by the front end over the picture */
+typedef struct { int16_t x, y; uint8_t kind, a, b; } KawMark;          /* kind 0: health bar (a /255, b 1 = the player's); 1: troop size a/b; game screen coordinates of the unit */
+typedef struct { int c0, r0, w, h; const uint32_t *px; } KawMinimap;    /* a pixel a map cell from (c0, r0) */
+int kaw_info_marks(Snes *s, KawMark *out, int max);
+bool kaw_info_minimap(Snes *s, KawMinimap *m);
+void kaw_info_set(bool minimap, bool unit_info);
+bool kaw_info_minimap_on(void);
+bool kaw_info_units_on(void);
+void kaw_info_install(void);
+void kaw_info_step(Snes *s);
+void kaw_info_reset(void);
+void kaw_rts_look_at(Snes *s, int x, int y);                        /* the camera to a map point (the minimap's click) */
 /* builders place what they build (build.c, enhanced, mouse & keyboard /
  * touch): the catapult, tent and ladder boxes show a ghost of it that a left
  * click places; the head goes there and the game builds it */

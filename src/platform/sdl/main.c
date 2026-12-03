@@ -13,7 +13,8 @@
  * x3, x5, x8), hold Tab = fast-forward (x3); with mouse & keyboard or touch,
  * the x3 / x5 / x8 buttons at the top left run the game at that speed while
  * held, F5 = music at normal speed / everything
- * sped up, F6 = widescreen on / off, F7 = blood on / off, mouse wheel or = / - = zoom in / out,
+ * sped up, F6 = widescreen on / off, F7 = blood on / off, F8 = the minimap on / off (a click
+ * on it looks there), F9 = health bars and troop sizes on / off, mouse wheel or = / - = zoom in / out,
  * 0 = zoom back to normal, Esc = quit (desktop).
  * Widescreen (on by default) widens the view to the window's shape;
  * KAW_WIDE=off | fit | <pixels per side> sets it from the environment, and
@@ -96,6 +97,9 @@ typedef struct {
   int hold_speed;          /* a speed button held (mouse & keyboard, touch): that speed; 0 none */
   int speed_btn;           /* the speed button the mouse holds (1-3), 0 none */
   bool prev_left;          /* the left button at the last input (a new press on a button) */
+  bool minimap_shown;      /* the minimap was drawn, here (window pixels), its cells from (c0, r0), w x h: */
+  SDL_FRect minimap_rect; int minimap_c0, minimap_r0, minimap_w, minimap_h;
+  bool minimap_held;       /* the left button went down on it: the camera follows the pointer over it */
   bool speed_shown;        /* the speed buttons were drawn, here: */
   SDL_FRect speed_rect[3];
   bool music_normal;       /* keep music at normal speed when sped up */
@@ -135,6 +139,17 @@ static int speed_button_at(float x, float y) {      /* window pixels -> 1-3, 0 n
     if (x >= r->x && x < r->x + r->w && y >= r->y && y < r->y + r->h) return i + 1;
   }
   return 0;
+}
+
+/* the minimap (info.c) at window pixels x, y: true, and the map point
+ * (objects' coordinates) there */
+static bool minimap_at(float x, float y, int *mx, int *my) {
+  const SDL_FRect *r = &app.minimap_rect;
+  if (!app.minimap_shown || x < r->x || y < r->y || x >= r->x + r->w || y >= r->y + r->h) return false;
+  double u = (x - r->x) / r->w, v = (y - r->y) / r->h;
+  *mx = (int)((app.minimap_c0 + u * app.minimap_w) * 8) + 4;
+  *my = (int)((app.minimap_r0 + v * app.minimap_h) * 8);
+  return true;
 }
 
 /* ---- ROM loading ---- */
@@ -215,6 +230,8 @@ EMSCRIPTEN_KEEPALIVE void kaw_web_set_fast_forward(int on) { app.fast_forward = 
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_music_normal(int on) { app.music_normal = on != 0; }
 EMSCRIPTEN_KEEPALIVE double kaw_web_frame_count(void) { return (double)app.frames_run; }   /* tests */
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_blood(int on) { kaw_blood_set(on != 0); }
+EMSCRIPTEN_KEEPALIVE void kaw_web_set_info(int minimap, int unit_info) { kaw_info_set(minimap != 0, unit_info != 0); }
+EMSCRIPTEN_KEEPALIVE int kaw_web_minimap_at(int x, int y) { int mx, my; return minimap_at((float)x, (float)y, &mx, &my); }   /* tests */
 EMSCRIPTEN_KEEPALIVE void kaw_web_poke16(int a, int v) {                                                       /* tests: a WRAM word */
   if (!app.running || a < 0 || a > 0x1FFFE) return;
   uint8_t *w = snes_wram(app.snes);
@@ -447,6 +464,18 @@ static void rts_frame_input(void) {
    * button is let go; the game doesn't get that press, nor edge scrolling
    * under them */
   bool left = (b | app.rts_button_latch) & KAW_RTS_LEFT;
+  int mmx, mmy;
+  bool over_map = minimap_at(px, py, &mmx, &mmy);
+  if (app.minimap_held) {                             /* (the minimap: a left press on it looks there, held it follows) */
+    if (!(b & KAW_RTS_LEFT)) app.minimap_held = false;
+    else if (over_map) kaw_rts_look_at(app.snes, mmx, mmy);
+    b &= ~KAW_RTS_LEFT; app.rts_button_latch &= ~KAW_RTS_LEFT;
+  } else if (left && !app.prev_left && over_map) {
+    kaw_rts_look_at(app.snes, mmx, mmy);
+    app.minimap_held = (b & KAW_RTS_LEFT) != 0;
+    b &= ~KAW_RTS_LEFT; app.rts_button_latch &= ~KAW_RTS_LEFT;
+  }
+  if (over_map) inside = false;                       /* (no edge scrolling, no ghost under it) */
   if (app.speed_btn) {
     if (!(b & KAW_RTS_LEFT)) { app.speed_btn = 0; app.hold_speed = 0; app.notice_until = SDL_GetTicksNS() + 1000000000ull; }
     b &= ~KAW_RTS_LEFT; app.rts_button_latch &= ~KAW_RTS_LEFT;
@@ -569,7 +598,7 @@ static void settings_save(void) {
           app.wide != WIDE_OFF, !app.music_normal, app.running ? (app.rts ? 2 : app.mouse_mode ? 1 : 0) : app.start_input,
           (SDL_GetWindowFlags(app.window) & SDL_WINDOW_FULLSCREEN) != 0);
   for (int i = 0; i < KAW_KEY_COUNT; i++) fprintf(f, "%s%d", i ? "," : "", (int)app.keys[i]);
-  fprintf(f, "\nblood=%d\n", kaw_blood_on());
+  fprintf(f, "\nblood=%d\nminimap=%d\nunit_info=%d\n", kaw_blood_on(), kaw_info_minimap_on(), kaw_info_units_on());
   fclose(f);
 }
 static bool start_fullscreen;
@@ -588,6 +617,8 @@ static void settings_load(void) {
     if (!SDL_strcmp(line, "widescreen")) app.wide = SDL_atoi(v) ? WIDE_FIT : WIDE_OFF;
     else if (!SDL_strcmp(line, "music_speeds_up")) app.music_normal = !SDL_atoi(v);
     else if (!SDL_strcmp(line, "blood")) kaw_blood_set(SDL_atoi(v) != 0);
+    else if (!SDL_strcmp(line, "minimap")) kaw_info_set(SDL_atoi(v) != 0, kaw_info_units_on());
+    else if (!SDL_strcmp(line, "unit_info")) kaw_info_set(kaw_info_minimap_on(), SDL_atoi(v) != 0);
     else if (!SDL_strcmp(line, "mouse")) app.start_input = SDL_atoi(v);   /* the input: 0, 1, 2 */
     else if (!SDL_strcmp(line, "fullscreen")) start_fullscreen = SDL_atoi(v) != 0;
     else if (!SDL_strcmp(line, "keys")) {
@@ -1179,6 +1210,92 @@ static void draw_ghosts(SDL_FRect fr, float par) {
   SDL_SetRenderClipRect(app.renderer, NULL);
 }
 
+/* unit info (info.c): health bars over the units, each troop's size over its
+ * head ("3/5"), through the view like the blood; the minimap at the frame's
+ * top right with the view's frame on it */
+static void draw_info(SDL_FRect fr, float par) {
+  app.minimap_shown = false;
+  if (!app.running) return;
+  float s1 = fr.h / SNES_HEIGHT_MAX;
+  double fw = fr.w / (s1 * par), z = app.view_on ? app.zoom : 1.0;
+  SDL_Rect clip = { (int)fr.x, (int)fr.y, (int)fr.w + 1, (int)((KAW_HUD_TOP - 1) * s1) };
+  SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_BLEND);
+  static KawMark mk[256];
+  int n = kaw_info_marks(app.snes, mk, 256);
+  SDL_SetRenderClipRect(app.renderer, &clip);
+  for (int pass = 0; pass < 2; pass++)                  /* (the bars, then the sizes over them) */
+    for (int i = 0; i < n; i++) {
+      if (mk[i].kind != pass) continue;
+      double fx, fy;
+      if (app.view_on) { fx = (mk[i].x - app.view_gx0) * z; fy = (mk[i].y - app.view_gy0) * z; }
+      else { fx = mk[i].x + (fw - SNES_WIDTH) / 2; fy = mk[i].y; }
+      float ux = fr.x + (float)(fx * s1 * par), uy = fr.y + (float)(fy * s1), k = (float)(z * s1);
+      if (pass == 0) {
+        float bw = SDL_max(12 * k * par, 14.0f), bh = SDL_max(1.6f * k, 3.0f);
+        float bx = ux + 8 * k * par - bw / 2, by = uy - 3 * k - bh;
+        SDL_FRect back = { bx - 1, by - 1, bw + 2, bh + 2 }, bar = { bx, by, bw * mk[i].a / 255.0f, bh };
+        SDL_SetRenderDrawColor(app.renderer, 10, 10, 10, 190);
+        SDL_RenderFillRect(app.renderer, &back);
+        if (mk[i].b) {                                  /* the player's: green to yellow to red */
+          float f = mk[i].a / 255.0f;
+          SDL_SetRenderDrawColor(app.renderer, (Uint8)(f > 0.5f ? 510 * (1 - f) : 230), (Uint8)(f > 0.5f ? 220 : 440 * f), 40, 240);
+        } else SDL_SetRenderDrawColor(app.renderer, 235, 60, 45, 240);
+        SDL_RenderFillRect(app.renderer, &bar);
+      } else {
+        char t[16];
+        SDL_snprintf(t, sizeof t, "%d/%d", mk[i].a, mk[i].b);
+        float ch = SDL_max(6 * k, 11.0f), cw = ch * par;
+        float tw = cw * (float)SDL_strlen(t), tx = ux + 8 * k * par - tw / 2, ty = uy - 5 * k - SDL_max(1.6f * k, 3.0f) - ch - 1;
+        SDL_FRect back = { tx - 2, ty - 1, tw + 4, ch + 2 };
+        SDL_SetRenderDrawColor(app.renderer, 10, 10, 10, 160);
+        SDL_RenderFillRect(app.renderer, &back);
+        SDL_SetRenderClipRect(app.renderer, NULL);
+        SDL_SetRenderScale(app.renderer, cw / 8, ch / 8);
+        SDL_SetRenderDrawColor(app.renderer, mk[i].a < mk[i].b ? 255 : 235, mk[i].a < mk[i].b ? 200 : 245, mk[i].a < mk[i].b ? 90 : 235, 255);
+        SDL_RenderDebugText(app.renderer, tx / (cw / 8), ty / (ch / 8), t);
+        SDL_SetRenderScale(app.renderer, 1, 1);
+        SDL_SetRenderClipRect(app.renderer, &clip);
+      }
+    }
+  SDL_SetRenderClipRect(app.renderer, NULL);
+  /* the minimap */
+  KawMinimap mm;
+  if (editing() || !kaw_info_minimap(app.snes, &mm)) return;
+  static SDL_Texture *tex;
+  static int tw, th;
+  if (!tex || tw != mm.w || th != mm.h) {
+    if (tex) SDL_DestroyTexture(tex);
+    tex = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, mm.w, mm.h);
+    if (!tex) return;
+    tw = mm.w; th = mm.h;
+    SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
+  }
+  SDL_UpdateTexture(tex, NULL, mm.px, mm.w * 4);
+  float gw = (float)SDL_clamp(fw * 0.36, 90.0, 160.0);          /* game pixels wide */
+  float w = gw * s1 * par, h = gw * s1 * mm.h / mm.w, gap = SDL_max(4 * s1, 6.0f);
+  SDL_FRect d = { fr.x + fr.w - w - gap, fr.y + gap, w, h };
+  SDL_FRect border = { d.x - 2, d.y - 2, d.w + 4, d.h + 4 };
+  SDL_SetRenderDrawColor(app.renderer, 10, 10, 10, 170);
+  SDL_RenderFillRect(app.renderer, &border);
+  SDL_RenderTexture(app.renderer, tex, NULL, &d);
+  /* the view on it: the play area's map pixels */
+  int cx, cy;
+  kaw_picture_camera(app.snes, &cx, &cy);
+  double vx0, vy0, vw, vh;
+  if (app.view_on) { vx0 = app.view_gx0; vy0 = app.view_gy0; vw = fw / z; vh = (KAW_HUD_TOP - 1) / z; }
+  else { vx0 = -(fw - SNES_WIDTH) / 2; vy0 = 0; vw = fw; vh = KAW_HUD_TOP - 1; }
+  double mx0 = (vx0 + cx - 4) / 8 - mm.c0, my0 = (vy0 + cy) / 8 - mm.r0;
+  SDL_FRect v = { d.x + (float)(mx0 / mm.w) * d.w, d.y + (float)(my0 / mm.h) * d.h, (float)(vw / 8 / mm.w) * d.w, (float)(vh / 8 / mm.h) * d.h };
+  SDL_Rect mclip = { (int)d.x, (int)d.y, (int)d.w + 1, (int)d.h + 1 };
+  SDL_SetRenderClipRect(app.renderer, &mclip);
+  SDL_SetRenderDrawColor(app.renderer, 255, 255, 255, 220);
+  SDL_RenderRect(app.renderer, &v);
+  SDL_SetRenderClipRect(app.renderer, NULL);
+  app.minimap_shown = true;
+  app.minimap_rect = d; app.minimap_c0 = mm.c0; app.minimap_r0 = mm.r0; app.minimap_w = mm.w; app.minimap_h = mm.h;
+}
+
 /* the status bar box whose action the troop has chosen gets a red cross:
  * pressed again, it cancels the action (kaw_action_cancel_box). The status
  * bar is the frame's bottom 256 x 239 columns, centred; boxes 32 apart from
@@ -1311,9 +1428,9 @@ static void draw_frame(void) {
     bool zoomed = zoom_step(ddt) && (edit || app.wide != WIDE_OFF || app.zoom != 1.0f || app.zoom_target != 1.0f);
     if (zoomed) draw_zoomed(dst, par, !edit);
     else { SDL_RenderTexture(app.renderer, app.texture, &src, &dst); kaw_mouse_view(app.snes, false, 0, 0, 1, 0); app.view_on = false; }
-    if (!edit) { draw_blood(dst, par); draw_ghosts(dst, par); draw_order(dst, par); draw_cancel_cross(dst, par); draw_speed_buttons(dst); }
+    if (!edit) { draw_blood(dst, par); draw_info(dst, par); draw_ghosts(dst, par); draw_order(dst, par); draw_cancel_cross(dst, par); draw_speed_buttons(dst); }
     else {
-      app.speed_shown = false;
+      app.speed_shown = false; app.minimap_shown = false;
       kaw_editor_view(app.snes, app.view_on ? app.view_gx0 : 0, app.view_on ? app.view_gy0 : 0, app.view_on ? app.zoom : 0,
                       dst.w / (dst.h / SNES_HEIGHT_MAX * par));
       draw_editor(dst, par);
@@ -1518,6 +1635,16 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
       app.notice_until = SDL_GetTicksNS() + 2000000000ull;
     }
     if (e->key.scancode == SDL_SCANCODE_F6 && !app.faithful) { app.wide = app.wide ? WIDE_OFF : WIDE_FIT; settings_save(); }
+    if (e->key.scancode == SDL_SCANCODE_F8 && !app.faithful) {
+      kaw_info_set(!kaw_info_minimap_on(), kaw_info_units_on());
+      show_message(kaw_info_minimap_on() ? "Minimap on" : "Minimap off", 2);
+      settings_save();
+    }
+    if (e->key.scancode == SDL_SCANCODE_F9 && !app.faithful) {
+      kaw_info_set(kaw_info_minimap_on(), !kaw_info_units_on());
+      show_message(kaw_info_units_on() ? "Health bars and troop sizes on" : "Health bars and troop sizes off", 2);
+      settings_save();
+    }
     if (e->key.scancode == SDL_SCANCODE_F7 && !app.faithful) {
       kaw_blood_set(!kaw_blood_on());
       show_message(kaw_blood_on() ? "Blood on" : "Blood off", 2);

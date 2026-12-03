@@ -55,6 +55,7 @@ keyboard; remembered; `KAW_MOUSE=2` on the desktop). Not in faithful mode.
 | Builders' **catapult**, **tent** or **ladder** (their second, third and sixth boxes) | The box doesn't build at once: a ghost of the thing (the catapult, the tent, a 2 x 3 tile ladder, in the level's own graphics) follows the pointer, red where it can't be built. A left click places it: the troop's head walks there by the planner's route (the ghost stays, fainter) and, once it's there, the game builds it as it always does. A right click or the same box again cancels (the box has the red cross meanwhile); another box, or a move order elsewhere, forgets what was placed. Touch: a tap shows the ghost there, a second tap there places it, a long press cancels. The rules are the game's own (`src/game/build.c`): the catapult needs 3 builders, no hazard or wall around its place and 5 cells of solid ground ahead; the tent only goes on a tent pole (the ghost snaps to the nearest one), with 4 builders; the ladder needs 4 empty rows above solid ground in its two columns (one builder builds it and leaves the troop, as in the original). Red also when the troop is too small or there's no way there. In the original the thing was built where the troop's head stood when the box was pressed. Mouse & keyboard and touch only (enhanced). |
 | **Right click** the catapult's builder | Aims the catapult (builders' second box builds it; one builder works it). In the original "move" never walks him: up / down only raise and lower the angle, a step each. So a right click clearly **above** his head raises the angle one step, **below** it lowers it, and in the dead zone beside him (12 pixels around his middle) it does nothing; no route, no red cross. **Held**, it repeats (after about a quarter of a second, 15 steps a second) towards the pointer, up to the limits (`-1` to `-10`). A tap on a phone (long press) is one step. The catapult object (`0E:D80D`, target = the builder) reads his up / down intent bits (`$0E` bits 14 / 15) each step, as the joypad or a direction click sets them (`04:BFE1` / `BFE5`), and clears them. |
 | **Middle drag**, the window's **edges**, **W A S D** | A free camera, kept where it's left (within the level's limits). The edge scrolls from the window's very last pixel (browsers say the pointer "left" there; the last position is kept; on the desktop, just past the edge counts too). Not over the status bar. |
+| A left click on the **minimap** (top right) | The camera goes there (held: it follows the pointer); Space brings it back to the leader. Touch: a tap on it. |
 | **Space** | The camera follows the leader again. |
 | **Esc** / **Enter** | Pause (the status bar's pause box). |
 | The **status bar** | As with the SNES Mouse: the leader's actions, the unit types, the pause box. |
@@ -259,6 +260,10 @@ default.
   the browser with its own mouse and keyboard events (the toolbar's Input,
   the tent, a troop, the king, a right click and its path drawn then gone,
   A, Space, a middle drag, no context menu).
+  The minimap: `tests/web/rts.cjs` clicks its left end and the camera
+  goes to the level's left limit; `info_*` in `tests/regress.sh` check the
+  troop sizes (5/5, 4/5 after a death, none for a troop of one), a health
+  bar at a third and the minimap's size.
   Builders placing what they build: `build_*`, `barrels_*`, `doors_*` and
   `pf_barrels` in `tests/regress.sh` (the ram placed on the door at x 384,
   the action on only once the troop is in place, the door broken; barrels

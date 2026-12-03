@@ -487,6 +487,32 @@ int main(int argc, char **argv) {
                   int x = dots[i].x + dx + (ww - SNES_WIDTH) / 2, y = dots[i].y + dy - 1;
                   if (x >= 0 && x < ww && y >= 0 && y < 0xA8) img[y * ww + x] = shade[dots[i].shade & 3];
                 }
+            static KawMark mk[256];                /* the unit info (info.c): health bars; the minimap at the top right */
+            int nm = kaw_info_marks(s, mk, 256);
+            for (int i = 0; i < nm; i++) {
+              if (mk[i].kind != 0) continue;
+              int bx = mk[i].x + (ww - SNES_WIDTH) / 2 - 1, by = mk[i].y - 4, fill = (mk[i].a * 12 + 254) / 255;
+              for (int yy = 0; yy < 3; yy++)
+                for (int xx = 0; xx < 14; xx++) {
+                  int x = bx + xx, y = by + yy;
+                  if (x < 0 || x >= ww || y < 0 || y >= 0xA8) continue;
+                  bool in = yy == 1 && xx >= 1 && xx <= 12, on = in && xx - 1 < fill;
+                  img[y * ww + x] = on ? (mk[i].b ? 0x40E040u : 0xF04030u) : 0x101010u;
+                }
+            }
+            KawMinimap mm;
+            if (kaw_info_minimap(s, &mm)) {
+              int mw = 102, mh = mm.h * mw / mm.w, ox = ww - mw - 4, oy = 4;
+              for (int y = 0; y < mh; y++)
+                for (int x = 0; x < mw; x++) {
+                  uint32_t c = mm.px[(y * mm.h / mh) * mm.w + x * mm.w / mw], d = img[(oy + y) * ww + ox + x];
+                  int a = (int)(c >> 24);
+                  int r = ((int)((c >> 16) & 255) * a + (int)((d >> 16) & 255) * (255 - a)) / 255;
+                  int g = ((int)((c >> 8) & 255) * a + (int)((d >> 8) & 255) * (255 - a)) / 255;
+                  int b = ((int)(c & 255) * a + (int)(d & 255) * (255 - a)) / 255;
+                  img[(oy + y) * ww + ox + x] = (uint32_t)(r << 16 | g << 8 | b);
+                }
+            }
             static KawGhost gh[8];                 /* and the builders' ghosts (build.c): half see-through, red where they can't go */
             int ng = kaw_build_ghosts(s, gh, 8);
             for (int i = 0; i < ng; i++)
@@ -558,6 +584,12 @@ int main(int argc, char **argv) {
     { int bd, bs, bu; kaw_blood_counts(&bd, &bs, &bu); printf("blood: %d drops, %d stains, %d on units\n", bd, bs, bu);
       static KawBloodDot dots[3000]; printf("blood shown: %d\n", kaw_blood_dots(s, dots, 3000)); }
     { char bs[256]; kaw_build_status(s, bs, sizeof bs); printf("%s\n", bs); }
+    { static KawMark mk[256]; int nm = kaw_info_marks(s, mk, 256), nb = 0; KawMinimap mm;   /* the unit info: bars, troop sizes, the minimap */
+      printf("info: troops");
+      for (int i = 0; i < nm; i++) { if (mk[i].kind == 1) printf(" %d/%d@%d,%d", mk[i].a, mk[i].b, mk[i].x, mk[i].y); else nb++; }
+      printf("; %d health bars", nb);
+      for (int i = 0; i < nm; i++) if (mk[i].kind == 0 && mk[i].a < 255) printf(" %d@%d,%d", mk[i].a, mk[i].x, mk[i].y);
+      if (kaw_info_minimap(s, &mm)) printf("; minimap %dx%d from %d\n", mm.w, mm.h, mm.c0); else printf("; no minimap\n"); }
     printf("rts orders: %d", np);
     for (int i = 0; i < np; i++) printf(" %d,%d>%d,%d%s", seg[i][0], seg[i][1], seg[i][2], seg[i][3], seg[i][4] == 1 ? "!" : seg[i][4] == 2 ? "x" : "");
     printf("\n");

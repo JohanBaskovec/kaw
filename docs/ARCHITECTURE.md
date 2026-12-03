@@ -186,6 +186,36 @@ picture is the level's (`kaw_zoom_ready`: not over the screens after a
 level, which still run as the level). Forgotten when a
 level loads (`0D:E407`). `kaw-headless -b` draws them on its screenshots.
 
+## Unit info (done)
+
+Enhanced mode only, on by default (web toolbar **Minimap** and **Health
+bars**, desktop F8 / F9, saved). `src/game/info.c` reads the game's memory
+each game step (from `home.c`'s step hook) and gives the front end:
+
+- **Health bars** over every unit (kind 1, both sides; not troops sent
+  home): its health (`$36`) against the most it has had since it appeared
+  (a new unit in an object slot starts again); green to red for the
+  player's, red for enemies.
+- **Troop sizes** over each troop's head (the unit of the group that
+  follows no one): `3/5`, its units now (`7E:0729[g]`) against the most it
+  has had since it was formed (its class `07:21` changed or it was empty).
+  Not shown for a troop that has only ever had one unit: the king (group 6
+  isn't a troop), mages, barrel men (classes 4 and 5 recruit one).
+- **The minimap**: the level's map (columns within the camera's limits,
+  rows with something in them) one pixel a cell, each cell the average
+  colour of its tile's picture. Those are worked out once per level (each
+  tile word used, rendered side by side with `kaw_render_tiles`, once the
+  screen is fully bright; new words as they appear). Units are dots (the
+  player's green, the leader lighter, the king white, enemies red), the
+  tent a gold block. The front end draws it at the frame's top right
+  (36% of its width, 90 to 160 game pixels) with the play area's frame on
+  it. With mouse & keyboard or touch, a left press on it moves the camera
+  there (`kaw_rts_look_at`: the free camera, as WASD), held it follows the
+  pointer; the game doesn't get that press.
+
+`kaw-headless -b` draws the bars and the minimap on its screenshots and
+prints `info:` (troop sizes, damaged bars, the minimap's size).
+
 ## Level editor
 
 - Built into the game as a mode, so it reuses the renderer and the mouse input.
