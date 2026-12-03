@@ -239,6 +239,15 @@ void kaw_unit_shoot(Snes *s);         /* 0E:9F54, object state handler */
 void kaw_unit_ready_shoot(Snes *s);   /* 0E:9F07, secondary handler */
 void kaw_unit_fire(Snes *s);          /* 0E:B896, object state handler */
 void kaw_spawn_puff(Snes *s);         /* 0E:B92A */
+/* the units' actions (actions.c) */
+void kaw_map_addr_rts(Snes *s);       /* 0E:E213, the head's map address */
+void kaw_map_addr_rtl(Snes *s);       /* 0E:E20F */
+void kaw_test_hazards(Snes *s);       /* 0B:ED44 */
+void kaw_test_walls(Snes *s);         /* 0B:EDA5 */
+void kaw_test_door(Snes *s);          /* 0B:EE03 */
+void kaw_test_ground(Snes *s);        /* 0B:EE43 */
+void kaw_test_ladder(Snes *s);        /* 0B:EEB7 */
+void kaw_test_ahead(Snes *s);         /* 0B:EF66 */
 void kaw_free_when_done(Snes *s);     /* 0E:95E3, object state handler */
 void kaw_free_when_done2(Snes *s);    /* 0E:9698, object state handler */
 void kaw_sparks(Snes *s);             /* 0E:9638, object state handler */

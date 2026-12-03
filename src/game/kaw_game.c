@@ -291,4 +291,13 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0DF009, kaw_scroll_accumulators, "scroll_accumulators", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04B80A, kaw_grid_clear, "grid_clear", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04B915, kaw_grid_mark, "grid_mark", SNES_NATIVE_RTL | SNES_NATIVE_AXY_DEAD);
+  /* the units' actions (actions.c) */
+  snes_set_native(s, 0x0EE213, kaw_map_addr_rts, "map_addr", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EE20F, kaw_map_addr_rtl, "map_addr_long", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0BED44, kaw_test_hazards, "test_hazards", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0BEDA5, kaw_test_walls, "test_walls", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0BEE03, kaw_test_door, "test_door", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0BEE43, kaw_test_ground, "test_ground", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0BEEB7, kaw_test_ladder, "test_ladder", SNES_NATIVE_RTL);
+  snes_set_native(s, 0x0BEF66, kaw_test_ahead, "test_ahead", SNES_NATIVE_RTL);
 }

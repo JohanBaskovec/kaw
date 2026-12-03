@@ -424,6 +424,17 @@ static void run(Snes *s, const char *cmd) {
     g_editing = true;
     say("new level from level %d%s", x0, empty ? ", empty" : "");
   }
+  else if (sscanf(cmd, "movetroop:%x:%d:%d:%d", &a, &x0, &y, &x1) == 4) {   /* every unit of group a, x0 + i * x1 */
+    int n = 0;
+    for (int k = 0; k <= 0x2E; k += 2) {
+      uint16_t u = w16(s, 0x0739 + (uint32_t)k);
+      if (u & 0x8000 || u >= 0x2000 || (obj_get(s, u, OBJ_UNIT) & 0xFF) != a) continue;
+      obj_set(s, u, OBJ_X, (uint16_t)(x0 + n * x1)); obj_set(s, u, OBJ_Y, (uint16_t)y);
+      kaw_rts_walk_unit(s, u, 0);
+      n++;
+    }
+    say("troop %u: %d units moved to %d %d", a, n, x0, y);
+  }
   else if (sscanf(cmd, "move:%x:%d:%d", &a, &x0, &y) == 3) {
     if (a >= W_OBJ_POOL && a < 0x1C7D) { obj_set(s, (uint16_t)a, OBJ_X, (uint16_t)x0); obj_set(s, (uint16_t)a, OBJ_Y, (uint16_t)y); say("%04X moved to %d %d", a, x0, y); }
     else say("move: %04X isn't an object", a);
@@ -445,7 +456,7 @@ static void run(Snes *s, const char *cmd) {
 
 static void on_gameplay_wait(Snes *s, void *user) {
   (void)user;
-  if (!SB.n || !kaw_in_level(s)) return;
+  if (s->in_shadow || !SB.n || !kaw_in_level(s)) return;   /* (not in verify mode's run of the original) */
   Cpu save = s->cpu;
   s->cpu.db = 0x7E;
   s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
