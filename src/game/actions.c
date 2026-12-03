@@ -1986,14 +1986,18 @@ void kaw_cast_14(Snes *s) { cast_box(s, 0x000E, false); }   /* 0E:9894 */
 void kaw_cast_16(Snes *s) { cast_box(s, 0x0010, false); }   /* 0E:990C */
 void kaw_cast_18(Snes *s) { cast_box(s, 0x0012, false); }   /* 0E:98E6 */
 
-/* 0E:9ADB (spell 2's routine, from 0E:9A66's jmp ($00e0)): freeze the
- * enemies on screen. 0E:9AE9 with dp $0E = 0 (the side: W $07A3) and dp $45
- * = 2: every object from the last in the list (dp $5F) down to the second,
- * of kind 1 (a unit), on that side (state bit 0), with a type (not $FFFF),
- * within 2 pixels left / 254 right of the camera's x and above its y + $AA
- * (dp $51 counts the ones left of it), gets 0E:9B71 (00:8746 + 2): state bit
- * 1 (frozen: 0E:9BB9 counts it down) and $3C's timer = 600 frames. */
-void kaw_spell_freeze(Snes *s) {
+/* 0E:9ADB (spell 2's routine, from 0E:9A66's jmp ($00e0)): strengthen the
+ * player's units on screen. 0E:9AE9 with dp $0E = 0 (the side: W $07A3; the
+ * player's units have state bit 0 clear, enemies set) and dp $45 = 2: every
+ * object from the last in the list (dp $5F) down to the second, of kind 1 (a
+ * unit), on that side (state bit 0), with a type (not $FFFF), within 2
+ * pixels left / 254 right of the camera's x and above its y + $AA (dp $51
+ * counts the ones left of it), gets 0E:9B71 (00:8746 + 2): state bit 1 and
+ * $3C's timer = 600 steps, during which 0E:9BB9 (combat.c) flashes it and
+ * sets its $3A to twice its type's + 2 (7E:F318). Spell 4 (0E:9AC4, effect
+ * 9B5B, original) is the same with state bit 2 for 1200 steps: no damage
+ * taken (0E:C271, 0E:C7E7) and health kept at half its type's full at least. */
+void kaw_spell_strength(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_lda(r, 0x0000); wr_dp(r, 0x0E, r->a);
   if (rd_abs(r, 0x8748, 0) != 0x9B71) {                       /* (another table: original) */

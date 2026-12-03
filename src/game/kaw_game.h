@@ -333,7 +333,7 @@ void kaw_cast_14(Snes *s);            /* 0E:9894 */
 void kaw_cast_16(Snes *s);            /* 0E:990C */
 void kaw_cast_18(Snes *s);            /* 0E:98E6 */
 void kaw_catapult_troop(Snes *s);     /* 0E:D75A */
-void kaw_spell_freeze(Snes *s);       /* 0E:9ADB */
+void kaw_spell_strength(Snes *s);       /* 0E:9ADB */
 void kaw_free_when_done(Snes *s);     /* 0E:95E3, object state handler */
 void kaw_free_when_done2(Snes *s);    /* 0E:9698, object state handler */
 void kaw_sparks(Snes *s);             /* 0E:9638, object state handler */
