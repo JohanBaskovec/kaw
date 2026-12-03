@@ -512,7 +512,7 @@ static void give_up(Snes *s, Order *o) {
  * home, or 0E:DCDA gives up and clears the action) */
 static bool troop_busy(Snes *s, uint16_t u) {
   uint16_t g = obj(s, u, OBJ_UNIT) & 0xFF;
-  return g < 0x10 && nat_r16(s, 0x7E0719u + g) == 0x0080;
+  return g < 0x10 && nat_r16(s, 0x7E0000u + W_TROOP_ACTION + g) == ACTION_BUSY;
 }
 
 /* one game step of an order; false when it's over */
@@ -641,7 +641,6 @@ void kaw_rts_ghost_step(Snes *s) {
  * move orders end when it's used, and the same attack starts again once the
  * last shot of the volley is gone, for as long as the troop isn't given a
  * move order (or is gone). */
-#define CLASS_ARCHERS 3
 #define VOLLEY_GAP 8             /* steps between the end of a volley and the next */
 static struct { bool on; uint16_t mode; int wait; } V[8];   /* per troop (group / 2) */
 static int volleys;              /* volleys started again (tests) */

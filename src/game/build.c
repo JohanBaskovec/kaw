@@ -39,29 +39,17 @@
 
 enum { K_CATAPULT = 1, K_TENT = 2, K_DOOR = 3, K_BARRELS = 4, K_LADDER = 5 };   /* the box = the troop's action */
 static bool crossing(int kind) { return kind == K_DOOR || kind == K_BARRELS; }
-#define CLASS_BUILDERS 1
-#define TROOP_ACTION 0x0719
-#define TROOP_CLASS 0x0721
-#define TROOP_LIST 0x0739
-#define W_POLE_X 0x07AD
-#define W_POLE_Y 0x07BD
-#define W_POLE_SIZE 0x07CF
-#define W_LADDER_TILES 0x07DB        /* 6 tile words: top left, top right, middle..., bottom */
 #define W_TENT_TILES W7F(0x3968)     /* 7 rows (bottom first, $20 bytes apart) of 9 tiles; bit 15 = none */
 #define CATAPULT_PARTS 0x0634       /* its parts: 7 for the catapult, then 4 for the aim's arrow (left out) */
 #define CATAPULT_BODY 7
 #define CATAPULT_ATTR 0x2600
-#define H_CATAPULT_WAIT 0xD5C2       /* the head waits for the troop to gather (OBJ_HANDLER2) */
-#define H_CATAPULT_MAKE 0xD639
 #define H_CATAPULT_WORK 0xD6C7       /* a builder working a catapult */
-#define H_TENT_UP 0xDC5C
 #define POLE_SNAP 40                 /* pointer pixels from a pole that snap the tent onto it */
 #define PLACE_NEAR 3                 /* the head this close to its place: there */
 #define DONE_WAIT 400                /* steps an action set may take to start building */
 #define A_DOOR 0x2008                /* a door's bottom cell (attribute bits; what the ram breaks, 0B:EE2D) */
 #define TARGET_SNAP 4                /* columns / rows from the pointer searched for a door or a hole */
 #define RAM_BACK 6                   /* the ram starts this many columns before the door (0B:EE03 looks 4 ahead) */
-#define ACT_BUSY 0x0080              /* the troop's action while the ram knocks */
 
 static int need(int kind) { return kind == K_CATAPULT ? 3 : kind == K_TENT ? 4 : kind == K_DOOR ? 2 : 1; }
 
@@ -169,7 +157,7 @@ static bool leaving(Snes *s, uint16_t u) { return obj_get(s, u, OBJ_TARGET) & 0x
 static int builders(Snes *s, uint16_t g) {
   int n = 0;
   for (int y = 0; y <= 0x2E; y += 2) {
-    uint16_t u = wram_get(s, TROOP_LIST + y);
+    uint16_t u = wram_get(s, W_UNIT_GROUPS + y);
     if (u & 0x8000 || u >= 0x2000 || (obj_get(s, u, OBJ_UNIT) & 0xFF) != g) continue;
     if (leaving(s, u) || obj_get(s, u, OBJ_HANDLER2) == H_CATAPULT_WORK) continue;
     n++;
@@ -179,7 +167,7 @@ static int builders(Snes *s, uint16_t g) {
 /* the troop's head: the unit of group g that follows no one */
 static uint16_t troop_head(Snes *s, uint16_t g) {
   for (int y = 0; y <= 0x2E; y += 2) {
-    uint16_t u = wram_get(s, TROOP_LIST + y);
+    uint16_t u = wram_get(s, W_UNIT_GROUPS + y);
     if (u & 0x8000 || u >= 0x2000 || (obj_get(s, u, OBJ_UNIT) & 0xFF) != g) continue;
     if (obj_get(s, u, OBJ_TARGET) == 0 && obj_get(s, u, OBJ_HANDLER2) != H_CATAPULT_WORK) return u;
   }
@@ -188,7 +176,7 @@ static uint16_t troop_head(Snes *s, uint16_t g) {
 static bool listed(Snes *s, uint16_t u, uint16_t type) {
   if (u < W_OBJ_POOL || u >= 0x2000) return false;
   for (int y = 0; y <= 0x2E; y += 2)
-    if (wram_get(s, TROOP_LIST + y) == u) return obj_get(s, u, OBJ_UNIT) == type;
+    if (wram_get(s, W_UNIT_GROUPS + y) == u) return obj_get(s, u, OBJ_UNIT) == type;
   return false;
 }
 
@@ -312,7 +300,7 @@ void kaw_build_pointer(Snes *s, int wx, int wy, bool inside) {
 static void drop_job(Snes *s, int j, bool clear) {
   if (!B.job[j].p.kind) return;
   uint16_t g = B.job[j].p.g;
-  if (clear && wram_get(s, TROOP_ACTION + g) == (uint16_t)B.job[j].p.kind) wram_set(s, TROOP_ACTION + g, 0);
+  if (clear && wram_get(s, W_TROOP_ACTION + g) == (uint16_t)B.job[j].p.kind) wram_set(s, W_TROOP_ACTION + g, 0);
   B.job[j].p.kind = 0;
 }
 
@@ -326,7 +314,7 @@ bool kaw_build_action(Snes *s, uint16_t g, uint16_t box) {
   if (B.job[j].p.kind) drop_job(s, j, true);                /* (any box: what was placed is forgotten) */
   if (again) return true;                                   /* the same box again: cancelled */
   if (box < K_CATAPULT || box > K_LADDER) return false;
-  if (!kaw_rts_on(s) || wram_get(s, TROOP_CLASS + g) != CLASS_BUILDERS) return false;
+  if (!kaw_rts_on(s) || wram_get(s, W_TROOP_CLASS + g) != CLASS_BUILDERS) return false;
   uint16_t head = troop_head(s, g);
   if (head == 0xFFFF) return false;
   memset(&B.p, 0, sizeof B.p);
@@ -364,7 +352,7 @@ void kaw_build_click(Snes *s, int wx, int wy) {
 static void set_action(Snes *s, int j) {
   Place *p = &B.job[j].p;
   if (sx16(obj_get(s, p->head, OBJ_X)) != p->hx) obj_set(s, p->head, OBJ_X, (uint16_t)p->hx);
-  wram_set(s, TROOP_ACTION + B.job[j].p.g, (uint16_t)B.job[j].p.kind);
+  wram_set(s, W_TROOP_ACTION + B.job[j].p.g, (uint16_t)B.job[j].p.kind);
   B.job[j].phase = 1; B.job[j].wait = 0;
   /* the ram and the barrels: with the action on, across to the far side
    * (the route through the door / over the hole: the game's own ram breaks
@@ -383,7 +371,7 @@ void kaw_build_step(Snes *s) {
     Place *p = &B.job[j].p;
     if (!p->kind) continue;
     uint16_t u = p->head, g = p->g;
-    if (wram_get(s, TROOP_CLASS + g) != CLASS_BUILDERS) { p->kind = 0; continue; }
+    if (wram_get(s, W_TROOP_CLASS + g) != CLASS_BUILDERS) { p->kind = 0; continue; }
     bool alive = listed(s, u, p->type);
     int x = alive ? sx16(obj_get(s, u, OBJ_X)) : 0, y = alive ? sx16(obj_get(s, u, OBJ_Y)) : 0;
     if (B.job[j].phase == 0) {
@@ -400,23 +388,23 @@ void kaw_build_step(Snes *s) {
     }
     /* the action is set: the game builds (or not); the ghost goes once it has started */
     B.job[j].wait++;
-    uint16_t act = wram_get(s, TROOP_ACTION + g);
+    uint16_t act = wram_get(s, W_TROOP_ACTION + g);
     int gx;
     if (crossing(p->kind)) {
       /* crossing: the order goes on (with another builder once the first has
        * filled a column and left; it waits while the ram knocks); once it's
        * over the action ends (the ram's troop has gone home by then) */
-      if (kaw_rts_order_to(p->fc * 8 + 8, p->fr) || act == ACT_BUSY) continue;
+      if (kaw_rts_order_to(p->fc * 8 + 8, p->fr) || act == ACTION_BUSY) continue;
       drop_job(s, j, true);
       continue;
     }
     if (alive && kaw_rts_order_goal(u, &gx) && gx != p->hx + 8) { drop_job(s, j, true); continue; }   /* (ordered elsewhere) */
     if (p->kind == K_CATAPULT) {
       uint16_t h2 = alive ? obj_get(s, u, OBJ_HANDLER2) : 0;
-      if (h2 == H_CATAPULT_WAIT || h2 == H_CATAPULT_MAKE) continue;   /* (gathering, made next) */
+      if (h2 == H2_CATAPULT_WAIT || h2 == H2_CATAPULT_MAKE) continue;   /* (gathering, made next) */
       if (B.job[j].wait > 2) p->kind = 0;                   /* built, or the game's test said no */
     } else if (p->kind == K_TENT) {
-      if (!pole_at(s, p->hx, p->hy) || act != K_TENT || (alive && obj_get(s, u, OBJ_HANDLER2) == H_TENT_UP)) p->kind = 0;
+      if (!pole_at(s, p->hx, p->hy) || act != K_TENT || (alive && obj_get(s, u, OBJ_HANDLER2) == H2_TENT_UP)) p->kind = 0;
       else if (B.job[j].wait > DONE_WAIT) drop_job(s, j, true);
     } else {
       if (!alive || leaving(s, u) || act != K_LADDER) p->kind = 0;

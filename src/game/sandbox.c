@@ -58,7 +58,6 @@
 #include "kaw_editor.h"
 
 #define CODE_GAMEPLAY_WAIT 0x0E822F   /* lda $aa ; cmp #1 ; bcc (the gameplay loop's VBlank wait) */
-#define W_TROOPS W7F(0xFF0D)          /* troops left per unit type (the tent's counts) */
 #define MAP_COLS 256                  /* the level map: 256 x 64 tiles of 8 pixels, rows of 512 bytes */
 #define MAP_ROWS 64
 
@@ -287,9 +286,6 @@ static void cmd_path(Snes *s, uint16_t o, int px, int py) {
  * pole is then taken off the list (x = y = 0) and the old tent goes back to
  * pole drawn into the map (template 13F8, which folds the old tent up). The
  * pole's picture is map tiles (kaw_level_pole_cells). */
-#define W_POLE_X 0x07AD
-#define W_POLE_Y 0x07BD
-#define W_POLE_SIZE 0x07CF
 
 static void cmd_pole(Snes *s, int x, int y) {
   uint16_t n = w16(s, W_POLE_SIZE);
@@ -401,7 +397,7 @@ static void run(Snes *s, const char *cmd) {
   else if (sscanf(cmd, "kill:%x", &a) == 1) say(kill(s, (uint16_t)a) ? "%04X dies" : "%04X: not a live object", a);
   else if (sscanf(cmd, "army:%u,%u,%u,%u,%u,%u,%u", &a, &b, &cc, &d, &e, &f, &g) == 7) {
     unsigned v[7] = { a, b, cc, d, e, f, g };
-    for (int i = 0; i < 7; i++) wram_set(s, W_TROOPS + (uint32_t)i * 2, (uint16_t)v[i]);
+    for (int i = 0; i < 7; i++) wram_set(s, W_TROOPS_LEFT + (uint32_t)i * 2, (uint16_t)v[i]);
     say("troops left: %u %u %u %u %u %u %u", a, b, cc, d, e, f, g);
   }
   else if (sscanf(cmd, "floor:%d:%d:%d", &x0, &x1, &y) == 3) cmd_floor(s, x0, x1, y);

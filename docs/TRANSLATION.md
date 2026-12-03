@@ -68,7 +68,13 @@ natives' direct-page writes weren't compared. Turning the check on found no
 differences in the regression runs or with random input on every level.)
 
 `tests/regress.sh` runs verify mode on all 26 levels and fails on any
-difference, then plays every level with random input in normal (`-N on`)
+difference, and six runs that use the units' actions with the joypad
+(`verify_act_*`: on level 1 a troop of builders from the tent, X then B; its
+box chosen with A + right, run with B: the catapult and its aim, the
+ladder, the barrels, the tent on an added pole, back to the tent, the ram at
+a door), each outcome checked (verify mode has no mouse & keyboard layer,
+and the units' object numbers vary with timing: the sandbox's `movetroop`
+moves a troop by its group), then plays every level with random input in normal (`-N on`)
 mode, failing on hangs and escapes. Its runs go through one pool, as many at
 a time as there are CPUs (about 3 minutes on 4). `tests/regress.sh --quick
 [LEVEL...]` runs only the frame hashes and verify on the given levels
@@ -231,6 +237,11 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0F:EB37` | `kaw_camera_follow` | ~15,000 | camera follows the leader (or the marked spot), level limits; the leader marker. **Widescreen**: centring offsets `$72`/`$6A` and the limits live here |
 | `0D:F2A8` | `kaw_grid_walk` | ~32,000 (levels 5-8) | grid walker: 2 px/frame towards an 8-aligned target; on arrival (clean C, `grid_arrive`: a sound every 8th frame, then on path tiles $30F-$32D the next step from two direction masks, the first in random order) the walk goes on or it steps down |
 | `0E:A257` | `kaw_follow_waypoint` | ~110,000 (4 busy levels) | unit pathfinding over the waypoint graph at `0B:E39A` |
+| `0E:930F`, `0E:932E` | `kaw_box_action`, `kaw_troop_action` (`actions.c`) | 12 / ~12,000 (action runs) | **the units' actions**: the status bar's box run as the troop's class's action (table `00:8694`, 8 per class), and each step the troop's chosen action (`07:19[g]`; none 0, busy `$80`) for its head; both end by jumping to the action (`0E:932E` was native for "none" only) |
+| `0E:E213` / `E20F`; `0B:ED44`, `EDA5`, `EE03`, `EE43`, `EEB7`, `EF66` | `kaw_map_addr_*`; `kaw_test_hazards`, `_walls`, `_door`, `_ground`, `_ladder`, `_ahead` (`actions.c`) | ~120 / ~1,400 / 2-1,000 | a unit's map address (`7E:2200` + row * 512 + column * 2: one column left of its middle, its body's lower row); the builders' tests of the map around the head (dp `$E2` = 1: no) |
+| `0D:F7A6`, `F7F0`, `F8F7`, `F964`, `F9AB`; `0D:F8C9`, `FA80`, `FAD9`, `FB11` | `kaw_catapult_start`, `kaw_tent_action`, `kaw_ram_action`, `kaw_barrels_action`, `kaw_ladder_action`; `kaw_pole_here`, `kaw_catapult_init`, `kaw_tent_moved`, `kaw_barrel_init` (`actions.c`) | 4-1,500 | **the builders' five actions** (catapult, tent, ram, barrels, ladder: what each tests and starts, docs/MOUSE.md) and the objects they make |
+| `0E:D5AC`, `D59F`/`D59B`, `E16B`, `E19B`/`E197`, `E1D9`/`E1D5`, `E13C`, `DA1E`, `DA24`, `E08E`/`E08A`, `DF67`, `D73D`/`D735`/`D731` | `kaw_troop_unit`, `kaw_action_clear_*`, `kaw_troop_workers`, `kaw_troop_gathered_*`, `kaw_troop_take_*`, `kaw_troop_release_follower`, `kaw_spawn_pole`, `kaw_spawn_tent`, `kaw_spawn_piece_*`, `kaw_map_copy_put`, `kaw_work_anim*` (`actions.c`) | 1-2,100 | the troop's helpers: its units by place, the action cleared, builders who can work, those gathered on a spot, taken for a tent, a follower let go; spawns; a tile into the map's copy; the working animation |
+| `0E:D5C2`, `D639`, `D6C7`, `D7E8`, `DC5C`, `DC9B`, `DD7D`, `DE40`, `DECE`, `DF7B`, `E019`, `E0AE` | `kaw_catapult_wait`, `_make`, `_worker`, `_helpers`, `kaw_tent_up`, `kaw_ram_gather`, `_carry`, `_knock`, `kaw_door_open`, `kaw_barrel_drop`, `kaw_barrel_fall`, `kaw_ladder_build` (`actions.c`) | 1-1,000 | the handlers the builders' actions hand their units to: the catapult's wait, making and worker; the tent going up; the ram's gathering, carrying and knocking, the door opening; a barrel dropped and falling; the ladder built. (The door opening for a troop facing right isn't exercised by the runs) |
 
 ### Toward no interpreter
 

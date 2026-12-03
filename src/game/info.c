@@ -19,9 +19,6 @@
 #include "kaw_util.h"
 #include "kaw_editor.h"
 
-#define TROOP_CLASS 0x0721
-#define TROOP_COUNT 0x0729
-#define TROOP_LIST 0x0739
 #define MAP_COLS 256
 #define MAP_ROWS 64
 #define SLOTS 256                 /* object slots ($40 bytes from W_OBJ_POOL) */
@@ -76,7 +73,7 @@ void kaw_info_step(Snes *s) {
     I.seen[k] = I.step;
   }
   for (int t = 0; t < 3; t++) {                               /* troops 0, 2, 4 (the king's 6 is alone) */
-    uint16_t g = (uint16_t)(t * 2), cls = wram_get(s, TROOP_CLASS + g), cnt = wram_get(s, TROOP_COUNT + g);
+    uint16_t g = (uint16_t)(t * 2), cls = wram_get(s, W_TROOP_CLASS + g), cnt = wram_get(s, W_TROOP_COUNT + g);
     if (cnt == 0 || cls != I.troop_class[t]) { I.troop_max[t] = 0; I.troop_class[t] = cls; }
     if ((int)cnt > I.troop_max[t]) I.troop_max[t] = cnt;
   }
@@ -104,10 +101,10 @@ int kaw_info_marks(Snes *s, KawMark *out, int max) {
     e->kind = 0; e->a = (uint8_t)(hp >= I.max_hp[k] ? 255 : hp * 255 / I.max_hp[k]); e->b = players(s, o);
   }
   for (int t = 0; t < 3 && m < max; t++) {
-    uint16_t g = (uint16_t)(t * 2), cnt = wram_get(s, TROOP_COUNT + g);
+    uint16_t g = (uint16_t)(t * 2), cnt = wram_get(s, W_TROOP_COUNT + g);
     if (!cnt || I.troop_max[t] <= 1) continue;               /* (alone: the king, a mage, a barrel man) */
     for (int y = 0; y <= 0x2E; y += 2) {                     /* its head: the unit that follows no one */
-      uint16_t u = wram_get(s, TROOP_LIST + y);
+      uint16_t u = wram_get(s, W_UNIT_GROUPS + y);
       if (u & 0x8000 || u < W_OBJ_POOL || u >= 0x2000 || (obj_get(s, u, OBJ_UNIT) & 0xFF) != g || obj_get(s, u, OBJ_TARGET)) continue;
       KawMark *e = &out[m++];
       e->x = (int16_t)(sx16(obj_get(s, u, OBJ_X)) - cx); e->y = (int16_t)(sx16(obj_get(s, u, OBJ_Y)) - cy);

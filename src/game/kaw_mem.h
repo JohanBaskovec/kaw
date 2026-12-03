@@ -108,10 +108,21 @@ enum {
 enum {
   W_FREE_LIST = 0x05B7,
   W_ACTIVE_LIST = 0x0665,     /* object addresses, DP_ACTIVE_COUNT2 bytes */
+  /* troops (unit groups g = 0, 2, 4; the king's 6), a word each, by g
+     (docs/MOUSE.md, src/game/actions.c) */
+  W_TROOP_ACTION = 0x0719,    /* the action chosen (the status bar's box; ACTION_NONE / ACTION_BUSY) */
+  W_TROOP_CLASS = 0x0721,     /* its class (CLASS_*; $FFFF = a free slot) */
+  W_TROOP_COUNT = 0x0729,     /* its units */
+  W_TROOP_BASE = 0x0731,      /* where its places start in W_UNIT_GROUPS */
   W_UNIT_GROUPS = 0x0739,     /* unit group lists: object addresses (negative = empty) */
   W_LEVEL_FLAG = 0x0799,      /* 0 in menus, 1 in a level */
   W_POINTER_MODE = 0x07AB,    /* 0: menus, the pointer glides with the joypad;
                                  1: levels / mouse, it moves freely */
+  W_POLE_X = 0x07AD,          /* tent poles: x (a unit's position on it), W_POLE_SIZE bytes; (0, 0) = used */
+  W_POLE_Y = 0x07BD,
+  W_POLE_INDEX = 0x07CD,      /* the pole a tent is going up on (0D:F8C9) */
+  W_POLE_SIZE = 0x07CF,
+  W_LADDER_TILES = 0x07DB,    /* the level's ladder: 6 tile words, 2 x 3 (0E:E0AE) */
   W_OBJ_POOL = 0x07E7,
   W_SPRITES = 0x1C81,         /* sprite buffer: x, y, tile / attributes */
   W_SPAWN_CHANCE = 0x1FAD,    /* 0E:9014 spawns when (random & W_SPAWN_MASK) < this */
@@ -126,6 +137,21 @@ enum {
 #define W_HUD_COUNT_TILES W7F(0x5EC3) /* status bar: two digit tiles per unit counter */
 #define W_UNIT_COUNTS W7F(0x5F03)     /* 7 unit counters (status bar), bit 15 = shown blank */
 #define W_UNIT_COUNTS_SHOWN W7F(0x5F11) /* the values the status bar shows now */
+#define W_TROOPS_LEFT W7F(0xFF0D)     /* troops left in the tent, per unit type (a word each) */
+#define W_ACTION_TABLE 0x008694       /* the actions: 8 code addresses (bank 0E) per class; box 0 home, 6 pause */
+#define W_BOX 0x011A                  /* (DB) the status bar's box chosen */
+/* troops' classes (W_TROOP_CLASS), the action states, the builders' actions */
+enum { CLASS_BUILDERS = 1, CLASS_ARCHERS = 3, CLASS_KING = 7 };
+enum { ACTION_NONE = 0, ACTION_BUSY = 0x0080 };
+enum { BUILD_CATAPULT = 1, BUILD_TENT = 2, BUILD_RAM = 3, BUILD_BARRELS = 4, BUILD_LADDER = 5 };
+/* units' secondary handlers (OBJ_HANDLER2, bank 0E) for the actions */
+enum {
+  H2_NONE = 0x877D,               /* nothing (the next object) */
+  H2_CATAPULT_WAIT = 0xD5C2, H2_CATAPULT_MAKE = 0xD639, H2_CATAPULT_WORKER = 0xD6C7, H2_CATAPULT_HELPER = 0xD7E8,
+  H2_TENT_UP = 0xDC5C,
+  H2_RAM_GATHER = 0xDC9B, H2_RAM_CARRY = 0xDD7D, H2_RAM_KNOCK = 0xDE40,
+  H2_BARREL_DROP = 0xDF7B, H2_LADDER_BUILD = 0xE0AE,
+};
 /* spawn points (0E:9014): W_SPAWN_COUNT bytes of words per table */
 #define W_SPAWN_COUNT W7F(0x611F)     /* number of spawn points x 2 (0 = none) */
 #define W_SPAWN_X W7F(0x6121)         /* where a unit appears */

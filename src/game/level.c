@@ -29,7 +29,6 @@
 #define T_CAM_MIN 0x0BD528u      /* per level: the camera's x limits */
 #define T_CAM_MAX 0x0BD568u
 #define T_TROOPS 0x0BA142u       /* 16 bytes per level: troops per unit type (by 01:FE97) */
-#define W_TROOPS_LEFT W7F(0xFF0D)
 #define CODE_MAP_LOADED 0x0DE407u   /* right after the map's decompression (jsr $F79D) */
 
 static uint16_t rom16(Snes *s, uint32_t a) { return (uint16_t)(snes_peek(s, a) | (snes_peek(s, a + 1) << 8)); }

@@ -137,20 +137,16 @@ bool kaw_path_hole(Snes *s, int c, int r) {
 }
 
 #define COST_FILL 60                /* a builder filling a column */
-#define TROOP_CLASS 0x0721          /* per troop (group): its class (1 = builders), $FFFF = none */
-#define TROOP_COUNT 0x0729          /* per troop: its units */
-#define TROOP_ACTION 0x0719         /* per troop: the action chosen on the status bar */
-#define CLASS_BUILDERS 1
 #define ACTION_DOORS 3
 #define ACTION_BARRELS 4
 #define COST_DOOR 300               /* the ram: the troop gathers, knocks until it breaks */
 
 int kaw_path_troop_flags(Snes *s, uint16_t unit) {
   uint16_t g = obj_get(s, unit, OBJ_UNIT) & 0xFF;
-  if (g >= 0x10 || wram_get(s, TROOP_CLASS + g) != CLASS_BUILDERS) return 0;
-  uint16_t a = wram_get(s, TROOP_ACTION + g);
+  if (g >= 0x10 || wram_get(s, W_TROOP_CLASS + g) != CLASS_BUILDERS) return 0;
+  uint16_t a = wram_get(s, W_TROOP_ACTION + g);
   if (a == ACTION_BARRELS) return KAW_PATH_FILL_HOLES;
-  return a == ACTION_DOORS && wram_get(s, TROOP_COUNT + g) >= 2 ? KAW_PATH_BREAK_DOORS : 0;   /* (the ram takes two: 0E:E16B) */
+  return a == ACTION_DOORS && wram_get(s, W_TROOP_COUNT + g) >= 2 ? KAW_PATH_BREAK_DOORS : 0;   /* (the ram takes two: 0E:E16B) */
 }
 
 /* a door builders can break: the place's body cell is a door, ground under it */
@@ -161,7 +157,7 @@ bool kaw_path_door(Snes *s, int c, int r) {
 }
 int kaw_path_troop_size(Snes *s, uint16_t unit) {
   uint16_t g = obj_get(s, unit, OBJ_UNIT) & 0xFF;
-  return g < 0x10 ? wram_get(s, TROOP_COUNT + g) : 1;
+  return g < 0x10 ? wram_get(s, W_TROOP_COUNT + g) : 1;
 }
 
 /* ---- the moves from a node ---- */

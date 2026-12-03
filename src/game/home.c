@@ -28,10 +28,6 @@
 #define CODE_ATTACK 0x0E854Cu        /* archers' attack, the troop's volley */
 #define CODE_MAP_LOADED 0x0DE407u    /* a level's map decompressed: the level (re)starts */
 #define CODE_GAME_STEP 0x0E8236u     /* right after the gameplay loop's VBlank wait: once a game step */
-#define TROOP_ACTION 0x0719          /* per troop (group): the action chosen */
-#define TROOP_CLASS 0x0721           /* the class: -1 free, 7 the king */
-#define TROOP_COUNT 0x0729
-#define TROOP_SLOT 0x0731            /* where its units are in the list */
 #define UNIT_LIST 0x0739
 #define TYPE_TEMPLATE 0xF340         /* 7E:F340 per group: the unit type's template */
 #define W_TENT_COUNTS W7F(0xFF0D)    /* troops left to recruit, per unit type */
@@ -52,12 +48,12 @@ void kaw_home_action(Snes *s) {
   dp_set(s, 0xF8, (uint16_t)(dp_get(s, 0xF8) | 0x8000));
   uint16_t id = obj_get(s, leader, OBJ_UNIT), g = id & 0xFF;
   bool unit = leader >= W_OBJ_POOL && leader < 0x1C7D && (id >> 8) != 0xFF && g < 0x10;
-  if (!unit || wram_get(s, TROOP_CLASS + g) == 0xFFFF || wram_get(s, TROOP_CLASS + g) == 7) {
+  if (!unit || wram_get(s, W_TROOP_CLASS + g) == 0xFFFF || wram_get(s, W_TROOP_CLASS + g) == 7) {
     if (unit || (id >> 8) == 0xFF) { c->x = leader; nat_rts(s); return; }   /* (a ghost, or nothing to send) */
     c->pc = 0xD4EB;                                           /* (something else: the original goes on) */
     return;
   }
-  uint16_t base = wram_get(s, TROOP_SLOT + g);
+  uint16_t base = wram_get(s, W_TROOP_BASE + g);
   uint16_t tmpl = wram_get(s, TYPE_TEMPLATE + g);
   uint16_t counter = nat_r16(s, 0x049EA8u + tmpl);
   uint16_t ids[8];
@@ -78,9 +74,9 @@ void kaw_home_action(Snes *s) {
     nat_call_long(s, 0x0DEF4B);
     if (dp_get(s, 0x21) == 7) dp_set(s, 0x21, 5);
   }
-  wram_set(s, TROOP_COUNT + g, 0);                            /* the slot is free (0E:8DDF) */
-  wram_set(s, TROOP_CLASS + g, 0xFFFF);
-  wram_set(s, TROOP_ACTION + g, 0);
+  wram_set(s, W_TROOP_COUNT + g, 0);                            /* the slot is free (0E:8DDF) */
+  wram_set(s, W_TROOP_CLASS + g, 0xFFFF);
+  wram_set(s, W_TROOP_ACTION + g, 0);
   uint16_t at = wram_get(s, W_FREED_COUNT);
   wram_set(s, W_FREED_LIST + at, g);
   wram_set(s, W_FREED_COUNT, (uint16_t)(at + 2));
@@ -168,7 +164,7 @@ static void on_action(Snes *s, void *user) {
   if (box >= BOX_PAUSE) return;
   if (kaw_build_action(s, g, box)) { s->cpu.pc = CODE_ACTION_END; return; }   /* (builders placing what they build: build.c) */
   if (box == 0) return;
-  if (wram_get(s, TROOP_ACTION + g) == box) wram_set(s, TROOP_ACTION + g, 0);
+  if (wram_get(s, W_TROOP_ACTION + g) == box) wram_set(s, W_TROOP_ACTION + g, 0);
   else if (kaw_rts_attack_box(g) == (int)box) kaw_rts_attack_stop(g);
   else return;
   s->cpu.pc = CODE_ACTION_END;                                 /* (rtl) */
@@ -182,7 +178,7 @@ int kaw_action_cancel_box(Snes *s) {
   if (g == 0xFFFF) return -1;
   int b = kaw_build_box(g);
   if (b >= 0) return b;
-  uint16_t a = wram_get(s, TROOP_ACTION + g);
+  uint16_t a = wram_get(s, W_TROOP_ACTION + g);
   if (a >= 1 && a < BOX_PAUSE) return a;
   return kaw_rts_attack_box(g);
 }

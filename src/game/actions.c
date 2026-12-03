@@ -110,7 +110,7 @@ static void ground_test(T *t, uint16_t cell) {
   Snes *s = t->s;
   uint16_t tile = rd7e(s, cell), a = attr_of(s, tile);
   dp_set(s, 0x08, tile);
-  if (!(a & 0x0001) || (a & 0x4000) || tile == rd7e(s, 0x07DB) || tile == rd7e(s, 0x07DD) || tile == dp_get(s, 0x33)) { fail(t); return; }
+  if (!(a & 0x0001) || (a & 0x4000) || tile == rd7e(s, W_LADDER_TILES) || tile == rd7e(s, W_LADDER_TILES + 2) || tile == dp_get(s, 0x33)) { fail(t); return; }
   t->a = tile;
 }
 /* 0B:EE43: 5 cells of ground ahead (to the right facing left; from 3
@@ -134,7 +134,7 @@ static void empty_test(T *t, uint16_t cell) {
   dp_set(s, 0x08, tile);
   if (tile & 0x2000) { fail(t); return; }
   uint16_t n = tile & 0x03FF;
-  if (n == rd7e(s, 0x07DB) || n == rd7e(s, 0x07DD)) { fail(t); return; }
+  if (n == rd7e(s, W_LADDER_TILES) || n == rd7e(s, W_LADDER_TILES + 2)) { fail(t); return; }
   t->a = attr_of(s, n) & 0x00CF;
   if (t->a) fail(t);
 }
@@ -145,7 +145,7 @@ static void ladder_ground_test(T *t, uint16_t cell) {
   uint16_t tile = rd7e(s, cell);
   dp_set(s, 0x08, tile);
   dp_set(s, 0x0E, t->y);
-  if (tile == rd7e(s, 0x07DB) || tile == rd7e(s, 0x07DD) || !(attr_of(s, tile) & 0x0001) || tile == dp_get(s, 0x33)) { fail(t); return; }
+  if (tile == rd7e(s, W_LADDER_TILES) || tile == rd7e(s, W_LADDER_TILES + 2) || !(attr_of(s, tile) & 0x0001) || tile == dp_get(s, 0x33)) { fail(t); return; }
   t->a = tile;
 }
 /* 0B:EEB7: a ladder in the head's two columns: nothing in the way 4 rows
@@ -187,13 +187,13 @@ void kaw_test_ahead(Snes *s) {
 
 /* the action's address for class*16 + 2*index (00:8694 through DB) */
 static uint16_t action_entry(Regs *r, uint16_t index) {
-  op_lda(r, rd_abs(r, 0x0721, r->y));                       /* lda $0721,y */
+  op_lda(r, rd_abs(r, W_TROOP_CLASS, r->y));                       /* lda $0721,y */
   for (int i = 0; i < 4; i++) op_asl(r);
   op_clc(r);
   op_adc(r, index);
   op_adc(r, index);
   op_tay(r);
-  op_lda(r, rd_abs(r, 0x8694, r->y));                       /* lda $8694,y */
+  op_lda(r, rd_abs(r, (W_ACTION_TABLE & 0xFFFF), r->y));                       /* lda $8694,y */
   wr_dp(r, 0xE0, r->a);                                     /* sta $e0 */
   wr_dp(r, 0x59, r->x);                                     /* stx $59 */
   return r->a;                                              /* jmp ($00e0) */
@@ -204,7 +204,7 @@ static uint16_t action_entry(Regs *r, uint16_t index) {
 void kaw_box_action(Snes *s) {
   Regs r = regs_enter(s);
   LDA_F(OBJ_UNIT); op_and(&r, 0x00FF); op_tay(&r);
-  uint16_t to = action_entry(&r, rd_abs(&r, 0x011A, 0));
+  uint16_t to = action_entry(&r, rd_abs(&r, W_BOX, 0));
   regs_leave(&r);
   s->cpu.pc = to;
 }
@@ -215,9 +215,9 @@ void kaw_box_action(Snes *s) {
 void kaw_troop_action(Snes *s) {
   Regs r = regs_enter(s);
   LDA_F(OBJ_UNIT); op_and(&r, 0x00FF); op_tay(&r);
-  op_lda(&r, rd_abs(&r, 0x0719, r.y));
+  op_lda(&r, rd_abs(&r, W_TROOP_ACTION, r.y));
   if (r.a == 0) { regs_leave(&r); nat_rtl(s); return; }
-  op_cmp(&r, 0x0080);
+  op_cmp(&r, ACTION_BUSY);
   if (f_z(&r)) { regs_leave(&r); nat_rtl(s); return; }
   wr_dp(&r, 0x08, r.a);
   uint16_t to = action_entry(&r, rd_dp(&r, 0x08));
@@ -233,9 +233,9 @@ static void troop_unit(Regs *r) {
   op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_tay(r);
   op_lda(r, rd_dp(r, 0x08));
   op_clc(r);
-  op_adc(r, rd_abs(r, 0x0731, r->y));
+  op_adc(r, rd_abs(r, W_TROOP_BASE, r->y));
   op_tay(r);
-  op_lda(r, rd_abs(r, 0x0739, r->y));
+  op_lda(r, rd_abs(r, W_UNIT_GROUPS, r->y));
 }
 void kaw_troop_unit(Snes *s) { Regs r = regs_enter(s); troop_unit(&r); regs_leave(&r); nat_rts(s); }
 
@@ -243,7 +243,7 @@ void kaw_troop_unit(Snes *s) { Regs r = regs_enter(s); troop_unit(&r); regs_leav
 static void action_clear(Regs *r) {
   op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_tay(r);
   op_lda(r, 0);
-  wr_abs(r, 0x0719, r->y, 0);
+  wr_abs(r, W_TROOP_ACTION, r->y, 0);
 }
 void kaw_action_clear_rts(Snes *s) { Regs r = regs_enter(s); action_clear(&r); regs_leave(&r); nat_rts(s); }
 void kaw_action_clear_rtl(Snes *s) { Regs r = regs_enter(s); action_clear(&r); regs_leave(&r); nat_rtl(s); }
@@ -268,7 +268,7 @@ void kaw_troop_workers(Snes *s) {
     troop_unit(&r);
     if (f_n(&r)) continue;
     op_tax(&r);
-    LDA_F(OBJ_HANDLER2); op_cmp(&r, 0xD6C7);
+    LDA_F(OBJ_HANDLER2); op_cmp(&r, H2_CATAPULT_WORKER);
     if (f_z(&r)) continue;
     LDA_F(OBJ_TARGET); op_cmp(&r, 0x8000);
     if (f_z(&r)) continue;
@@ -289,7 +289,7 @@ static void troop_gathered(Regs *r) {
     troop_unit(r);
     if (f_n(r)) continue;
     op_tax(r);
-    op_lda(r, rd_f(r, r->x, OBJ_HANDLER2)); op_cmp(r, 0xD6C7);
+    op_lda(r, rd_f(r, r->x, OBJ_HANDLER2)); op_cmp(r, H2_CATAPULT_WORKER);
     if (f_z(r)) { uint16_t v = (uint16_t)(rd_dp(r, 0x0E) - 1); wr_dp(r, 0x0E, v); nat_nz16(r->s, v); }   /* dec $0e */
     op_lda(r, rd_f(r, r->x, OBJ_X)); op_cmp(r, rd_dp(r, 0x45));
     if (!f_z(r)) continue;
@@ -383,11 +383,11 @@ void kaw_spawn_piece_rtl(Snes *s) { Regs r = regs_enter(s); spawn_piece(&r); reg
 /* the troop's action set to n (unless it is already) */
 static void action_set(Regs *r, uint16_t n) {
   op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_tay(r);
-  op_lda(r, rd_abs(r, 0x0719, r->y));
+  op_lda(r, rd_abs(r, W_TROOP_ACTION, r->y));
   op_cmp(r, n);
   if (f_z(r)) return;
   op_lda(r, n);
-  wr_abs(r, 0x0719, r->y, r->a);
+  wr_abs(r, W_TROOP_ACTION, r->y, r->a);
 }
 static bool test_fails(Regs *r, uint32_t test) { jsl_keep(r, test); op_lda(r, rd_dp(r, 0xE2)); return !f_z(r); }
 /* the head halts ($0E = 2, $10 bit 5), its counter $1E back to 0, handler2 h */
@@ -411,9 +411,9 @@ void kaw_catapult_start(Snes *s) {
   jsl_keep(&r, 0x0EE16B);
   op_cmp(&r, 0x0003);
   if (!f_c(&r)) goto end;
-  LDA_F(OBJ_HANDLER2); op_cmp(&r, 0xD639);
+  LDA_F(OBJ_HANDLER2); op_cmp(&r, H2_CATAPULT_MAKE);
   if (f_z(&r)) goto end;
-  halt_into(&r, 0x0002, 0xD5C2);
+  halt_into(&r, 0x0002, H2_CATAPULT_WAIT);
 end:
   regs_leave(&r);
   nat_rtl(s);
@@ -424,22 +424,22 @@ end:
 void kaw_pole_here(Snes *s) {
   Regs r = regs_enter(s);
   op_ldx(&r, 0);
-  op_cmp_v(&r, r.x, rd_abs(&r, 0x07CF, 0));
+  op_cmp_v(&r, r.x, rd_abs(&r, W_POLE_SIZE, 0));
   while (!f_z(&r)) {
-    op_lda(&r, nat_r16(s, (uint32_t)(0x0007AD + r.x)));
+    op_lda(&r, nat_r16(s, (uint32_t)(W_POLE_X + r.x)));
     op_cmp(&r, rd_dp(&r, 0x45));
     if (f_z(&r)) {
-      op_lda(&r, nat_r16(s, (uint32_t)(0x0007BD + r.x)));
+      op_lda(&r, nat_r16(s, (uint32_t)(W_POLE_Y + r.x)));
       op_cmp(&r, rd_dp(&r, 0x47));
       if (f_z(&r)) {
-        wr_abs(&r, 0x07CD, 0, r.x);
+        wr_abs(&r, W_POLE_INDEX, 0, r.x);
         op_ldx(&r, rd_dp(&r, 0x59));
         op_lda(&r, 1);
         regs_leave(&r); nat_rts(s); return;
       }
     }
     op_ldx(&r, (uint16_t)(r.x + 1)); op_ldx(&r, (uint16_t)(r.x + 1));   /* inx ; inx */
-    op_cmp_v(&r, r.x, rd_abs(&r, 0x07CF, 0));
+    op_cmp_v(&r, r.x, rd_abs(&r, W_POLE_SIZE, 0));
   }
   op_ldx(&r, rd_dp(&r, 0x59));
   op_lda(&r, 0);
@@ -453,8 +453,8 @@ void kaw_pole_here(Snes *s) {
  * small: it walks on */
 void kaw_tent_action(Snes *s) {
   Regs r = regs_enter(s);
-  action_set(&r, 0x0002);
-  LDA_F(OBJ_HANDLER2); op_cmp(&r, 0x877D);
+  action_set(&r, BUILD_TENT);
+  LDA_F(OBJ_HANDLER2); op_cmp(&r, H2_NONE);
   if (!f_z(&r)) goto end;
   jsl_keep(&r, 0x0EE16B);
   op_cmp(&r, 0x0004);
@@ -471,7 +471,7 @@ void kaw_tent_action(Snes *s) {
   op_cmp(&r, 0x0140);
   if (f_z(&r)) goto give_up;
   LDA_F(OBJ_UNIT); op_and(&r, 0x00FF); op_tay(&r);
-  op_lda(&r, rd_abs(&r, 0x0729, r.y)); op_cmp(&r, 0x0004);
+  op_lda(&r, rd_abs(&r, W_TROOP_COUNT, r.y)); op_cmp(&r, 0x0004);
   if (!f_c(&r)) goto give_up;
   jsl_keep(&r, 0x0EE197);
   op_cmp(&r, 0x0004);
@@ -488,19 +488,19 @@ void kaw_tent_action(Snes *s) {
   jsl_keep(&r, 0x0EE1D5);
   op_lda(&r, 0x0020); STA_F(OBJ_DRAW);
   STZ_F(OBJ_COLLIDE);
-  op_lda(&r, 0xDC5C); STA_F(OBJ_HANDLER2);
+  op_lda(&r, H2_TENT_UP); STA_F(OBJ_HANDLER2);
   op_lda(&r, 0); STA_F(OBJ_COUNTER);
   jsl_keep(&r, 0x0ED59B);
-  op_ldx(&r, rd_abs(&r, 0x07CD, 0));
+  op_ldx(&r, rd_abs(&r, W_POLE_INDEX, 0));
   op_lda(&r, 0);
-  nat_w16(s, (uint32_t)(0x0007AD + r.x), r.a);
-  nat_w16(s, (uint32_t)(0x0007BD + r.x), r.a);
+  nat_w16(s, (uint32_t)(W_POLE_X + r.x), r.a);
+  nat_w16(s, (uint32_t)(W_POLE_Y + r.x), r.a);
   goto end;
 give_up:
   op_ldx(&r, rd_dp(&r, 0x59));
   op_lda(&r, 0); STA_F(OBJ_MOVE);
   LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
-  op_lda(&r, 0x877D); STA_F(OBJ_HANDLER2);
+  op_lda(&r, H2_NONE); STA_F(OBJ_HANDLER2);
   jsl_keep(&r, 0x0ED59B);
 end:
   regs_leave(&r);
@@ -512,7 +512,7 @@ end:
  * gathers the troop), the action busy ($80), dp $F8 bit 15 */
 void kaw_ram_action(Snes *s) {
   Regs r = regs_enter(s);
-  action_set(&r, 0x0003);
+  action_set(&r, BUILD_RAM);
   jsl_keep(&r, 0x0EE16B);
   op_cmp(&r, 0x0002);
   if (!f_c(&r)) goto end;
@@ -524,9 +524,9 @@ void kaw_ram_action(Snes *s) {
   LDA_F(OBJ_X); op_and(&r, 0x0007); op_cmp(&r, 0x0001);
   if (!f_z(&r)) goto end;
   STZ_F(OBJ_X_FRAC);
-  halt_into(&r, 0x0002, 0xDC9B);
+  halt_into(&r, 0x0002, H2_RAM_GATHER);
   LDA_F(OBJ_UNIT); op_and(&r, 0x00FF); op_tay(&r);
-  op_lda(&r, 0x0080); wr_abs(&r, 0x0719, r.y, r.a);
+  op_lda(&r, 0x0080); wr_abs(&r, W_TROOP_ACTION, r.y, r.a);
   op_lda(&r, rd_dp(&r, 0xF8)); op_ora(&r, 0x8000); wr_dp(&r, 0xF8, r.a);
 end:
   regs_leave(&r);
@@ -538,7 +538,7 @@ end:
  * drops a barrel (0E:DF7B) */
 void kaw_barrels_action(Snes *s) {
   Regs r = regs_enter(s);
-  action_set(&r, 0x0004);
+  action_set(&r, BUILD_BARRELS);
   LDA_F(OBJ_MOVE); op_and(&r, 0x0880);
   if (!f_z(&r)) goto end;
   LDA_F(OBJ_VY); op_cmp(&r, 0x0001);
@@ -547,7 +547,7 @@ void kaw_barrels_action(Snes *s) {
   LDA_F(OBJ_X); op_and(&r, 0x0003); op_cmp(&r, 0x0001);
   if (!f_z(&r)) goto end;
   op_lda(&r, 0x0082); STA_F(OBJ_MOVE);
-  op_lda(&r, 0xDF7B); STA_F(OBJ_HANDLER2);
+  op_lda(&r, H2_BARREL_DROP); STA_F(OBJ_HANDLER2);
 end:
   regs_leave(&r);
   nat_rtl(s);
@@ -560,9 +560,9 @@ end:
 void kaw_ladder_action(Snes *s) {
   Regs r = regs_enter(s);
   LDA_F(OBJ_UNIT); op_and(&r, 0x00FF); op_tay(&r);
-  op_lda(&r, rd_abs(&r, 0x0719, r.y)); op_cmp(&r, 0x0005);
+  op_lda(&r, rd_abs(&r, W_TROOP_ACTION, r.y)); op_cmp(&r, 0x0005);
   if (!f_z(&r)) {
-    op_lda(&r, 0x0005); wr_abs(&r, 0x0719, r.y, r.a);
+    op_lda(&r, 0x0005); wr_abs(&r, W_TROOP_ACTION, r.y, r.a);
     op_lda(&r, rd_dp(&r, 0xF8)); op_ora(&r, 0x8000); wr_dp(&r, 0xF8, r.a);
   }
   LDA_F(OBJ_MOVE); op_and(&r, 0x0880);
@@ -577,7 +577,7 @@ void kaw_ladder_action(Snes *s) {
   LDA_F(OBJ_TILE); op_ora(&r, 0x0020); STA_F(OBJ_TILE);
   jsl_keep(&r, 0x0ED731);
   op_lda(&r, 0x0060); STA_F(OBJ_ANIM_PERIOD);
-  op_lda(&r, 0xE0AE); STA_F(OBJ_HANDLER2);
+  op_lda(&r, H2_LADDER_BUILD); STA_F(OBJ_HANDLER2);
   op_lda(&r, 0x0015); STA_F(OBJ_COUNTER);
   op_lda(&r, (uint16_t)(r.a - 1)); wr_dp(&r, 0x0C, r.a);      /* dec a ; sta $0c */
   LDA_F(OBJ_X); op_and(&r, 0xFFF8); wr_dp(&r, 0x08, r.a);
@@ -606,7 +606,7 @@ void kaw_catapult_init(Snes *s) {
   op_lda(&r, 0x0802); STA_F(OBJ_MOVE);
   op_lda(&r, 0xD80D); STA_F(OBJ_HANDLER);
   op_lda(&r, 0xFFFB); STA_F(OBJ_GOAL_Y);
-  op_lda(&r, 0x877D); STA_F(OBJ_HANDLER2);
+  op_lda(&r, H2_NONE); STA_F(OBJ_HANDLER2);
   op_lda(&r, 0xA000); STA_F(OBJ_GRID_CELL);
   STZ_F(OBJ_COLLIDE);
   op_lda(&r, 0x2600); op_ora(&r, rd_dp(&r, 0x0E)); STA_F(OBJ_ATTR);
@@ -629,7 +629,7 @@ void kaw_tent_moved(Snes *s) {
   STZ_F(OBJ_COUNTER);
   op_lda(&r, 0x0080); STA_F(OBJ_MOVE);
   LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
-  op_lda(&r, 0x877D); STA_F(OBJ_HANDLER2);
+  op_lda(&r, H2_NONE); STA_F(OBJ_HANDLER2);
   op_lda(&r, 0x0030); STA_F(OBJ_DRAW);
   op_lda(&r, 0x0001); STA_F(OBJ_COLLIDE);
   LDA_F(OBJ_MOVE); op_and(&r, 0xF7FF); STA_F(OBJ_MOVE);
@@ -655,7 +655,7 @@ void kaw_barrel_init(Snes *s) {
   op_lda(&r, 0x06F0); STA_F(OBJ_TILE);
   STZ_F(OBJ_MOVE);
   op_lda(&r, 0xE019); STA_F(OBJ_HANDLER);
-  op_lda(&r, 0x877D); STA_F(OBJ_HANDLER2);
+  op_lda(&r, H2_NONE); STA_F(OBJ_HANDLER2);
   op_lda(&r, 0xA000); STA_F(OBJ_GRID_CELL);
   op_lda(&r, 0x6600); STA_F(OBJ_ATTR);
   STZ_F(OBJ_LAYER);
@@ -666,7 +666,7 @@ void kaw_barrel_init(Snes *s) {
   STZ_F(OBJ_COUNTER);
   op_lda(&r, 0x0080); STA_F(OBJ_MOVE);
   LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
-  op_lda(&r, 0x877D); STA_F(OBJ_HANDLER2);
+  op_lda(&r, H2_NONE); STA_F(OBJ_HANDLER2);
   STZ_F(OBJ_PARTS);
   regs_leave(&r);
   nat_rtl(s);
@@ -723,7 +723,7 @@ void kaw_catapult_wait(Snes *s) {
     op_ldx(&r, rd_dp(&r, 0x59));
     STZ_F(OBJ_MOVE);
     LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
-    op_lda(&r, 0x877D); STA_F(OBJ_HANDLER2);
+    op_lda(&r, H2_NONE); STA_F(OBJ_HANDLER2);
     next_object(s, &r, p); return;
   }
   call_near(&r, 0xE19B);
@@ -739,7 +739,7 @@ void kaw_catapult_wait(Snes *s) {
     LDA_DP(0x0A); op_sec(&r); op_sbc(&r, 0x0008); wr_dp(&r, 0x0A, r.a);
     call_near(&r, 0xE08E);
     op_ldx(&r, rd_dp(&r, 0x59));
-    op_lda(&r, 0xD639); STA_F(OBJ_HANDLER2);
+    op_lda(&r, H2_CATAPULT_MAKE); STA_F(OBJ_HANDLER2);
     op_lda(&r, 0x0020); STA_F(OBJ_DRAW);
   }
   next_object(s, &r, p);
@@ -765,7 +765,7 @@ void kaw_catapult_make(Snes *s) {
   STZ_F(OBJ_TARGET); STZ_F(OBJ_COUNTER);
   op_lda(&r, 0x0080); STA_F(OBJ_MOVE);
   LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
-  op_lda(&r, 0xD6C7); STA_F(OBJ_HANDLER2);
+  op_lda(&r, H2_CATAPULT_WORKER); STA_F(OBJ_HANDLER2);
   op_lda(&r, 0x0030); STA_F(OBJ_DRAW);
   STZ_F(OBJ_PARTS);
   LDA_DP(0x0E); op_and(&r, 0x4000);
@@ -846,7 +846,7 @@ void kaw_barrel_drop(Snes *s) {
     op_ldx(&r, rd_dp(&r, 0x59));
     LDA_F(OBJ_MOVE); op_and(&r, 0xF77D); STA_F(OBJ_MOVE);
     LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
-    op_lda(&r, 0x877D); STA_F(OBJ_HANDLER2);
+    op_lda(&r, H2_NONE); STA_F(OBJ_HANDLER2);
     STZ_F(OBJ_PARTS);
     next_object(s, &r, p); return;
   }
@@ -905,7 +905,7 @@ void kaw_ladder_build(Snes *s) {
   if (!f_z(&r)) goto end;
   if (test_fails(&r, 0x0BEEB7)) {
     op_ldx(&r, rd_dp(&r, 0x59));
-    op_lda(&r, 0x877D); STA_F(OBJ_HANDLER2);
+    op_lda(&r, H2_NONE); STA_F(OBJ_HANDLER2);
     STZ_F(OBJ_PARTS);
     LDA_F(OBJ_MOVE); op_and(&r, 0xF77D); STA_F(OBJ_MOVE);
     LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
@@ -915,7 +915,7 @@ void kaw_ladder_build(Snes *s) {
   call_near(&r, 0xE213);
   op_lda(&r, r.y); op_sec(&r); op_sbc(&r, 0x0400); op_tay(&r);
   static const uint16_t at[6] = { 0x0000, 0x0002, 0x0200, 0x0202, 0x0400, 0x0402 };
-  for (int i = 0; i < 6; i++) { op_lda(&r, rd_abs(&r, (uint16_t)(0x07DB + i * 2), 0)); sta_map(&r, (uint16_t)(r.y + at[i]), r.a); }
+  for (int i = 0; i < 6; i++) { op_lda(&r, rd_abs(&r, (uint16_t)(W_LADDER_TILES + i * 2), 0)); sta_map(&r, (uint16_t)(r.y + at[i]), r.a); }
   op_ldx(&r, rd_dp(&r, 0x59));
   call_near(&r, 0xD59F);
   op_lda(&r, 0x8000); STA_F(OBJ_TARGET);
@@ -924,10 +924,324 @@ void kaw_ladder_build(Snes *s) {
   call_near(&r, 0xA4F6);
   LDA_F(OBJ_MOVE); op_and(&r, 0xFFFD); STA_F(OBJ_MOVE);
   LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
-  op_lda(&r, 0x877D); STA_F(OBJ_HANDLER2);
+  op_lda(&r, H2_NONE); STA_F(OBJ_HANDLER2);
   STZ_F(OBJ_PARTS);
   call_near(&r, 0xE13C);
 end:
   op_ldx(&r, rd_dp(&r, 0x59));
   next_object(s, &r, p);
+}
+
+/* ---- the ram (the head halted at a door by 0D:F8F7) ---- */
+
+/* 0E:DD12: the troop lines up behind the head carrying the ram: each unit
+ * (not a catapult worker) walks to dp $45 + 8 * i (-8 facing right), then
+ * handler2 0E:DD7D; dp $0A, $0E used */
+static void ram_line_up(Regs *r) {
+  uint16_t x0 = r->x, y0 = r->y;
+  wr_dp(r, 0x0A, 0);
+  op_lda(r, 0x0008); wr_dp(r, 0x0E, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0x4000);
+  if (!f_z(r)) { op_lda(r, 0xFFF8); wr_dp(r, 0x0E, r->a); }
+  wr_dp(r, 0x08, 0);
+  do {
+    troop_unit(r);
+    if (!f_n(r)) {
+      op_tax(r);
+      op_lda(r, rd_f(r, r->x, OBJ_HANDLER2)); op_cmp(r, H2_CATAPULT_WORKER);
+      if (!f_z(r)) {
+        wr_f(r, r->x, OBJ_X_FRAC, 0);
+        op_lda(r, rd_dp(r, 0x45)); op_clc(r); op_adc(r, rd_dp(r, 0x0A)); wr_f(r, r->x, OBJ_GOAL_X, r->a);
+        op_lda(r, rd_dp(r, 0x47)); wr_f(r, r->x, OBJ_GOAL_Y, r->a);
+        op_lda(r, rd_dp(r, 0x0A)); op_clc(r); op_adc(r, rd_dp(r, 0x0E)); wr_dp(r, 0x0A, r->a);
+        op_lda(r, H2_RAM_CARRY); wr_f(r, r->x, OBJ_HANDLER2, r->a);
+        op_lda(r, rd_f(r, r->x, OBJ_GOAL_X)); op_cmp(r, rd_f(r, r->x, OBJ_X));
+        if (!f_z(r)) {
+          op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0xFFFD); wr_f(r, r->x, OBJ_MOVE, r->a);
+          op_lda(r, rd_f(r, r->x, OBJ_TILE)); op_and(r, 0xFFDF); wr_f(r, r->x, OBJ_TILE, r->a);
+          op_lda(r, rd_f(r, r->x, OBJ_GOAL_X));
+          call_near(r, 0xD542);
+        }
+        op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_ora(r, 0x0080); wr_f(r, r->x, OBJ_MOVE, r->a);
+      }
+    }
+    op_lda(r, rd_dp(r, 0x08)); op_lda(r, (uint16_t)(r->a + 1)); op_lda(r, (uint16_t)(r->a + 1));   /* lda $08 ; inc a ; inc a */
+    wr_dp(r, 0x08, r->a);
+    op_cmp(r, 0x000C);
+  } while (!f_z(r));
+  restore_xy(r, x0, y0);
+}
+
+/* 0E:DC9B (handler2, the ram's head): up to $120 steps for the whole troop
+ * (07:29, less catapult workers) on its place, then it lines up (0E:DD12)
+ * and the head waits (7 - troop) * 8 steps ($1E); too long, or the head not
+ * halted: the action ends */
+void kaw_ram_gather(Snes *s) {
+  Regs r = regs_enter(s);
+  uint8_t p = s->cpu.p;
+  LDA_F(OBJ_TARGET);
+  if (f_z(&r)) {
+    LDA_F(OBJ_MOVE); op_and(&r, 0x0002);
+    if (f_z(&r)) goto give_up;
+  }
+  LDA_F(OBJ_X); wr_dp(&r, 0x45, r.a);
+  LDA_F(OBJ_Y); wr_dp(&r, 0x47, r.a);
+  LDA_F(OBJ_COUNTER); op_lda(&r, (uint16_t)(r.a + 1)); STA_F(OBJ_COUNTER);
+  op_cmp(&r, 0x0120);
+  if (f_z(&r)) goto give_up;
+  LDA_F(OBJ_UNIT); op_and(&r, 0x00FF); op_tay(&r);
+  op_lda(&r, rd_abs(&r, W_TROOP_COUNT, r.y)); wr_dp(&r, 0x0E, r.a);
+  call_near(&r, 0xE19B);
+  LDA_DP(0x0E); op_cmp(&r, rd_dp(&r, 0x0C));
+  if (f_z(&r)) {                                             /* 0E:DCF4 */
+    LDA_F(OBJ_X); wr_dp(&r, 0x45, r.a);
+    LDA_F(OBJ_Y); wr_dp(&r, 0x47, r.a);
+    LDA_F(OBJ_UNIT); op_and(&r, 0x00FF); op_tay(&r);
+    ram_line_up(&r);
+    op_lda(&r, 0x0007); op_sec(&r); op_sbc(&r, rd_abs(&r, W_TROOP_COUNT, r.y));
+    op_asl(&r); op_asl(&r); op_asl(&r);
+    STA_F(OBJ_COUNTER);
+  }
+  next_object(s, &r, p); return;
+give_up:
+  LDA_F(OBJ_MOVE); op_and(&r, 0xFF7D); STA_F(OBJ_MOVE);
+  LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
+  op_lda(&r, H2_NONE); STA_F(OBJ_HANDLER2);
+  call_near(&r, 0xD59F);
+  next_object(s, &r, p);
+}
+
+/* 0E:DEA6 (in the ram's handlers): this unit leaves the troop and goes in */
+static void ram_drop_out(Snes *s, Regs *r) {
+  op_ldx(r, rd_dp(r, 0x59));
+  op_lda(r, 0x8000); wr_f(r, r->x, OBJ_TARGET, r->a);
+  op_lda(r, H2_NONE); wr_f(r, r->x, OBJ_HANDLER2, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0xFFFD); wr_f(r, r->x, OBJ_MOVE, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_TILE)); op_and(r, 0xFFDF); wr_f(r, r->x, OBJ_TILE, r->a);
+  wr_f(r, r->x, OBJ_GOAL_X, 0); wr_f(r, r->x, OBJ_GOAL_Y, 0); wr_f(r, r->x, OBJ_PARTS, 0);
+  op_lda(r, rd_dp(r, 0xE6));
+  call_near(r, 0xD542);
+  regs_leave(r);
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:DD7D (handler2, a unit of the ram's troop): once at its place in the
+ * line (and the one ahead there too, facing the same way, on the same y),
+ * it carries the ram (0D:FB91 with the part list: the head's $0A6D, the
+ * others after the one ahead's); the head, at its place with no hazard,
+ * sets the line going (all knock: 0E:DE40 via $1C... from its own place on) */
+void kaw_ram_carry(Snes *s) {
+  Regs r = regs_enter(s);
+  LDA_F(OBJ_MOVE); op_and(&r, 0x0002);
+  if (f_z(&r)) {
+    LDA_F(OBJ_TARGET);
+    if (!f_z(&r)) {
+      op_tax(&r);
+      LDA_F(OBJ_GOAL_X);
+      if (f_z(&r)) {
+        LDA_F(OBJ_ATTR); op_and(&r, 0x4000); wr_dp(&r, 0x08, r.a);
+        LDA_F(OBJ_Y);
+        op_ldx(&r, rd_dp(&r, 0x59));
+        op_cmp(&r, rd_f(&r, r.x, OBJ_Y));
+        if (!f_z(&r)) { ram_drop_out(s, &r); return; }
+        LDA_F(OBJ_ATTR); op_and(&r, 0x4000); op_cmp(&r, rd_dp(&r, 0x08));
+        if (f_z(&r)) {                                         /* 0E:DE04: from here back, all wait */
+          op_ldx(&r, rd_dp(&r, 0x59));
+          LDA_F(OBJ_UNIT); op_and(&r, 0xFF00);
+          r.a = (uint16_t)((r.a >> 8) | (r.a << 8)); nat_nz8(s, (uint8_t)r.a);   /* xba */
+          wr_dp(&r, 0x08, r.a);
+          do {
+            troop_unit(&r);
+            if (!f_n(&r)) {
+              op_tax(&r);
+              op_lda(&r, H2_NONE); STA_F(OBJ_HANDLER2);
+              STZ_F(OBJ_GOAL_X); STZ_F(OBJ_GOAL_Y);
+              LDA_F(OBJ_MOVE); op_and(&r, 0xFF7F); op_ora(&r, 0x0002); STA_F(OBJ_MOVE);
+              LDA_F(OBJ_TILE); op_ora(&r, 0x0020); STA_F(OBJ_TILE);
+            }
+            op_lda(&r, rd_dp(&r, 0x08)); op_lda(&r, (uint16_t)(r.a + 1)); op_lda(&r, (uint16_t)(r.a + 1));
+            wr_dp(&r, 0x08, r.a);
+            op_cmp(&r, 0x000C);
+          } while (!f_z(&r));
+          op_ldx(&r, rd_dp(&r, 0x59));
+          STZ_F(OBJ_TARGET);
+          regs_leave(&r); jump_to(s, 0x0E877D); return;
+        }
+      }
+    }
+    op_ldx(&r, rd_dp(&r, 0x59));
+    LDA_F(OBJ_X); op_cmp(&r, rd_f(&r, r.x, OBJ_GOAL_X));
+    if (!f_z(&r)) { regs_leave(&r); jump_to(s, 0x0E877D); return; }
+    if (test_fails(&r, 0x0BED44)) { ram_drop_out(s, &r); return; }
+  }
+  LDA_F(OBJ_TARGET);
+  if (f_z(&r)) op_lda(&r, 0x0A6D);
+  else {
+    op_tax(&r);
+    LDA_F(OBJ_PARTS);
+    uint16_t v = r.a;
+    op_cmp(&r, 0x0A80);
+    if (f_z(&r)) op_lda(&r, 0x0A61);
+    else if (op_cmp(&r, 0x0A6D), f_z(&r)) op_lda(&r, 0x0A57);
+    else if (op_cmp(&r, 0x0A61), f_z(&r)) op_lda(&r, 0x0A61);
+    else if (op_cmp(&r, 0x0A57), f_z(&r)) op_lda(&r, 0x0A57);
+    else op_lda(&r, 0x0A57);
+    (void)v;
+  }
+  jsl_keep(&r, 0x0DFB91);
+  regs_leave(&r);
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:DECE (jsr, X = the ram's head): the door ahead (2 columns, 4 rows up
+ * from the body's row) opens: each cell's tile + 2 and + 1 (flipped when
+ * facing right), into the map and its copy (0E:DF67) */
+void kaw_door_open(Snes *s) {
+  Regs r = regs_enter(s);
+  uint8_t p = s->cpu.p, db = s->cpu.db;
+  s->cpu.db = 0x7E;
+  r.y = map_addr(s, r.x);
+  op_ldy(&r, (uint16_t)(r.y - 1)); op_ldy(&r, (uint16_t)(r.y - 1));
+  wr_dp(&r, 0xE2, 0); wr_dp(&r, 0x0A, 0);
+  LDA_F(OBJ_ATTR); op_and(&r, 0x4000);
+  if (!f_z(&r)) {
+    op_lda(&r, r.y); op_clc(&r); op_adc(&r, 0x0008); op_tay(&r);
+    op_lda(&r, 0x4000); wr_dp(&r, 0x0A, r.a);
+    for (int16_t k = 3; k >= 0; k--) {
+      wr_dp(&r, 0x08, (uint16_t)k);
+      op_lda(&r, rd_abs(&r, 0x0000, r.y)); op_and(&r, 0x03FF); op_asl(&r); op_tax(&r);
+      op_lda(&r, rd_abs(&r, W_TILE_ATTR, r.x));
+      op_lda(&r, rd_abs(&r, 0x0000, r.y)); op_lda(&r, (uint16_t)(r.a + 1)); op_lda(&r, (uint16_t)(r.a + 1));
+      op_and(&r, 0xBFFF); op_ora(&r, rd_dp(&r, 0x0A));
+      wr_abs(&r, 0x0000, r.y, r.a);
+      call_near(&r, 0xDF67);
+      op_ldy(&r, (uint16_t)(r.y + 1)); op_ldy(&r, (uint16_t)(r.y + 1));
+      op_lda(&r, (uint16_t)(r.a - 1));
+      wr_abs(&r, 0x0000, r.y, r.a);
+      call_near(&r, 0xDF67);
+      op_lda(&r, r.y); op_sec(&r); op_sbc(&r, 0x0202); op_tay(&r);   /* tya ; sec ; sbc #$0202 ; tay */
+      op_ldx(&r, rd_dp(&r, 0x08));
+      op_ldx(&r, (uint16_t)(r.x - 1));
+    }
+  } else {
+    op_ldy(&r, (uint16_t)(r.y - 1)); op_ldy(&r, (uint16_t)(r.y - 1));
+    for (int16_t k = 3; k >= 0; k--) {
+      wr_dp(&r, 0x08, (uint16_t)k);
+      op_lda(&r, rd_abs(&r, 0x0002, r.y)); op_and(&r, 0x03FF); op_asl(&r); op_tax(&r);
+      op_lda(&r, rd_abs(&r, W_TILE_ATTR, r.x));
+      op_lda(&r, rd_abs(&r, 0x0002, r.y)); op_lda(&r, (uint16_t)(r.a + 1)); op_lda(&r, (uint16_t)(r.a + 1));
+      op_and(&r, 0xBFFF);
+      op_ldy(&r, (uint16_t)(r.y + 1)); op_ldy(&r, (uint16_t)(r.y + 1));
+      wr_abs(&r, 0x0000, r.y, r.a);
+      call_near(&r, 0xDF67);
+      op_lda(&r, (uint16_t)(r.a - 1));
+      op_ldy(&r, (uint16_t)(r.y - 1)); op_ldy(&r, (uint16_t)(r.y - 1));
+      wr_abs(&r, 0x0000, r.y, r.a);
+      call_near(&r, 0xDF67);
+      op_lda(&r, r.y); op_sec(&r); op_sbc(&r, 0x0200); op_tay(&r);
+      op_ldx(&r, rd_dp(&r, 0x08));
+      op_ldx(&r, (uint16_t)(r.x - 1));
+    }
+  }
+  op_ldx(&r, rd_dp(&r, 0x59));
+  regs_leave(&r);
+  s->cpu.p = p; s->cpu.db = db;
+  nat_rts(s);
+}
+
+/* 0E:DE40 (handler2, the ram's units knocking): the head (no target) knocks
+ * every 16 frames (dp $DC), $1E times, then the door opens (0E:DECE) and
+ * the troop goes home (0E:D4E4: the ram is used up); with the door gone
+ * too. The others follow the one ahead while it knocks too, else they drop
+ * out */
+void kaw_ram_knock(Snes *s) {
+  Regs r = regs_enter(s);
+  LDA_F(OBJ_MOVE); op_ora(&r, 0x0082); STA_F(OBJ_MOVE);
+  LDA_F(OBJ_TILE); op_ora(&r, 0x0020); STA_F(OBJ_TILE);
+  LDA_F(OBJ_TARGET);
+  if (f_z(&r)) {
+    LDA_F(OBJ_ANIM_TIME);
+    if (f_z(&r)) {
+      LDA_F(OBJ_PARTS); op_cmp(&r, 0x0A6D);
+      if (f_z(&r)) { op_lda(&r, 0x0020); call_near(&r, 0xC005); }
+    }
+  }
+  LDA_F(OBJ_TARGET);
+  if (f_z(&r)) {
+    jsl_keep(&r, 0x0BEE03); op_lda(&r, rd_dp(&r, 0xE2));
+    if (f_z(&r)) goto home;
+    LDA_DP(0xDC); op_and(&r, 0x000F);
+    if (!f_z(&r)) goto next;
+    LDA_F(OBJ_COUNTER); op_lda(&r, (uint16_t)(r.a - 1)); STA_F(OBJ_COUNTER);
+    if (!f_z(&r)) goto next;
+    call_near(&r, 0xDECE);
+    goto home;
+  }
+  if (f_n(&r)) goto next;
+  LDA_F(OBJ_GOAL_Y); op_tax(&r);
+  LDA_F(OBJ_Y);
+  op_ldx(&r, rd_dp(&r, 0x59));
+  op_cmp(&r, rd_f(&r, r.x, OBJ_Y));
+  if (!f_z(&r)) { ram_drop_out(s, &r); return; }
+  LDA_F(OBJ_GOAL_Y); op_tax(&r);
+  LDA_F(OBJ_HANDLER2); op_cmp(&r, H2_RAM_KNOCK);
+  if (!f_z(&r)) { ram_drop_out(s, &r); return; }
+next:
+  regs_leave(&r); jump_to(s, 0x0E877D); return;
+home:
+  call_near(&r, 0xD4E4);
+  regs_leave(&r); jump_to(s, 0x0E877D);
+}
+
+/* ---- the catapult's units ---- */
+
+/* 0E:D6C7 (handler2, the builder working a catapult): walks to its place
+ * beside it ($0A; there it turns round and halts), stays at $0C (pushed
+ * off it: it leaves the troop and goes in); its counter ($1E, & $7F) at
+ * $70 starts the working animation (0E:D73D). The catapult object
+ * (0E:D80D) reads its up / down intent */
+void kaw_catapult_worker(Snes *s) {
+  Regs r = regs_enter(s);
+  LDA_F(OBJ_COUNTER); op_lda(&r, (uint16_t)(r.a + 1)); op_and(&r, 0x007F); STA_F(OBJ_COUNTER);
+  LDA_F(OBJ_GOAL_X);
+  if (!f_z(&r)) {
+    LDA_F(OBJ_X); op_cmp(&r, rd_f(&r, r.x, OBJ_GOAL_X));
+    if (!f_z(&r)) goto anim;
+    STZ_F(OBJ_GOAL_X);
+    LDA_F(OBJ_X); STA_F(OBJ_GOAL_Y);
+    LDA_F(OBJ_ATTR); op_eor(&r, 0x4000); STA_F(OBJ_ATTR);
+    LDA_F(OBJ_MOVE); op_ora(&r, 0x0002); STA_F(OBJ_MOVE);
+    LDA_F(OBJ_TILE); op_ora(&r, 0x0020); STA_F(OBJ_TILE);
+  }
+  LDA_F(OBJ_X); op_cmp(&r, rd_f(&r, r.x, OBJ_GOAL_Y));
+  if (!f_z(&r)) {
+    op_lda(&r, 0x8000); STA_F(OBJ_TARGET);
+    LDA_F(OBJ_MOVE); op_and(&r, 0xFFFD); op_ora(&r, 0x0080); STA_F(OBJ_MOVE);
+    LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
+    op_lda(&r, H2_NONE); STA_F(OBJ_HANDLER2);
+    LDA_DP(0xE6);
+    call_near(&r, 0xD542);
+    regs_leave(&r); jump_to(s, 0x0E877D); return;
+  }
+  LDA_F(OBJ_TILE); op_ora(&r, 0x0020); STA_F(OBJ_TILE);
+anim:
+  LDA_F(OBJ_COUNTER); op_cmp(&r, 0x0070);
+  if (f_z(&r)) call_near(&r, 0xD73D);
+  regs_leave(&r);
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:D7E8 (handler2, the troop's others round a new catapult): 256 steps
+ * ($1E & $FF), then they walk on ($1E = $7F) */
+void kaw_catapult_helpers(Snes *s) {
+  Regs r = regs_enter(s);
+  LDA_F(OBJ_COUNTER); op_lda(&r, (uint16_t)(r.a + 1)); op_and(&r, 0x00FF); STA_F(OBJ_COUNTER);
+  if (f_z(&r)) {
+    LDA_F(OBJ_MOVE); op_and(&r, 0xFFFD); STA_F(OBJ_MOVE);
+    LDA_F(OBJ_TILE); op_and(&r, 0xFFDF); STA_F(OBJ_TILE);
+    op_lda(&r, H2_NONE); STA_F(OBJ_HANDLER2);
+    op_lda(&r, 0x007F); STA_F(OBJ_COUNTER);
+  }
+  regs_leave(&r);
+  jump_to(s, 0x0E877D);
 }

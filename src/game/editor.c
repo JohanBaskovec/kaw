@@ -27,9 +27,6 @@
 #define CODE_GAMEPLAY_WAIT 0x0E822Fu   /* the gameplay loop's VBlank wait (a spin: it runs many times a step) */
 #define CAMERA_MODE W7F(0x646F)
 #define CAMERA_HOLD W7F(0x6471)
-#define W_POLE_X 0x07AD
-#define W_POLE_Y 0x07BD
-#define W_POLE_SIZE 0x07CF
 
 /* ---- the catalogue ---- */
 enum { K_PIECE, K_OBJECT, K_POLE, K_TENT };
