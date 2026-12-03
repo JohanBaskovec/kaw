@@ -429,6 +429,111 @@ static bool pair_treasure(Regs *r) {
   return true;
 }
 
+/* The pairs at 0E:CD7C..0E:D05C share a shape: make the object of one
+ * collision type $79 (0E:C24A swaps), keep its strength ($3A) in $08,
+ * 0E:C39B first when its type is 2. */
+static void pair_strength(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x3A)); wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x0002);
+  if (f_z(r)) jsr_keep(r, 0xC39B);
+}
+
+/* 0E:CD7C: type $1C meets something ($79 the other after the swap): only
+ * when the other's $12 isn't 0 does anything happen (the $1C object's
+ * countdown less the strength; never seen, original from 0E:CD9F) */
+static bool pair_cd7c(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x001C);
+  if (f_z(r)) jsr_keep(r, 0xC24A);
+  pair_strength(r);
+  op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_cmp(r, 0x0000);
+  if (!f_z(r)) return hand_over(r, 0xCD9F);
+  return true;
+}
+
+/* 0E:CE6F: type $1B ($79) meets something: the other's handler becomes
+ * 0E:F406 with $79 as its target; the object at $077B gets parts $1F05,
+ * handler 0E:F5B4 and counter $10. (With the types the other way round,
+ * original from 0E:CE96.) */
+static bool pair_ce6f(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x001B);
+  if (!f_z(r)) return hand_over(r, 0xCE96);
+  op_ldx(r, rd_dp(r, DP_COLL_B));
+  op_lda(r, 0xF406); wr_f(r, r->x, OBJ_HANDLER, r->a);
+  op_lda(r, rd_dp(r, DP_COLL_A)); wr_f(r, r->x, OBJ_TARGET, r->a);
+  op_ldx(r, rd_abs(r, 0x077B, 0));
+  op_lda(r, 0x1F05); wr_f(r, r->x, OBJ_PARTS, r->a);
+  op_lda(r, 0xF5B4); wr_f(r, r->x, OBJ_HANDLER, r->a);
+  op_lda(r, 0x0010); wr_f(r, r->x, OBJ_COUNTER, r->a);
+  return true;
+}
+
+/* 0E:CEC8: type $1A meets something: 0E:F58C on the other one, a sound
+ * ($24) */
+static bool pair_cec8(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x001A);
+  if (f_z(r)) op_ldx(r, rd_dp(r, DP_COLL_B));
+  jsr_keep(r, 0xF58C);
+  op_lda(r, 0x0024); jsr_keep(r, 0xC005);
+  return true;
+}
+
+/* 0E:CF02: something meets type $19 (made $7B): the other ($79) is
+ * knocked down: handler 0E:F563, secondary handler 0E:877D, counter $40,
+ * moving again, parts $1D2C, drawing $20, animation step 1 period 4, no
+ * more collisions */
+static bool pair_cf02(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x0019);
+  if (!f_z(r)) jsr_keep(r, 0xC24A);
+  pair_strength(r);
+  op_ldx(r, rd_dp(r, DP_COLL_A));
+  op_lda(r, 0xF563); wr_f(r, r->x, OBJ_HANDLER, r->a);
+  op_lda(r, 0x877D); wr_f(r, r->x, OBJ_HANDLER2, r->a);
+  op_lda(r, 0x0040); wr_f(r, r->x, OBJ_COUNTER, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0xFFFD); wr_f(r, r->x, OBJ_MOVE, r->a);
+  op_lda(r, 0x1D2C); wr_f(r, r->x, OBJ_PARTS, r->a);
+  op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
+  op_lda(r, 0x0001); wr_f(r, r->x, OBJ_ANIM_STEP, r->a);
+  op_lda(r, 0x0004); wr_f(r, r->x, OBJ_ANIM_PERIOD, r->a);
+  wr_f(r, r->x, OBJ_COLLIDE, 0);
+  return true;
+}
+
+/* 0E:CF4D: type $18 hits something: outside level $15, the objects at
+ * $0779 and $077B lose attribute bits $0E00 (level $15: 0E:D0B8 for all
+ * seven, original); the other's countdown less the strength, the $18
+ * object gone (0E:8CBA). (Below 0: original from 0E:CF99, never seen.) */
+static bool pair_cf4d(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x0018);
+  if (f_z(r)) jsr_keep(r, 0xC24A);
+  pair_strength(r);
+  op_lda(r, rd_dp(r, DP_LEVEL)); op_cmp(r, 0x0015);
+  if (f_z(r)) return hand_over(r, 0xCF87);
+  op_ldx(r, rd_abs(r, 0x0779, 0));
+  op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xF1FF); wr_f(r, r->x, OBJ_ATTR, r->a);
+  op_ldx(r, rd_abs(r, 0x077B, 0));
+  op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xF1FF); wr_f(r, r->x, OBJ_ATTR, r->a);
+  op_ldx(r, rd_dp(r, DP_COLL_B));                            /* CF8A */
+  op_lda(r, rd_f(r, r->x, OBJ_COUNTDOWN)); op_sec(r); op_sbc(r, rd_dp(r, 0x08));
+  if (f_n(r)) return hand_over(r, 0xCF99);
+  wr_f(r, r->x, OBJ_COUNTDOWN, r->a);
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);
+  return true;
+}
+
+/* 0E:CFEE: type $17 hits something (level $0B: original from 0E:D05D,
+ * never seen): nothing while bit 0 of $078F is set (otherwise original
+ * from 0E:D019, never seen) */
+static bool pair_cfee(Regs *r) {
+  op_lda(r, rd_dp(r, DP_LEVEL)); op_cmp(r, 0x000B);
+  if (f_z(r)) return hand_over(r, 0xD05D);
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x0017);
+  if (f_z(r)) jsr_keep(r, 0xC24A);
+  pair_strength(r);
+  op_lda(r, rd_abs(r, 0x078F, 0)); op_and(r, 0x0001);
+  if (f_z(r)) return hand_over(r, 0xD019);
+  return true;
+}
+
 /* Runs the translated pair handler at h (0E:C22F's target, with its
  * registers in r and the original's stack: 0E:C10B's and 0E:C22F's return
  * addresses pushed). Returns 0 if h isn't translated; 1 when it finished
@@ -447,6 +552,12 @@ int kaw_pair_run(Regs *r, uint16_t h) {
     case 0xC5E7: done = pair_pick_up(r); break;
     case 0xC6C5: done = pair_hit3(r); break;
     case 0xC816: done = pair_treasure(r); break;
+    case 0xCD7C: done = pair_cd7c(r); break;
+    case 0xCE6F: done = pair_ce6f(r); break;
+    case 0xCEC8: done = pair_cec8(r); break;
+    case 0xCF02: done = pair_cf02(r); break;
+    case 0xCF4D: done = pair_cf4d(r); break;
+    case 0xCFEE: done = pair_cfee(r); break;
     default: return 0;
   }
   return done ? 1 : 2;

@@ -550,8 +550,9 @@ void kaw_init_objects(Snes *s) {
 /* 04:D2C5 (jsl, level start): the HDMA channels 1-6 (registers $43x0-$43x7:
  * mode, B-bus register, table address, bank, indirect bank) and the window
  * registers off; dp $67-$73 (the HDMA tables' first entries). On levels $15
- * and $0B in a level (W_LEVEL_FLAG) channel 7 and a window are set up too
- * (00:84B3; not reached in testing: original). Stores go through DB, as the
+ * and $0B in a level (W_LEVEL_FLAG) channel 7 too (to $2126 from 7F:65CF,
+ * then 00:84B3) and BG3's window 1 on the main screen ($2124 = 3, $212E =
+ * 4: the Steam Hammer's level, 11). Stores go through DB, as the
  * original's absolute addressing. php / plp. */
 void kaw_hdma_setup(Snes *s) {
   Cpu *c = &s->cpu;
@@ -563,12 +564,12 @@ void kaw_hdma_setup(Snes *s) {
   W8(0x2123, 0); W8(0x2124, 0); W8(0x2125, 0); W8(0x212E, 0);
   if (nat_r8(s, 0x000799)) {
     uint8_t level = nat_r8(s, (uint16_t)(c->d + DP_LEVEL));
-    if (level == 0x15 || level == 0x0B) {
-      nat_push8(s, p0);
-      c->a = (uint16_t)((c->a & 0xFF00) | level);
-      nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_N, false);
-      c->pc = 0xD2E6;                                      /* (not reached in testing: original) */
-      return;
+    if (level == 0x15 || level == 0x0B) {                   /* D2E6 */
+      W8(0x4370, 0x01); W8(0x4371, 0x26); W16(0x4372, 0x65CF); W8(0x4374, 0x7F);
+      c->a = (uint16_t)((c->a & 0xFF00) | 0x7F); c->x = 0x65CF;
+      nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, false); nat_setp(s, FLAG_N, false);
+      nat_call_long(s, 0x0084B3);
+      W8(0x2123, 0); W8(0x2124, 0x03); W8(0x2125, 0); W8(0x212E, 0x04);
     }
   }
   static const struct { uint8_t mode, bbad; uint16_t table; uint8_t bank; int8_t indirect; } ch[6] = {

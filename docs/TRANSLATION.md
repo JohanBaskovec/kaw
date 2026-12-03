@@ -215,7 +215,7 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `04:C87A`, `0E:FCF4` (first part) | `kaw_picture_copy` (`hud.c`), `kaw_level_objects` (`loading.c`) | rare / once per level | a unit type's picture block (an unrolled copy, 12 rows of 32 words); the level's fixed objects from the table at `08:E7AF` (allocated, 20-odd fields filled, chained); the rest of `0E:FCF4` stays original |
 | `04:D3C6`, `0D:E752` | `kaw_level_units`, `kaw_level_spawn_points` (`loading.c`) | once per level | **level setup**: the enemy waves (`0B:AA82`) and the level's units (`0B:B670`: spawned, a unit-type slot each, new types' data from `04:9ED6`, position and goals); the spawn chance, the level's settings entry, the spawn points (tile pairs) and each point's goal and unit count from the nearest entry in `0B:EADC`. A failed spawn and a full type table (the original's lock-up screen) were never seen and hand over |
 | `0D:E1E3`, `0D:E198`, `0D:E1B9`, `0D:E1C9`, `0E:E2B0` | `kaw_init_objects`, `kaw_init_65cf`, `kaw_init_6559`, `kaw_init_fb68` (`loading.c`), `kaw_make_unit` (`units.c`) | once per level / 10 (level 26) | the object pool and unit tables reset at a level's start (free list, group lists, the first four unit types), three small table setups; making a new unit at the focus point (from unit picking): fields, group list, type values |
-| `04:D2C5`, `0D:F66E`, `0D:E68B` | `kaw_hdma_setup` (`loading.c`), `kaw_tiles_ahead`, `kaw_find_doors` (`tiles.c`) | once per level / ~50-100 | the HDMA channels and windows set up at a level's start (levels `$15` / `$0B`'s extra window wasn't reached in testing: original); whether the three tiles ahead of a unit block it; the map's door tile pairs (`$1C8`/`$1C9`, `$1CA`/`$1CB`) |
+| `04:D2C5`, `0D:F66E`, `0D:E68B` | `kaw_hdma_setup` (`loading.c`), `kaw_tiles_ahead`, `kaw_find_doors` (`tiles.c`) | once per level / ~50-100 | the HDMA channels and windows set up at a level's start (levels `$15` / `$0B`: channel 7 and BG3's window too); whether the three tiles ahead of a unit block it; the map's door tile pairs (`$1C8`/`$1C9`, `$1CA`/`$1CB`) |
 | `0E:E4F0`, `0E:E4FA`, `0E:E514`, `0E:E533`, `0E:E57E` | `kaw_scene_*` (`mainloop.c`) | each title / attract frame | **the title / attract scene loop** (`0E:E4D8`) between its VBlank waits, like the gameplay loop: the scene script's command, objects, sprites; a button press skips (script to `$05BC`); the natives end where the original pushes / pulls the leader or waits; mouse mode hands over |
 | `0E:BE11`, `0E:BEE0` | `kaw_hud_objects`, `kaw_pointer_objects` (`hud.c`) | once per level | the status bar's objects (marker, leader's picture, type box) and the mouse pointer and its marker |
 | `04:B6C0` | `kaw_script_vram_copy` (`loading.c`) | level loads | screen-script VRAM copy |
@@ -251,6 +251,10 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0E:86EF`, `8797`, `8EDF` | `kaw_drop_bomb`, `kaw_bomb`, `kaw_debris` (`actions.c`) | 1-211 | **class 0**: its box drops a bomb (template `$0204`) and the unit goes in; the bomb's fuse, then (or with no ground under it) a burst of five pieces of debris |
 | `0E:9A66`, `9550`; `9940`, `9AD2`, `9ABB`, `9C16`, `9980`, `9894`, `990C`, `98E6`; `96A5`, `96F1` | `kaw_cast`, `kaw_cast_start`; `kaw_cast_0` .. `kaw_cast_18`; `kaw_spread_source`, `kaw_spread` (`actions.c`) | 1 per spell; ~5,800 for the spread | **spells** (classes 5 and 6, a box each): one of the spell in stock (`7F:FF21` + spell, 0-18) and room for objects; the caster leaves and starts casting, the spell's routine (`00:8732` + spell) runs. Spell 10's spreading effect (pieces that flicker and spawn neighbours) was the busiest code left. The spells' own routines stay original (cheap) |
 | `0E:C816` | `pair_treasure` (`combat.c`, run by `kaw_collide`) | every frame a unit stands on one | a unit touching a treasure (kind `$16`): only the king takes it (its value into the score `7F:6567`) |
+| `0E:CD7C`, `CE6F`, `CEC8`, `CF02`, `CF4D`, `CFEE` | `pair_cd7c`, `pair_ce6f`, `pair_cec8`, `pair_cf02`, `pair_cf4d`, `pair_cfee` (`combat.c`, run by `kaw_collide`) | levels 4, 11 | the bosses' pair handlers (collision types `$17`-`$1C`): a boss part catching a critter (`0E:F406`), a critter hit or knocked down, a part's hit taking strength from the other's countdown. The branches never seen (other levels, health below 0) hand over |
+| `0E:F481`, `F406`, `F440`, `F52E`, `F58C`, `F563`, `F5A7`, `F5B4`, `F5E2`, `F30B` | `kaw_critter_roam`, `_held`, `_carried`, `_fall`, `_hit`, `_knocked`, `_gone`, `kaw_boss4_catch`, `kaw_boss4_eat`, `kaw_to_position_of` (`bosses.c`) | ~26,000 / 4-260 on level 4 | **level 4's critters** (unit type `$0A`, kind 3, fifteen of them): roaming at random (sit, run left or right, stand), caught and carried off by the boss, dropped and falling, hit, knocked down; the boss part catching and eating. The roaming runs every frame for each of them |
+| `0E:F652`, `F75F`, `F79A`, `F7D5` | `kaw_hammer`, `kaw_hammer_left`, `_right`, `kaw_hammer_spawner` (`bosses.c`) | ~1,900 each on level 11 | **the Steam Hammer** (level 11): its head each frame (the parts' sprite attributes, the win when its state bits `7E:078F` & `$043E` are clear), two parts facing left and right (firing every `$80` frames: not seen, original), one spawning every `$200` frames |
+| `04:D221`, `04:D255` | `kaw_select_next_unit`, `kaw_nearest_unit` (`mainloop.c`) | on a key / when the leader goes | the unit type selection stepping right (wrapping after 6); the nearest free unit in the unit groups becomes the leader (else the king) |
 
 ### Toward no interpreter
 
@@ -340,12 +344,11 @@ there, which is dominated by a few hot routines. *Coverage by code* is
 different: `tools/analysis/coverage.py` compares profiles with natives off
 and on (same inputs) and counts the instructions the game runs that still
 run as original code. From boot through the title, menus and all 26 levels
-with random play (plus three mouse sessions): **about 64% of the
-instructions used are translated** (December 2026, with the level warp
-fixed: 18,500 instructions used, 6,800 still original; the 81% measured
-before came from the mixed-up warped levels, which used only 14,700). Boot, the
-title, menus, cutscenes, the mouse in levels, the pause, unit actions and
-most of level loading are still original. About 140 routines have natives,
+with random play (plus three mouse sessions): **about 74% of the
+instructions used are translated** (December 2026: 18,529 instructions used,
+4,817 still original; 64% earlier in the month, 70.9% before the bosses'
+batch). Boot, the title, menus, cutscenes, the pause and parts of level
+loading are still original. About 340 routines have natives,
 of roughly 500 entry points the analyser knows (286 functions, 221
 jump-table targets; it only knows code that ran in traces).
 

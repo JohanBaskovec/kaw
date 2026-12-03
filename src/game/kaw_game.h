@@ -343,6 +343,8 @@ void kaw_check_lists(Snes *s);        /* 04:C564 */
 void kaw_frame_timers(Snes *s);       /* 0E:82CE */
 void kaw_frame_counters(Snes *s);     /* 0E:84F3 */
 void kaw_select_valid_unit(Snes *s);  /* 04:D200 */
+void kaw_select_next_unit(Snes *s);   /* 04:D221 */
+void kaw_nearest_unit(Snes *s);       /* 04:D255 */
 void kaw_joypad(Snes *s);             /* 04:C356 (rest of 04:C33F) */
 void kaw_script_vram_copy(Snes *s);   /* 04:B6C0 */
 void kaw_copy_to_buffer(Snes *s);     /* 0D:F782 (in 0D:F781) */
@@ -362,6 +364,21 @@ void kaw_damage(Snes *s);             /* 0E:C271 */
 void kaw_unit_note5(Snes *s);         /* 0E:C292 */
 void kaw_unit_note_m17(Snes *s);      /* 0E:C2A8 */
 void kaw_recover(Snes *s);            /* 0E:CA8A */
+/* bosses.c: level 4's critters, level 11's Steam Hammer */
+void kaw_to_position_of(Snes *s);     /* 0E:F30B */
+void kaw_critter_roam(Snes *s);       /* 0E:F481 */
+void kaw_critter_held(Snes *s);       /* 0E:F406 */
+void kaw_critter_carried(Snes *s);    /* 0E:F440 */
+void kaw_critter_fall(Snes *s);       /* 0E:F52E */
+void kaw_critter_hit(Snes *s);        /* 0E:F58C */
+void kaw_critter_knocked(Snes *s);    /* 0E:F563 */
+void kaw_critter_gone(Snes *s);       /* 0E:F5A7 */
+void kaw_boss4_catch(Snes *s);        /* 0E:F5B4 */
+void kaw_boss4_eat(Snes *s);          /* 0E:F5E2 */
+void kaw_hammer(Snes *s);             /* 0E:F652 */
+void kaw_hammer_left(Snes *s);        /* 0E:F75F */
+void kaw_hammer_right(Snes *s);       /* 0E:F79A */
+void kaw_hammer_spawner(Snes *s);     /* 0E:F7D5 */
 void kaw_shooter(Snes *s);            /* 0E:C2E1 */
 void kaw_shoot_chance(Snes *s);       /* 0E:B9BE */
 void kaw_handler_d4ac(Snes *s);       /* 0E:BA29 */

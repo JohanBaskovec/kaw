@@ -3,7 +3,7 @@
  * Registers and flags at the exits are as the original leaves them (the
  * loop hands them on to the next routine).
  */
-#include "kaw_game.h"
+#include "kaw_util.h"
 
 #define W_UNIT_SELECTED 0x011A        /* DB: selected unit type, 0..6 */
 
@@ -21,6 +21,69 @@ void kaw_select_valid_unit(Snes *s) {
     nat_w16(s, at, (uint16_t)(i - 1));
   }
   nat_setp(s, FLAG_C, false); nat_nz16(s, (uint16_t)(c->a + 1));   /* cmp #$ffff, not equal */
+  nat_rtl(s);
+}
+
+/* 04:D221 (jsl): the other way: step forward while the selected unit
+ * type's counter is $FFFF, wrapping after 6 (after 5 when 00:07AB is 2). */
+void kaw_select_next_unit(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint32_t at = ((uint32_t)c->db << 16) | W_UNIT_SELECTED;
+  for (;;) {
+    uint16_t i = nat_r16(s, at);
+    if (i == (nat_r16(s, 0x0007AB) == 2 ? 6 : 7)) nat_w16(s, at, i = 0);
+    c->x = (uint16_t)(i << 1);
+    c->a = wram_get(s, W_UNIT_COUNTS + c->x);
+    if (c->a != 0xFFFF) break;
+    nat_w16(s, at, (uint16_t)(i + 1));
+  }
+  nat_setp(s, FLAG_C, false); nat_nz16(s, (uint16_t)(c->a + 1));   /* cmp #$ffff, not equal */
+  nat_rtl(s);
+}
+
+/* 04:D255 (jsl): when the leader (dp $FC) is the current object ($59), the
+ * nearest unit in the unit groups (DB $0739, 19 entries) becomes the leader:
+ * one with no target (0, $FEFE, $FFFF), not the leader, not leaving ($0E bit
+ * 11), by |dx| + |dy| (a negative difference complemented, not negated);
+ * none: the king (00:00E4). */
+void kaw_nearest_unit(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, 0x7FFF); wr_dp(r, 0x08, r->a);
+  op_lda(r, 0xFFFF); wr_dp(r, 0x0A, r->a);
+  op_ldx(r, rd_dp(r, DP_LEADER)); op_cmp_v(r, r->x, rd_dp(r, 0x59));
+  if (f_z(r)) {
+    op_lda(r, rd_f(r, r->x, OBJ_X)); wr_dp(r, 0x2B, r->a);
+    op_lda(r, rd_f(r, r->x, OBJ_Y)); wr_dp(r, 0x2F, r->a);
+    op_ldy(r, 0x0024);
+    do {
+      op_lda(r, rd_abs(r, W_UNIT_GROUPS, r->y));
+      if (!f_n(r)) {
+        op_tax(r); op_lda(r, rd_f(r, r->x, OBJ_TARGET));
+        bool free = f_z(r);
+        if (!free) { op_cmp(r, 0xFEFE); free = f_z(r); }
+        if (!free) { op_cmp(r, 0xFFFF); free = f_z(r); }
+        if (free) op_cmp_v(r, r->x, rd_dp(r, DP_LEADER));
+        if (free && !f_z(r)) {
+          op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x0800);
+          if (f_z(r)) {
+            op_lda(r, rd_f(r, r->x, OBJ_X)); op_sec(r); op_sbc(r, rd_dp(r, 0x2B));
+            if (f_n(r)) op_eor(r, 0xFFFF);
+            wr_dp(r, 0x0C, r->a);
+            op_lda(r, rd_f(r, r->x, OBJ_Y)); op_sec(r); op_sbc(r, rd_dp(r, 0x2F));
+            if (f_n(r)) op_eor(r, 0xFFFF);
+            op_clc(r); op_adc(r, rd_dp(r, 0x0C));
+            op_cmp(r, rd_dp(r, 0x08));
+            if (!f_c(r)) { wr_dp(r, 0x08, r->a); wr_dp(r, 0x0A, r->x); }
+          }
+        }
+      }
+      op_ldy(r, (uint16_t)(r->y - 1)); op_ldy(r, (uint16_t)(r->y - 1));   /* dey ; dey */
+    } while (!f_n(r));
+    op_ldx(r, rd_dp(r, 0x0A)); op_cmp_v(r, r->x, 0xFFFF);
+    if (f_z(r)) { op_lda(r, nat_r16(s, 0x0000E4)); op_tax(r); }
+    wr_dp(r, DP_LEADER, r->x);
+  }
+  regs_leave(r);
   nat_rtl(s);
 }
 

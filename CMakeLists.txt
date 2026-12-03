@@ -39,6 +39,7 @@ add_library(kaw_game STATIC
   src/game/sprites.c
   src/game/grid.c
   src/game/combat.c
+  src/game/bosses.c
   src/game/script.c
   src/game/levelsetup.c
   src/game/physics.c
