@@ -196,10 +196,12 @@ untouched (this is only in the mouse & keyboard layer).
   map changed, halts and plans again; not moving for 3 s it plans again
   unless an enemy soldier is next to it (a fight). More than 4 re-plans, or
   none possible: halted, and the red cross.
-- (With mouse & keyboard and touch, the barrels and the ram are placed with a
-  ghost, `src/game/build.c`: the troop walks to a place before the hole or
-  door with no action, then gets the action and an order across, which is
-  planned as below; the barrels action is cleared once across.)
+- (With mouse & keyboard and touch, the ram is placed with a ghost,
+  `src/game/build.c`: the troop walks to a place before the door with no
+  action, then gets the action and an order through it, which is planned as
+  below. The barrels are chosen with a drag, cell by cell (`docs/MOUSE.md`):
+  the troop drops exactly those at the edge and halts; routes after that
+  just use the barrels in the map.)
 - **Builders with their barrels action** (the troop's class `7E:0721[g]` = 1,
   its chosen action `7E:0719[g]` = 4, g = the unit's `$20` low byte; both
   tested) may cross a hole: a floor gap with deadly tiles as the first ground
@@ -224,7 +226,12 @@ untouched (this is only in the mouse & keyboard layer).
   h - 5 barrels (1 onto deadly ground) make it safe, and the troop has that
   many builders plus one to go down (`kaw_path_stack`; flags
   `KAW_PATH_BARRELS(n)`: n = the troop's size less one): a `stack` move to
-  the stack's top, cost 60 a barrel. The dome's drop is 7 rows: 2 barrels.
+  the stack's top, cost 60 a barrel. The dome's drop is 7 rows: 2 barrels
+  (the least: where the troop goes after is the route's business; at the
+  dome, units that walk off the 2-barrel stack to the right are shut in
+  under the middle floor, so the route to anywhere else leaves it to the
+  left, but followers can stray. The player's way is 4 barrels, up to the
+  middle floor, chosen with the barrels' drag).
   The executor counts the barrels landed and still falling in that column;
   once the stack will be high enough it ends the action (`7E:0719[g]` = 0),
   so no more builders are spent and the rest walk off onto the stack.

@@ -53,7 +53,8 @@
  *     -k FRAME:X:Y:FLAGS from FRAME on, the computer's pointer at X, Y (frame
  *                        pixels: the 256 + 2 * wide frame, through the -V
  *                        view) with FLAGS held: L R M buttons, w a s d keys,
- *                        c (Space: the camera back on the leader), p (pause);
+ *                        c (Space: the camera back on the leader), p (pause),
+ *                        t (a finger: not hovering, as the touch controls);
  *                        '-' = none
  *     -o FRAME           list the active objects after FRAME (address, position,
  *                        unit type / group, kind, handler, health, collision
@@ -183,7 +184,7 @@ int main(int argc, char **argv) {
   Input inputs[256]; int ninputs = 0;
   const char *audio_path = NULL;
   int mouse = 0, mouse_from = 0, rts_from = 0, objects_frame = 0;
-  struct { int frame; double x, y; int buttons, keys; } rts_in[256];
+  struct { int frame; double x, y; int buttons, keys; bool touch; } rts_in[256];
   int nrts = 0;
   struct { int frame; char cmd[96]; } sandbox[64];
   int nsandbox = 0;
@@ -253,6 +254,7 @@ int main(int argc, char **argv) {
       char flags[16] = "";
       if (sscanf(argv[++i], "%d:%lf:%lf:%15s", &rts_in[nrts].frame, &rts_in[nrts].x, &rts_in[nrts].y, flags) < 3) continue;
       int b = 0, k = 0;
+      rts_in[nrts].touch = strchr(flags, 't') != NULL;
       for (const char *c = flags; *c; c++) switch (*c) {
         case 'L': b |= KAW_RTS_LEFT; break;  case 'R': b |= KAW_RTS_RIGHT; break;
         case 'M': b |= KAW_RTS_MIDDLE; break;
@@ -391,15 +393,15 @@ int main(int argc, char **argv) {
     }
     if (mouse_from && fr == mouse_from) { mouse = 1; snes_set_device(s, 0, SNES_DEVICE_MOUSE); }
     if (rts_from && fr >= rts_from) {      /* -K: as the front ends in that mode */
-      static double rx = 128, ry = 90; static int rb, rk;
+      static double rx = 128, ry = 90; static int rb, rk; static bool rt;
       if (fr == rts_from) snes_set_device(s, 0, SNES_DEVICE_MOUSE);
       for (int k = 0; k < nrts; k++)
-        if (rts_in[k].frame == fr) { rx = rts_in[k].x; ry = rts_in[k].y; rb = rts_in[k].buttons; rk = rts_in[k].keys; }
+        if (rts_in[k].frame == fr) { rx = rts_in[k].x; ry = rts_in[k].y; rb = rts_in[k].buttons; rk = rts_in[k].keys; rt = rts_in[k].touch; }
       if (kaw_editor_mode() == KAW_EDITOR_EDITING) {   /* the level editor has the pointer (frame = the game's 256 x 224, zoom 1) */
         snes_set_mouse(s, 0, 0, 0, 0);
         kaw_editor_view(s, -wide, 0, 1, SNES_WIDTH + 2 * wide);
         kaw_editor_pointer(s, rx, ry, rb, true);
-      } else kaw_rts_input(s, true, rx, ry, SNES_WIDTH + 2 * wide, true, rb, rk);
+      } else kaw_rts_input(s, true, rx, ry, SNES_WIDTH + 2 * wide, !rt, rb, rk);
     } else if (mouse) {
       int dx = ((buttons & SNES_PAD_RIGHT) ? 2 : 0) - ((buttons & SNES_PAD_LEFT) ? 2 : 0);
       int dy = ((buttons & SNES_PAD_DOWN) ? 2 : 0) - ((buttons & SNES_PAD_UP) ? 2 : 0);

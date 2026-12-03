@@ -137,15 +137,16 @@ if [ "$mode" != "--quick" ]; then
   # builders (the status bar's second box) put by the 2-tile hole over the
   # deadly tiles at x 1144-1159, halted; their barrels (the fifth box) placed
   # on it (build.c: the ghost snaps to the hole): they walk to a place before
-  # it, then with the action on fill it (a builder per column) and the others
-  # cross; the action ends after. Without it an order over it is refused
+  # it, then with the action on fill it (a builder per column); the action
+  # ends and the others halt at its edge; an order then takes them across.
+  # Without it an order over it is refused
   recruit_b="-k 1620:195:100:L -k 1624:195:100:- -k 1680:64:208:- -k 1700:64:208:L -k 1704:64:208:-"
   builders="-k 1620:195:100:L -k 1624:195:100:- -k 1680:64:208:- -k 1700:64:208:L -k 1704:64:208:-"
   for u in 1995:1180 1919:1196 1A8D:1212 1ACB:1228 0ACF:1244; do
     builders="$builders -e 1990:move:$u:344 -e 1992:walk:${u%%:*}:0"
   done
   barrels="-k 1995:160:208:- -k 2000:160:208:L -k 2004:160:208:- -e 2005:camera:1050:250 -k 2020:100:100:-"
-  run pf_barrels 300 $pf $builders $barrels -k 2050:100:100:L -k 2054:100:100:- -k 2056:200:20:- -e 2699:peek:719:1 -e 2699:tiles:1136:1167:344:351 -n 2700
+  run pf_barrels 300 $pf $builders $barrels -k 2050:100:100:L -k 2054:100:100:- -k 2056:200:20:- -e 2699:peek:719:1 -e 2699:tiles:1136:1167:360:367 -e 2699:list -e 2700:order:1A8D:1144:344 -n 3200
   run barrels_ghost 300 $pf $builders $barrels -n 2041
   run barrels_none 300 $pf $builders $barrels -k 2030:190:40:- -n 2041
   run pf_no_barrels 300 $pf $builders -e 2012:order:1995:1100:344 -n 2100
@@ -243,8 +244,14 @@ if [ "$mode" != "--quick" ]; then
   run pf_pipe_exit 300 -O -l 12 -G -K 1600 -e 1605:noenemies -e 1620:move:091D:1150:408 -e 1640:walk:091D:-1 -n 2001
   # the left dome's drop (7 rows, deadly): five builders with the barrels
   # action ordered down it stack 2 barrels in the column past the edge (a
-  # builder each), the other 3 drop onto them and walk to the point; the
-  # same placed with the barrels' ghost (build.c snaps it to the edge)
+  # builder each), the other 3 drop onto them and walk to the point. The
+  # barrels' ghost snaps to the edge (2 barrels); dragged up to row 27 (the
+  # middle floor's), 4: the troop drops them and the last builder halts on
+  # the roof; ordered to the bottom floor by the pipe at x 256 it goes down
+  # the stack, off its left side (to its right it'd be shut in under the
+  # middle floor), left through the floor's gap at x 144, and right. The
+  # same with touch: a drag chooses the barrels (no scrolling), a tap on
+  # them places them
   dome="-O -l 12 -G -K 1600 -k 1600:128:90:- -e 1605:noenemies -k 1620:208:100:L -k 1624:208:100:- -k 1680:64:208:- -k 1700:64:208:L -k 1704:64:208:- -e 1995:camera:0:90"
   for u in 16AD:172 1403:166 1539:160 0FA7:162 09D7:164; do
     dome="$dome -e 1995:move:${u%%:*}:${u##*:}:176 -e 1996:walk:${u%%:*}:0"
@@ -252,7 +259,10 @@ if [ "$mode" != "--quick" ]; then
   dome_box="-k 2000:160:208:- -k 2004:160:208:L -k 2008:160:208:- -k 2030:186:150:-"
   run pf_stack 300 $dome -e 2000:poke:719:4 -e 2001:order:16AD:200:250 -e 2699:peek:719:1 -e 2699:tiles:176:199:224:255 -n 2700
   run stack_ghost 300 $dome $dome_box -n 2041
-  run stack_build 300 $dome $dome_box -k 2050:186:150:L -k 2054:186:150:- -e 2799:peek:719:1 -e 2799:tiles:176:199:224:255 -n 2800
+  run stack_drag 300 $dome $dome_box -k 2040:186:150:L -k 2044:186:130:L -n 2050
+  run stack_build 300 $dome $dome_box -k 2040:186:150:L -k 2044:186:130:L -k 2048:186:130:- -e 2699:peek:719:1 -e 2699:tiles:176:199:200:255 -e 2699:list -e 2700:order:09D7:236:270 -n 3500
+  run stack_touch 300 $dome -k 2000:160:208:t -k 2004:160:208:Lt -k 2006:160:208:t -k 2030:186:150:Mt -k 2034:186:140:Mt -k 2038:186:130:Mt -k 2040:186:130:t -n 2060
+  run stack_touch_tap 300 $dome -k 2000:160:208:t -k 2004:160:208:Lt -k 2006:160:208:t -k 2030:186:150:Mt -k 2034:186:140:Mt -k 2038:186:130:Mt -k 2040:186:130:t -k 2060:186:140:Lt -k 2062:186:140:t -e 2799:peek:719:1 -e 2799:tiles:176:199:200:255 -n 2800
   # unit info (info.c): a troop's size over its head, 5/5, then 4/5 when one
   # dies; none for a troop of one (the fifth box's units, class 4); health
   # bars, a builder's health set to 1 of 3 shows 85/255; the minimap
@@ -396,11 +406,13 @@ if [ "$mode" != "--quick" ]; then
   rts_check pf_turn " 1995@19(4[8-9]|5[0-9])" "pathfinding: a soldier walking away from the point didn't turn and go there"
   rts_check pf_enemy "^sandbox:   [0-9A-F]{4} x= 158[0-9] y= 296 unit=0008 .*state=4001.* E$" "pathfinding: the king didn't fight the enemy on his way"
   rts_check pf_enemy "^rts: leader 091D at 141[1-5] 296," "pathfinding: the king didn't go on to the point after the fight"
-  rts_check pf_barrels "^rts units: 1A8D@113[0-9] 1ACB@113[0-9] 0ACF@113[0-9] 091D" "builders: with barrels placed on the hole they didn't fill it and cross it"
-  rts_check pf_barrels "^rts orders: 0" "builders: (the barrels' order should be over)"
-  rts_check pf_barrels "^sandbox: 7E0719: 0000" "builders: the barrels action is still on after crossing"
+  rts_check pf_barrels "^sandbox:  360 #%%#$" "builders: with barrels placed on the hole they didn't fill it (a barrel a column)"
+  rts_check pf_barrels "^sandbox: 7E0719: 0000" "builders: the barrels action is still on after the hole was filled"
+  rts_check pf_barrels "^sandbox: +1A8D x= +11[67][0-9] .*move=0002" "builders: the troop didn't halt at the hole's edge once it was filled"
+  rts_check pf_barrels "^rts units: 1A8D@113[0-9] 1ACB@113[0-9] 0ACF@113[0-9] 091D" "builders: the troop didn't cross the filled hole when ordered"
+  rts_check pf_barrels "^rts orders: 0" "builders: (the order across should be over)"
   rts_check pf_barrels "^build: placing 0$" "builders: the barrels' ghost stayed after the hole was filled"
-  rts_check barrels_ghost "^build: placing 4 at 1176 344 ok target 143-144 row 43 side -1 far 142 45" "builders: the barrels' ghost isn't on the hole at x 1144, the troop coming from the right"
+  rts_check barrels_ghost "^build: placing 4 at 1176 344 ok target 143-144 row 45 side -1 barrels 2 .* tops 45 45$" "builders: the barrels' ghost isn't on the hole at x 1144 (2 barrels), the troop coming from the right"
   rts_check barrels_none "^build: placing 4 .* no$" "builders: the barrels' ghost isn't red away from a hole"
   rts_check pf_no_barrels "^sandbox: order: 1995 to 1100 344 refused" "pathfinding: builders without barrels were ordered over the hole"
   rts_check sandbox_pole "^sandbox: pole 2 at 1830 328" "sandbox: the pole wasn't added"
@@ -466,15 +478,25 @@ if [ "$mode" != "--quick" ]; then
   rts_check pf_pipe "^rts units: 091D@109[0-9]\\b" "pathfinding: the king ordered through the snake pipe didn't come out and walk to the point"
   rts_check pf_pipe "^rts orders: 0" "pathfinding: the order through the snake pipe didn't finish"
   rts_check pf_pipe_exit "^rts units: 091D@1056\\b" "pipes: a unit coming out of a snake pipe wasn't halted there"
-  for t in pf_stack stack_build; do
-    rts_check $t "^rts units: .*1539@19[0-9] 0FA7@19[0-9] 09D7@19[0-9]" "barrels: the builders didn't get down the dome's drop onto the stacked barrels ($t)"
+  rts_check pf_stack "^rts units: .*1539@19[0-9] 0FA7@19[0-9] 09D7@19[0-9]" "barrels: the builders didn't get down the dome's drop onto the stacked barrels"
+  for t in pf_stack stack_build stack_touch_tap; do
     rts_check $t "^sandbox:  232 \\.%\\.$" "barrels: no barrel stacked at x 184 y 232 ($t)"
     rts_check $t "^sandbox:  240 \\.%\\.$" "barrels: no barrel stacked at x 184 y 240 ($t)"
     rts_check $t "^sandbox: 7E0719: 0000" "barrels: the action is still on after the stack ($t)"
-    rts_check $t "^rts orders: 0" "barrels: the order down the stack didn't finish ($t)"
   done
-  rts_check stack_ghost "^build: placing 4 at 160 176 ok target 23-23 row 24 side 1 far 24 31 .* stack 2 top 29" "barrels: the ghost isn't on the dome's drop (2 barrels, top row 29)"
+  for t in stack_build stack_touch_tap; do
+    rts_check $t "^sandbox:  216 \\.%#$" "barrels: the 4 barrels chosen don't reach the middle floor (row 27, $t)"
+    rts_check $t "^sandbox:  208 \\.\\.\\.$" "barrels: more than the 4 barrels chosen ($t)"
+  done
+  rts_check pf_stack "^rts orders: 0" "barrels: the order down the stack didn't finish"
+  rts_check stack_ghost "^build: placing 4 at 160 176 ok target 23-23 row 24 side 1 barrels 2 .* tops 29$" "barrels: the ghost isn't on the dome's drop (2 barrels, top row 29)"
+  rts_check stack_drag "^build: placing 4 at 160 176 ok target 23-23 row 24 side 1 barrels 4 .* tops 27$" "barrels: dragged up to row 27 the ghost isn't 4 barrels"
+  rts_check stack_touch "^build: placing 4 at 160 176 ok target 23-23 row 24 side 1 barrels 4 .* tops 27$" "barrels: a touch drag up to row 27 didn't choose 4 barrels"
+  rts_check stack_touch "^rts: leader .* camera 0 90 " "barrels: the touch drag choosing them scrolled the view"
+  rts_check stack_build "^sandbox: +09D7 x= +15[0-9] y= +176 .*move=0002" "barrels: the last builder didn't halt on the roof after the 4 barrels"
+  rts_check stack_build "^rts units: 09D7@22[6-9]\\b" "barrels: the builder ordered past the 4 barrels didn't reach the bottom floor by the pipe"
   rts_check stack_build "^build: placing 0$" "barrels: the ghost stayed after the stack"
+  rts_check stack_touch_tap "^build: placing 0$" "barrels: the touch tap on the chosen barrels didn't place them"
   rts_check info_troop "^info: troops 5/5@189,114; [1-9][0-9]* health bars; minimap 256x57 from 0" "unit info: no 5/5 over the builders' head, or no health bars or minimap"
   rts_check info_hurt "^info: troops 4/5@" "unit info: the builders' size didn't go to 4/5 when one died"
   rts_check info_hurt "health bars.* 85@" "unit info: a builder at 1 of 3 health has no bar at a third"

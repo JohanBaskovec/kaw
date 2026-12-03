@@ -130,6 +130,9 @@ bool kaw_build_action(Snes *s, uint16_t g, uint16_t box);
 bool kaw_build_placing(void);
 void kaw_build_pointer(Snes *s, int wx, int wy, bool inside);
 void kaw_build_click(Snes *s, int wx, int wy);
+void kaw_build_press(Snes *s, int wx, int wy, bool drag);          /* the left button pressed on the map while placing (drag: a touch drag's start) */
+void kaw_build_release(Snes *s, int wx, int wy);                    /* ... let go (the barrels' drag ends) */
+bool kaw_build_drags(void);                                         /* placing the barrels: a drag chooses them (a touch drag doesn't scroll) */
 void kaw_build_cancel(void);
 void kaw_build_step(Snes *s);
 void kaw_build_reset(void);

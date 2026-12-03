@@ -118,7 +118,7 @@ void kaw_rts_input(Snes *s, bool on, double fx, double fy, double fw, bool insid
   R.on = true;
   R.pressed |= buttons & ~R.held;
   R.keys_pressed |= keys & ~R.keys;
-  if ((buttons & KAW_RTS_MIDDLE) && (R.held & KAW_RTS_MIDDLE)) {
+  if ((buttons & KAW_RTS_MIDDLE) && (R.held & KAW_RTS_MIDDLE) && !(kaw_build_drags() && !inside)) {   /* (a touch drag choosing the barrels: no scrolling) */
     R.drag_x += fx - R.last_fx;
     R.drag_y += fy - R.last_fy;
   }
@@ -915,9 +915,15 @@ void kaw_rts_frame(Snes *s) {
     int x = sx16(m16(s, M_X)) + pcx;
     int y = sx16(m16(s, M_Y)) + pcy;
     kaw_build_pointer(s, x, y, R.inside);
-    if (kaw_build_placing() && (R.pressed & KAW_RTS_LEFT)) kaw_build_click(s, x, y);   /* (builders placing what they build: build.c) */
-    else if (kaw_build_placing() && (R.pressed & KAW_RTS_RIGHT)) kaw_build_cancel();
-    else if (R.pressed & KAW_RTS_LEFT) select_at(s, x, y);
+    if (kaw_build_placing()) {                              /* (builders placing what they build: build.c) */
+      int drag = kaw_build_drags() && !R.inside ? KAW_RTS_MIDDLE : 0;   /* (touch: a drag chooses the barrels) */
+      if (R.pressed & KAW_RTS_RIGHT) kaw_build_cancel();
+      else {
+        if (R.pressed & KAW_RTS_LEFT) kaw_build_press(s, x, y, false);
+        else if (R.pressed & drag) kaw_build_press(s, x, y, true);
+        if (!(R.held & (KAW_RTS_LEFT | drag))) kaw_build_release(s, x, y);
+      }
+    } else if (R.pressed & KAW_RTS_LEFT) select_at(s, x, y);
     else if (R.pressed & KAW_RTS_RIGHT) order_to(s, x, y);
     else if ((R.held & KAW_RTS_RIGHT) && R.aim_unit && R.aim_unit == dp_get(s, DP_LEADER) && catapult_builder(s, R.aim_unit)) {
       R.aim_held++;                                         /* (held: the aim repeats, following the pointer) */
