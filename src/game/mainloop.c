@@ -633,3 +633,173 @@ void kaw_pause_brighten(Snes *s) {                           /* 0E:93E6 (after a
   nat_setp(s, FLAG_C, c->a >= 0x000F); nat_nz16(s, (uint16_t)(c->a - 0x000F));
   jump_to(s, c->a == 0x000F ? 0x0E93F3 : 0x0E93EF);
 }
+
+/* ---- The frame waits: `lda $aa : beq *` or `lda $aa : cmp #n : bcc *` ----
+ *
+ * The main code waits for the VBlank handler to count frames in dp $AA. One
+ * native runs all these loops: it reads the counter and, until it's there,
+ * lets emulated time pass (the loop's own cycles per pass) up to the end of
+ * the current scanline, then leaves at the loop so line events, the NMI and
+ * the frame go on as usual; once the count has come it leaves at the loop's
+ * exit, registers and flags as the loop leaves them. Under verify it does
+ * one pass, as far as the original goes, and only the pass that leaves is
+ * verified (a guard). Exec hooks at a loop (the editor's,
+ * the sandbox's at 0E:822F) still run at each dispatch, and exactly one of
+ * those sees the count arrived. */
+typedef struct { uint32_t addr; uint16_t n; uint8_t m8; } FrameWait;   /* n = 0: the beq form; m8: cmp #n is 8-bit */
+static const FrameWait frame_waits[] = {
+  { 0x04B335, 0, 0 }, { 0x04B51D, 2, 0 }, { 0x04B549, 2, 0 }, { 0x04B625, 0, 0 },
+  { 0x0DE3BA, 0, 0 }, { 0x0DE459, 4, 0 }, { 0x0DE469, 0, 0 }, { 0x0DEC0B, 0, 0 }, { 0x0DEC66, 0, 0 },
+  { 0x0DF750, 0, 0 },
+  { 0x0E822F, 1, 0 }, { 0x0E8273, 2, 0 }, { 0x0E828D, 2, 0 }, { 0x0E82BD, 5, 0 },
+  { 0x0E93B5, 2, 0 }, { 0x0E93C7, 2, 0 }, { 0x0E93DF, 2, 0 },
+  { 0x0EBC6C, 10, 1 },
+  { 0x0EE50D, 1, 0 }, { 0x0EE577, 2, 0 }, { 0x0EE953, 0, 0 }, { 0x0EEF84, 3, 0 },
+};
+enum { WAIT_PASS_BEQ = 54, WAIT_PASS_CMP = 78, WAIT_PASS_CMP8 = 62 };   /* master cycles per pass (slow ROM, WRAM) */
+static uint16_t wait_len(const FrameWait *w) { return w->n ? (w->m8 ? 6 : 7) : 4; }   /* the loop's bytes */
+
+void kaw_frame_wait(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint32_t at = ((uint32_t)c->pb << 16) | c->pc;
+  const FrameWait *w = NULL;
+  for (size_t i = 0; i < sizeof frame_waits / sizeof frame_waits[0]; i++)
+    if (frame_waits[i].addr == at) { w = &frame_waits[i]; break; }
+  if (!w) return;                                            /* (not registered here) */
+  bool once = s->native_mode == SNES_NATIVE_VERIFY, m8 = c->p & FLAG_M;
+  uint64_t deadline = s->line_start + MASTER_PER_LINE;
+  for (;;) {
+    uint16_t v = m8 ? nat_r8(s, (uint16_t)(c->d + DP_VBLANK_COUNT)) : dp_get(s, DP_VBLANK_COUNT);
+    bool done;
+    if (m8) {
+      c->a = (uint16_t)((c->a & 0xFF00) | v);
+      if (w->n) { nat_setp(s, FLAG_C, v >= w->n); nat_nz8(s, (uint8_t)(v - w->n)); done = v >= w->n; }
+      else { nat_nz8(s, (uint8_t)v); done = v != 0; }
+    } else {
+      c->a = v;
+      if (w->n) { nat_setp(s, FLAG_C, v >= w->n); nat_nz16(s, (uint16_t)(v - w->n)); done = v >= w->n; }
+      else { nat_nz16(s, v); done = v != 0; }
+    }
+    nat_charge(s, w->n ? (w->m8 ? WAIT_PASS_CMP8 : WAIT_PASS_CMP) : WAIT_PASS_BEQ);
+    if (done) { c->pc = (uint16_t)(c->pc + wait_len(w)); return; }
+    if (once || s->master >= deadline) return;
+  }
+}
+
+/* the guard: under verify only the pass that leaves (one a wait; the other
+ * passes are the original's, one lda / cmp / branch each) */
+static bool frame_wait_done(Snes *s) {
+  if (s->native_mode != SNES_NATIVE_VERIFY) return true;
+  uint32_t at = ((uint32_t)s->cpu.pb << 16) | s->cpu.pc;
+  for (size_t i = 0; i < sizeof frame_waits / sizeof frame_waits[0]; i++)
+    if (frame_waits[i].addr == at) {
+      uint16_t v = (s->cpu.p & FLAG_M) ? nat_r8(s, (uint16_t)(s->cpu.d + DP_VBLANK_COUNT)) : dp_get(s, DP_VBLANK_COUNT);
+      if (s->cpu.p & FLAG_M) v &= 0xFF;
+      return frame_waits[i].n ? v >= frame_waits[i].n : v != 0;
+    }
+  return false;
+}
+
+void kaw_frame_waits_install(Snes *s) {
+  for (size_t i = 0; i < sizeof frame_waits / sizeof frame_waits[0]; i++) {
+    uint32_t exits[2] = { frame_waits[i].addr, frame_waits[i].addr + wait_len(&frame_waits[i]) };
+    snes_set_native_jump(s, frame_waits[i].addr, kaw_frame_wait, "frame_wait", 0, exits, 2);
+    snes_set_native_guard(s, frame_waits[i].addr, frame_wait_done);
+  }
+}
+
+/* 0E:8294: the gameplay loop's end (a level left: 7F:6465 set), after each
+ * two-frame wait (0E:828D): the screen dims one step; at 0 the VBlank
+ * handler $8051, 00:0799 / 079B cleared, colour math windows and HDMA off,
+ * forced blank, then the 5-frame wait (0E:82BD); after it (0E:82C4) NMI and
+ * auto-joypad off (a 16-bit store: $4201 too), 0D:E198, and the loop's rtl */
+void kaw_gameplay_fade_out(Snes *s) {                        /* 0E:8294 (after the wait) */
+  Cpu *c = &s->cpu;
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  uint16_t b = (uint16_t)(dp_get(s, DP_BRIGHTNESS) - 1);
+  dp_set(s, DP_BRIGHTNESS, b); nat_nz16(s, b);
+  if (b) { jump_to(s, 0x0E828D); return; }
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  c->a = 0x8051; dp_set(s, DP_VBLANK, c->a);
+  c->a = 0; nat_w16(s, 0x000799, 0); nat_w16(s, 0x00079B, 0);
+  c->p |= FLAG_M;                                            /* sep #$20 */
+  nat_w8(s, 0x00212E, 0); nat_w8(s, 0x00420C, 0);
+  c->a = 0x0080; nat_w8(s, 0x002100, 0x80); nat_nz8(s, 0x80);
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  jump_to(s, 0x0E82BD);
+}
+void kaw_gameplay_end(Snes *s) {                             /* 0E:82C4 (after the wait; rtl) */
+  nat_w16(s, 0x004200, 0);
+  s->cpu.p &= (uint8_t)~FLAG_M;                              /* rep #$20 */
+  nat_call_long(s, 0x0DE198);
+  nat_rtl(s);
+}
+
+/* ---- The game's start (0E:8000, once from the reset handler) ----
+ *
+ * After the sound data and driver (0E:BF8F, left to the original: it waits
+ * on the APU): sound and unit state set up (7F:65E7..65FF, 00:07D1,
+ * 0D:EAC1, 0D:E198, 0D:F039), then a delay of $FA00 passes of `nop : nop :
+ * inx : cpx #$fa00 : bne` (88 master cycles a pass, about 16 frames) for
+ * the sound driver to start, then command $10 to APU port 0. The delay is a
+ * wait like the frame waits: it lets time pass to the end of the scanline
+ * and leaves at the loop (X = the pass) so the frame goes on; under verify
+ * one pass, and only the last pass is verified (a guard). */
+void kaw_boot_setup(Snes *s) {                               /* 0E:8004, to 0E:803C */
+  Cpu *c = &s->cpu;
+  nat_w16(s, 0x7F65E9, 0x007F);
+  nat_w16(s, 0x7F65E7, 0x0001);
+  nat_w16(s, 0x7F65F9, 0); nat_w16(s, 0x0007D1, 0); nat_w16(s, 0x7F65EB, 0);
+  nat_w16(s, 0x7F65FF, 0); nat_w16(s, 0x7F65ED, 0); nat_w16(s, 0x7F65EF, 0);
+  c->a = 0; nat_nz16(s, 0);
+  nat_call_long(s, 0x0DEAC1);
+  nat_call_long(s, 0x0DE198);
+  nat_call_long(s, 0x0DF039);
+  c->x = 0; nat_nz16(s, 0);
+  jump_to(s, 0x0E803C);
+}
+
+enum { BOOT_DELAY_PASS = 88, BOOT_DELAY_LAST = 82, BOOT_DELAY_N = 0xFA00 };
+void kaw_boot_delay(Snes *s) {                               /* 0E:803C, to 0E:804E */
+  Cpu *c = &s->cpu;
+  bool once = s->native_mode == SNES_NATIVE_VERIFY;
+  uint64_t deadline = s->line_start + MASTER_PER_LINE;
+  for (;;) {
+    c->x = (uint16_t)(c->x + 1);
+    nat_setp(s, FLAG_C, c->x >= BOOT_DELAY_N); nat_nz16(s, (uint16_t)(c->x - BOOT_DELAY_N));
+    if (c->x == BOOT_DELAY_N) {
+      nat_charge(s, BOOT_DELAY_LAST);
+      c->p |= FLAG_M;                                        /* sep #$20 */
+      c->a = (uint16_t)((c->a & 0xFF00) | 0x10); nat_nz8(s, 0x10);
+      nat_w8(s, 0x002140, 0x10);
+      c->p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
+      jump_to(s, 0x0E804E);
+      return;
+    }
+    nat_charge(s, BOOT_DELAY_PASS);
+    if (once || s->master >= deadline) return;
+  }
+}
+static bool boot_delay_last(Snes *s) {
+  return s->native_mode != SNES_NATIVE_VERIFY || s->cpu.x == BOOT_DELAY_N - 1;
+}
+
+/* 0D:F039 (jsl): 7F:641B..642A (16 bytes) = 1 */
+void kaw_flags_641b_init(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p |= FLAG_M;                                            /* sep #$20 */
+  for (uint16_t x = 0; x < 0x10; x++) nat_w8(s, 0x7F641Bu + x, 1);
+  c->a = (uint16_t)((c->a & 0xFF00) | 1);
+  c->x = 0x0010; nat_setp(s, FLAG_C, true); nat_nz16(s, 0);  /* (cpx #$0010 : bne) */
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  nat_rtl(s);
+}
+
+void kaw_boot_install(Snes *s) {
+  static const uint32_t setup_ex[] = { 0x0E803C }, delay_ex[] = { 0x0E803C, 0x0E804E };
+  snes_set_native_jump(s, 0x0E8004, kaw_boot_setup, "boot_setup", 0, setup_ex, 1);
+  snes_set_native_jump(s, 0x0E803C, kaw_boot_delay, "boot_delay", 0, delay_ex, 2);
+  snes_set_native_guard(s, 0x0E803C, boot_delay_last);
+  snes_set_native(s, 0x0DF039, kaw_flags_641b_init, "flags_641b_init", SNES_NATIVE_RTL);
+}

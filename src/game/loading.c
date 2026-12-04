@@ -891,3 +891,181 @@ void kaw_text_screen_end(Snes *s) {                          /* 0D:EC32 (after t
   s->cpu.a = 0x8051; dp_set(s, DP_VBLANK, 0x8051); nat_nz16(s, 0x8051);
   nat_rtl(s);
 }
+
+/* 0E:BC3B (jsl): a level's display starts: DMA, HDMA and NMI off, its
+ * windows (04:D2C5), the VBlank handler $8051, its HDMA channels (03:F706
+ * by level) kept in dp $08, the screen at brightness 0 (dp $96), NMI on
+ * with auto-joypad, dp $AA = 0; then the 10-frame wait (0E:BC6C, a frame
+ * wait), and 0E:BC72 turns those HDMA channels on and returns (rtl). */
+void kaw_level_display_start(Snes *s) {                      /* 0E:BC3B */
+  Cpu *c = &s->cpu;
+  c->p |= FLAG_M;                                            /* sep #$20 */
+  nat_w8(s, 0x00420B, 0); nat_w8(s, 0x00420C, 0); nat_w8(s, 0x004200, 0);
+  nat_call_long(s, 0x04D2C5);
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  dp_set(s, DP_VBLANK, 0x8051);
+  c->x = (uint16_t)((dp_get(s, DP_LEVEL) - 1) << 1);
+  uint16_t ch = nat_r16(s, 0x03F706u + c->x);
+  dp_set(s, 0x08, ch);
+  c->p |= FLAG_M;                                            /* sep #$20 */
+  nat_w8(s, 0x002100, 0); nat_w8(s, (uint16_t)(c->d + 0x96), 0);
+  nat_w8(s, 0x004200, 0x81);
+  c->a = (uint16_t)((ch & 0xFF00) | 0x81); nat_nz8(s, 0x81);
+  nat_w8(s, (uint16_t)(c->d + DP_VBLANK_COUNT), 0);
+  jump_to(s, 0x0EBC6C);
+}
+void kaw_level_display_on(Snes *s) {                         /* 0E:BC72 */
+  Cpu *c = &s->cpu;
+  uint8_t v = nat_r8(s, (uint16_t)(c->d + 0x08));
+  c->a = (uint16_t)((c->a & 0xFF00) | v); nat_nz8(s, v);
+  nat_w8(s, 0x00420C, v);
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  nat_rtl(s);
+}
+
+/* 0E:BF95 / 0E:BFA4 (in 0E:BF8F): banks 05 and 06 (64 KB of sound data)
+ * copied to 7E:2000 and 7E:A000, a word at a time from the top (X = $8000
+ * down to 0; at $8000 the source is low WRAM, and the second copy's last
+ * word goes to 7F:2000). The copies take about 13 frames each: like the
+ * frame waits, a pass charges the loop's time (146 master cycles; 140 for
+ * the last) and the native leaves at the loop at the end of the scanline;
+ * under verify one pass, only the last one verified (a guard). Ends with
+ * X = $FFFE, A = the last word, N set (dex : bpl). */
+enum { COPY_PASS = 146, COPY_LAST = 140 };
+static void copy_sound_bank(Snes *s, uint32_t src, uint32_t dst, uint16_t loop, uint16_t done_pc) {
+  Cpu *c = &s->cpu;
+  bool once = s->native_mode == SNES_NATIVE_VERIFY;
+  uint64_t deadline = s->line_start + MASTER_PER_LINE;
+  for (;;) {
+    c->a = nat_r16(s, src + c->x);
+    nat_set_wram16(s, dst + c->x, c->a);                     /* (x = $8000: 7E:A000 / 7F:2000) */
+    c->x = (uint16_t)(c->x - 2); nat_nz16(s, c->x);
+    if (c->x & 0x8000) { nat_charge(s, COPY_LAST); c->pc = done_pc; return; }
+    nat_charge(s, COPY_PASS);
+    if (once || s->master >= deadline) { c->pc = loop; return; }
+  }
+}
+void kaw_copy_sound_data_1(Snes *s) { copy_sound_bank(s, 0x058000, 0x2000, 0xBF95, 0xBFA1); }   /* 0E:BF95 */
+void kaw_copy_sound_data_2(Snes *s) { copy_sound_bank(s, 0x068000, 0xA000, 0xBFA4, 0xBFB0); }   /* 0E:BFA4 */
+static bool copy_last_pass(Snes *s) { return s->native_mode != SNES_NATIVE_VERIFY || s->cpu.x == 0; }
+void kaw_copy_sound_data_install(Snes *s) {
+  static const uint32_t ex1[] = { 0x0EBF95, 0x0EBFA1 }, ex2[] = { 0x0EBFA4, 0x0EBFB0 };
+  snes_set_native_jump(s, 0x0EBF95, kaw_copy_sound_data_1, "copy_sound_data", 0, ex1, 2);
+  snes_set_native_guard(s, 0x0EBF95, copy_last_pass);
+  snes_set_native_jump(s, 0x0EBFA4, kaw_copy_sound_data_2, "copy_sound_data_2", 0, ex2, 2);
+  snes_set_native_guard(s, 0x0EBFA4, copy_last_pass);
+}
+
+/* 04:B660 (jsr): the screen script's cursor + (A & $FF); dp $08 = that
+ * step, A = the new cursor (the caller's plp restores the flags) */
+static void script_skip(Snes *s, uint16_t n) {
+  dp_set(s, 0x08, n);
+  s->cpu.a = (uint16_t)(wram_get(s, W_SCRIPT_CURSOR) + n);
+  wram_set(s, W_SCRIPT_CURSOR, s->cpu.a);
+}
+
+/* 04:B67D (jsr, a screen script step; X = the cursor): the palette, 511
+ * bytes from the 24-bit pointer at 0B:D9EC + X (dp $08..$0A), to CGRAM
+ * from colour 0; Y = $01FF; next step (+6). Flags restored (plp). */
+void kaw_screen_palette(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint8_t p = c->p;
+  dp_set(s, 0x08, nat_r16(s, 0x0BD9EC + c->x));
+  dp_set(s, 0x0A, nat_r16(s, 0x0BD9EE + c->x));
+  uint32_t src = ((uint32_t)nat_r8(s, (uint16_t)(c->d + 0x0A)) << 16) | dp_get(s, 0x08);
+  nat_w8(s, 0x2121, 0); nat_w8(s, 0x2121, 0);
+  for (uint16_t y = 0; y != 0x01FF; y++) nat_w8(s, 0x2122, nat_r8(s, (src + y) & 0xFFFFFF));
+  c->y = 0x01FF;
+  script_skip(s, 6);
+  c->p = p;
+  nat_rts(s);
+}
+
+/* 04:B6AE (jsr, a screen script step): the VRAM address (0B:D9EC + X);
+ * next step (+4). Flags restored. */
+void kaw_screen_vram_address(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint8_t p = c->p;
+  nat_w16(s, 0x2116, nat_r16(s, 0x0BD9EC + c->x));
+  script_skip(s, 4);
+  c->p = p;
+  nat_rts(s);
+}
+
+/* 04:B798 (jsr, a screen script step): a call: the step after this one
+ * pushed on the script's return stack (7F:657F, 7F:657D its top, 20
+ * entries), the cursor to the operand (0B:D9EC + X). A full stack (never
+ * seen: original from 04:B7CA) stops the game with a red screen. Flags
+ * restored. */
+void kaw_screen_call(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint8_t p = c->p;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* (after php) rep #$30 */
+  uint16_t to = nat_r16(s, 0x0BD9EC + c->x);
+  dp_set(s, 0x0A, to);
+  uint16_t back = (uint16_t)(wram_get(s, W_SCRIPT_CURSOR) + 4);
+  dp_set(s, 0x08, back);
+  c->x = wram_get(s, W7F(0x657D));
+  wram_set(s, W7F(0x657F) + c->x, back);
+  c->a = (uint16_t)(c->x + 2);
+  if (c->a == 0x0028) {                                      /* (never seen: original) */
+    nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_N, false);
+    c->pc = 0xB7CA;
+    return;
+  }
+  wram_set(s, W7F(0x657D), c->a);
+  c->a = to;
+  wram_set(s, W_SCRIPT_CURSOR, to);
+  c->p = p;
+  nat_rts(s);
+}
+
+/* 0D:E333 (jsl): the level's palette: 511 bytes from the 24-bit pointer at
+ * 03:F38C / 03:F3CC by level (dp $08..$0A), to CGRAM from colour 0 */
+void kaw_level_palette(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  c->x = (uint16_t)((dp_get(s, DP_LEVEL) - 1) << 1);
+  dp_set(s, 0x08, nat_r16(s, 0x03F38Cu + c->x));
+  uint16_t hi = nat_r16(s, 0x03F3CCu + c->x);
+  dp_set(s, 0x0A, hi);
+  uint32_t src = ((uint32_t)(hi & 0xFF) << 16) | dp_get(s, 0x08);
+  nat_w8(s, 0x2121, 0); nat_w8(s, 0x2121, 0);
+  uint8_t v = 0;
+  for (uint16_t y = 0; y != 0x01FF; y++) { v = nat_r8(s, (src + y) & 0xFFFFFF); nat_w8(s, 0x2122, v); }
+  c->a = (uint16_t)((hi & 0xFF00) | v);
+  c->y = 0x01FF;
+  nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_N, false);   /* cpy #$01ff */
+  nat_rtl(s);
+}
+
+/* 0D:EF9C (jsl): four blocks of $120 bytes at 7F:E70B + (00:F59A + 4..10),
+ * each from 02:FEB9, or (its bit in 7F:6559 set; never seen: original
+ * from 0D:EFB4) from 04:8706 */
+void kaw_unit_blocks_init(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  r->s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                /* rep #$30 */
+  op_lda(r, 0x0001); op_ldx(r, 0x0004); op_ldy(r, 0x0000);
+  do {
+    op_push16(r, r->y);                                      /* phy */
+    wr_dp(r, 0x0A, r->x);
+    wr_dp(r, 0x08, r->a);
+    op_lda(r, nat_r16(s, 0x7F6559)); op_and(r, rd_dp(r, 0x08));
+    if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xEFB4; return; }   /* (never seen: original) */
+    op_lda(r, rd_long(r, 0x00F59A, r->x)); op_tax(r);       /* 0D:EFCB */
+    for (op_ldy(r, 0); ; ) {
+      op_lda(r, rd_long(r, 0x02FEB9, r->y));
+      nat_set_wram16(s, 0x1E70Bu + r->x, r->a);
+      r->x = (uint16_t)(r->x + 2); r->y = (uint16_t)(r->y + 2);
+      op_cmp_v(r, r->y, 0x0120);
+      if (f_z(r)) break;
+    }
+    op_ldx(r, rd_dp(r, 0x0A)); r->x = (uint16_t)(r->x + 2);
+    op_lda(r, rd_dp(r, 0x08)); nat_setp(s, FLAG_C, r->a & 0x8000); op_lda(r, (uint16_t)(r->a << 1));
+    op_ldy(r, op_pull16(r));                                 /* ply */
+    r->y = (uint16_t)(r->y + 1);
+    op_cmp_v(r, r->y, 0x0004);
+  } while (!f_z(r));
+  regs_leave(r);
+  nat_rtl(s);
+}

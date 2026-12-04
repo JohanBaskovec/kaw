@@ -543,3 +543,92 @@ void kaw_boss21_cycle(Snes *s) {
   if (f_z(r)) { op_lda(r, 0x0001); nat_w16(s, 0x00079B, r->a); }
   leave_to(r, NEXT);
 }
+
+/* 0E:F192 / 0E:F1DB: two of the bosses' script actions (level 4): the head
+ * held (bit 1 of $0E) and the parts at 7E:0771 / 0777 stopped; or the head
+ * moving right ($91D5 / 65536 a frame, facing right, bit 1 cleared) with
+ * those parts animated (parts $202A / $20D0, step $20). Then ldx $59 : rts
+ * (0E:F083) for the script's jsr. */
+void kaw_boss_hold(Snes *s) {                                /* 0E:F192 */
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0002); wr_f(r, r->x, 0x0E, r->a);
+  op_ldx(r, rd_abs(r, 0x0771, 0)); wr_f(r, r->x, 0x2A, 0);
+  op_ldx(r, rd_abs(r, 0x0777, 0)); wr_f(r, r->x, 0x2A, 0);
+  op_ldx(r, rd_dp(r, 0x59));
+  regs_leave(r); nat_rts(s);
+}
+void kaw_boss_go_right(Snes *s) {                            /* 0E:F1DB */
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, 0x91D5); wr_f(r, r->x, 0x16, r->a);
+  wr_f(r, r->x, 0x14, 0);
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0xFFFD); wr_f(r, r->x, 0x0E, r->a);
+  op_lda(r, rd_f(r, r->x, 0x22)); op_ora(r, 0x4000); wr_f(r, r->x, 0x22, r->a);
+  op_ldx(r, rd_abs(r, 0x0771, 0));
+  op_lda(r, 0x202A); wr_f(r, r->x, 0x2E, r->a);
+  op_lda(r, 0x0020); wr_f(r, r->x, 0x2A, r->a);
+  op_ldx(r, rd_abs(r, 0x0777, 0));
+  op_lda(r, 0x20D0); wr_f(r, r->x, 0x2E, r->a);
+  op_lda(r, 0x0020); wr_f(r, r->x, 0x2A, r->a);
+  op_ldx(r, rd_dp(r, 0x59));
+  regs_leave(r); nat_rts(s);
+}
+
+/* 0E:F6A0 / 0E:F6EA: script actions: when state bits $0A are set, the head
+ * moves left at full speed (VX = -1, facing left) or right (VX = 1, facing
+ * right), and the parts in the state's bits $02 / $04 / $08 animate (step
+ * $20): 0773 / 0775 / 0777 going left, the same parts for bits $04 / $08 /
+ * $02 going right. 0E:F731: the head stopped, those parts too. Then
+ * 0E:F083 (ldx $59 : rts) for the script's jsr. */
+static bool state_bit(Regs *r, uint16_t bit) {
+  op_lda(r, rd_abs(r, 0x078F, 0)); op_and(r, bit); return !f_z(r);
+}
+static void boss_walk(Snes *s, bool right) {
+  Regs rr = regs_enter(s), *r = &rr;
+  static const uint16_t left_bits[3] = { 0x0002, 0x0004, 0x0008 }, right_bits[3] = { 0x0004, 0x0008, 0x0002 };
+  static const uint16_t parts[3] = { 0x0773, 0x0775, 0x0777 };
+  if (state_bit(r, 0x000A)) {
+    if (right) op_lda(r, 0x0001); else { op_lda(r, 0x8000); op_lda(r, 0xFFFF); }
+    wr_f(r, r->x, 0x14, r->a);
+    op_lda(r, rd_f(r, r->x, 0x22));
+    if (right) op_ora(r, 0x4000); else op_and(r, 0xBFFF);
+    wr_f(r, r->x, 0x22, r->a);
+    for (int i = 0; i < 3; i++)
+      if (state_bit(r, right ? right_bits[i] : left_bits[i])) {
+        part(r, parts[i]); op_lda(r, 0x0020); wr_f(r, r->x, 0x2A, r->a);
+      }
+  }
+  op_ldx(r, rd_dp(r, 0x59));
+  regs_leave(r); nat_rts(s);
+}
+void kaw_boss_walk_left(Snes *s) { boss_walk(s, false); }    /* 0E:F6A0 */
+void kaw_boss_walk_right(Snes *s) { boss_walk(s, true); }    /* 0E:F6EA */
+void kaw_boss_stop(Snes *s) {                                /* 0E:F731 */
+  Regs rr = regs_enter(s), *r = &rr;
+  static const uint16_t bits[3] = { 0x0002, 0x0004, 0x0008 }, parts[3] = { 0x0773, 0x0775, 0x0777 };
+  wr_f(r, r->x, 0x14, 0); wr_f(r, r->x, 0x16, 0);
+  for (int i = 0; i < 3; i++)
+    if (state_bit(r, bits[i])) { part(r, parts[i]); wr_f(r, r->x, 0x2A, 0); }
+  op_ldx(r, rd_dp(r, 0x59));
+  regs_leave(r); nat_rts(s);
+}
+
+/* 0E:FB47 (jsr): a spark (object kind $0644) at dp $45, $47, moving dp $08,
+ * $0A pixels a frame. No free slot (never seen): original. */
+void kaw_spark(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_ldx(r, 0x0644); jsr_keep(r, 0xBD56);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (f_z(r)) { regs_leave(r); s->cpu.pc = 0xFB52; return; }
+  op_lda(r, rd_dp(r, 0x45)); wr_f(r, r->x, 0x00, r->a);
+  op_lda(r, rd_dp(r, 0x47)); wr_f(r, r->x, 0x04, r->a);
+  wr_f(r, r->x, 0x02, 0); wr_f(r, r->x, 0x06, 0);
+  op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x14, r->a); wr_f(r, r->x, 0x16, 0);
+  op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x18, r->a); wr_f(r, r->x, 0x1A, 0);
+  op_lda(r, 0x8000); wr_f(r, r->x, 0x08, r->a);
+  op_lda(r, 0x0002); wr_f(r, r->x, 0x26, r->a);
+  wr_f(r, r->x, 0x30, 0); wr_f(r, r->x, 0x1E, 0);
+  op_lda(r, 0x0250); wr_f(r, r->x, 0x0E, r->a);
+  wr_f(r, r->x, 0x3C, 0); wr_f(r, r->x, 0x12, 0);
+  op_lda(r, 0xFFFF); wr_f(r, r->x, 0x20, r->a);
+  regs_leave(r); nat_rts(s);
+}

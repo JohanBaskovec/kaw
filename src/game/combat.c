@@ -440,6 +440,46 @@ static bool pair_pick_up(Regs *r) {
   return true;
 }
 
+/* 0E:C581: an object of kind 5 ($7B after a swap) carries the other along
+ * (the other's position + its speed) and hurts it by its strength
+ * (0E:C271); dead, the death sound (0E:9D32) */
+static bool pair_carry_hurt(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x26)); op_cmp(r, 0x0005);
+  if (!f_z(r)) jsr_keep(r, 0xC24A);
+  op_ldx(r, rd_dp(r, DP_COLL_B));
+  wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_f(r, r->x, 0x14)); wr_dp(r, 0x0A, r->a);
+  op_lda(r, rd_f(r, r->x, 0x18)); wr_dp(r, 0x0C, r->a);
+  op_ldx(r, rd_dp(r, DP_COLL_A));
+  op_lda(r, rd_f(r, r->x, 0x00)); op_clc(r); op_adc(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x00, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); op_clc(r); op_adc(r, rd_dp(r, 0x0C)); wr_f(r, r->x, 0x04, r->a);
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x3A));
+  op_ldx(r, rd_dp(r, DP_COLL_A));
+  jsr_keep(r, 0xC271);
+  if (f_n(r)) { set_sound(r, 0x9DF6); jsr_keep(r, 0x9D32); }
+  return true;
+}
+
+/* 0E:C630: like 0E:C5E7 without the chance: a unit of collision type 6
+ * ($79, low byte of $20) picks up the other (handler 0E:BA31) unless its
+ * strength is negative: that one's strength -1, the unit carries it
+ * (handler 0E:BA38, $26 = it), flags */
+static bool pair_pick_up_6(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x24)); op_cmp(r, 0xBA31);
+  if (!f_z(r)) jsr_keep(r, 0xC24A);
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); op_cmp(r, 0x0006);
+  if (!f_z(r)) return true;
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x3A));
+  if (f_n(r)) return true;
+  op_lda(r, 0xFFFF); wr_f(r, r->x, 0x3A, r->a);
+  op_ldx(r, rd_dp(r, DP_COLL_A));
+  op_lda(r, 0xBA38); wr_f(r, r->x, 0x24, r->a);
+  op_lda(r, rd_dp(r, DP_COLL_B)); wr_f(r, r->x, 0x26, r->a);
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x3FFF); wr_f(r, r->x, 0x0E, r->a);
+  op_lda(r, rd_f(r, r->x, 0x12)); op_ora(r, 0x2000); wr_f(r, r->x, 0x12, r->a);
+  return true;
+}
+
 /* 0E:C6C5: an object of kind $20 ($79 after a swap) hits the other, which
  * is hurt by its strength (0E:C271): still alive, a spark and a sound;
  * dead, two sparks and the death sound. Either way the kind-$20 object's
@@ -640,6 +680,8 @@ int kaw_pair_run(Regs *r, uint16_t h) {
     case 0xC4E8: done = pair_touch(r); break;
     case 0xC5C0: done = pair_carry(r); break;
     case 0xC5E7: done = pair_pick_up(r); break;
+    case 0xC581: done = pair_carry_hurt(r); break;
+    case 0xC630: done = pair_pick_up_6(r); break;
     case 0xC6C5: done = pair_hit3(r); break;
     case 0xC816: done = pair_treasure(r); break;
     case 0xC7A2: done = pair_roller(r); break;

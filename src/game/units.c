@@ -678,3 +678,93 @@ static void find_unit_of_type(Regs *r) {
   } while (!f_n(r));
 }
 void kaw_find_unit_of_type(Snes *s) { Regs rr = regs_enter(s), *r = &rr; find_unit_of_type(r); regs_leave(r); nat_rts(s); }
+
+/* 04:CCE5 / 04:CD23 (dp $06's table, states 3 and 2): while the VBlank job
+ * dp $90 is idle ($802E), queue an upload of $40 bytes from $9A6C to VRAM
+ * by the last entry of the list 7F:645F (count 7F:645D, by twos; its
+ * slot's 00:85B6 / 4, + $200 or + $300); job $8347. State 3 goes on to 2;
+ * state 2 drops the entry and stays (or ends, state 0, when the list is
+ * empty). Else nothing. */
+static bool list_upload(Regs *r, uint16_t dst, bool sum) {
+  op_lda(r, rd_dp(r, DP_VBLANK_JOB)); op_cmp(r, 0x802E);
+  if (!f_z(r)) return false;
+  if (sum) { op_lda(r, 0x01C0); op_clc(r); op_adc(r, 0x98AC); }   /* (= $9A6C) */
+  wr_dp(r, 0x25, 0x9A6C);
+  op_lda(r, 0x0040); wr_dp(r, 0x27, r->a);
+  uint16_t n = (uint16_t)(wram_get(r->s, W7F(0x645D)) - 2);
+  op_lda(r, wram_get(r->s, (uint32_t)(W7F(0x645F) + n)));
+  op_tax(r);
+  op_lda(r, rd_abs(r, 0x85B6, r->x));
+  op_lsr(r); op_lsr(r);
+  op_clc(r); op_adc(r, dst); wr_dp(r, 0x29, r->a);
+  op_lda(r, 0x8347); wr_dp(r, DP_VBLANK_JOB, r->a);
+  return true;
+}
+void kaw_list_upload_3(Snes *s) {                            /* 04:CCE5 */
+  Regs rr = regs_enter(s), *r = &rr;
+  if (list_upload(r, 0x0200, true)) { op_lda(r, 0x0002); wr_dp(r, 0x06, r->a); }
+  regs_leave(r); nat_rtl(s);
+}
+void kaw_list_upload_2(Snes *s) {                            /* 04:CD23 */
+  Regs rr = regs_enter(s), *r = &rr;
+  if (list_upload(r, 0x0300, false)) {
+    op_lda(r, 0x0001); wr_dp(r, 0x06, r->a);
+    op_lda(r, (uint16_t)(wram_get(s, W7F(0x645D)) - 2));
+    wram_set(s, W7F(0x645D), r->a);
+    if (!r->a) wr_dp(r, 0x06, 0);
+  }
+  regs_leave(r); nat_rtl(s);
+}
+
+/* 0E:A013 (an object's handler): the camera follows it (dp $FC = it,
+ * 7F:646F = 1) while its count ($1E) runs down; past 0, 7F:6465 = 1 (the
+ * level is left) */
+void kaw_followed_countdown(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  wr_dp(r, 0xFC, r->x);
+  op_lda(r, 0x0001); nat_w16(s, 0x7F646F, r->a);
+  uint16_t v = (uint16_t)(rd_f(r, r->x, 0x1E) - 1);
+  wr_f(r, r->x, 0x1E, v); nat_nz16(s, v);
+  if (v & 0x8000) { op_lda(r, 0x0001); nat_w16(s, 0x7F6465, r->a); }
+  regs_leave(r);
+  jump_to(s, 0x0E877D);
+}
+
+/* 04:BE8C (jsr, from the mouse code at 04:BBE3): the unit nearest the
+ * point (object 7E:1FC2's position + the camera, dp $9E / $A2) among the
+ * unit slots (7E:0739, 24 of them) other than the leader, |dx| + |dy| below
+ * 18 (dp $45 = it, or -1). Found (never seen: original from 04:BEE2), or
+ * none with bit 0 of 7E:1FBB set (never seen: original from 04:BF1F). */
+void kaw_mouse_pick(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_ldx(r, rd_abs(r, 0x1FC2, 0));
+  op_lda(r, rd_f(r, r->x, 0x00)); op_clc(r); op_adc(r, rd_dp(r, 0x9E)); wr_dp(r, 0x2B, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); op_clc(r); op_adc(r, rd_dp(r, 0xA2)); wr_dp(r, 0x2F, r->a);
+  op_lda(r, 0xFFFF); wr_dp(r, 0x45, r->a);
+  op_lda(r, 0x0012); wr_dp(r, 0x0A, r->a);
+  op_ldy(r, 0x002E);
+  for (;;) {
+    op_lda(r, rd_abs(r, 0x0739, r->y));
+    if (!f_n(r)) {
+      op_tax(r);
+      op_cmp_v(r, r->x, rd_dp(r, 0xFC));
+      if (!f_z(r)) {
+        op_lda(r, rd_f(r, r->x, 0x00)); op_sec(r); op_sbc(r, rd_dp(r, 0x2B));
+        if (f_n(r)) op_lda(r, r->a ^ 0xFFFF);
+        wr_dp(r, 0x08, r->a);
+        op_lda(r, rd_f(r, r->x, 0x04)); op_sec(r); op_sbc(r, rd_dp(r, 0x2F));
+        if (f_n(r)) op_lda(r, r->a ^ 0xFFFF);
+        op_clc(r); op_adc(r, rd_dp(r, 0x08));
+        op_cmp(r, rd_dp(r, 0x0A));
+        if (!carry(r)) { wr_dp(r, 0x0A, r->a); wr_dp(r, 0x45, r->x); }
+      }
+    }
+    r->y = (uint16_t)(r->y - 2); nat_nz16(s, r->y);
+    if (f_n(r)) break;
+  }
+  op_ldx(r, rd_dp(r, 0x45)); op_cmp_v(r, r->x, 0xFFFF);
+  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xBEE2; return; }     /* (never seen: original) */
+  op_lda(r, rd_abs(r, 0x1FBB, 0)); op_and(r, 0x0001);
+  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xBF1F; return; }     /* (never seen: original) */
+  regs_leave(r); nat_rts(s);
+}

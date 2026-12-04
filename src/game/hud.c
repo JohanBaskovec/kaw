@@ -163,10 +163,17 @@ void kaw_status_counts_setup(Snes *s) {
     }
     uint16_t t = wram_get(s, (uint32_t)(0xF340 + type) & 0x1FFFF);
     uint16_t v = nat_r16(s, 0x049EA8 + t);
-    if (v == 0x000A || v == 0x000C) {                   /* (never seen: original) */
-      c->a = v; c->x = t;
-      nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_N, false);
-      continue_original(s, v == 0x000A ? 0xD1B0 : 0xD1D8);
+    if (v == 0x000A || v == 0x000C) {                   /* (04:D1B0 / D1D8) */
+      /* boxes 1..5 from the army counts at 7F:FF21 / 7F:FF2B, the first and
+       * last boxes empty (the last written $FFFF, then $FFFE, as the original) */
+      uint32_t from = W7F(v == 0x000A ? 0xFF21 : 0xFF2B);
+      wram_set(s, W_UNIT_COUNTS + 0, 0xFFFE);
+      wram_set(s, W_UNIT_COUNTS + 0x0C, 0xFFFF);
+      for (uint16_t x = 0; x < 0x0A; x += 2) { c->a = wram_get(s, from + x); wram_set(s, W_UNIT_COUNTS + 2 + x, c->a); }
+      wram_set(s, W_UNIT_COUNTS + 0x0C, 0xFFFE);
+      c->a = 0xFFFE; c->x = 0x000A;
+      nat_setp(s, FLAG_Z, false); nat_setp(s, FLAG_N, true); nat_setp(s, FLAG_C, true);   /* lda #$fffe (cpx: C) */
+      nat_rtl(s);
       return;
     }
     uint16_t y = (uint16_t)(v << 3);

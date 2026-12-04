@@ -318,3 +318,27 @@ void kaw_nmi_end(Snes *s) { set_mx(s, false, false); s->cpu.pc = 0x8030; }
 
 /* 00:8344: jmp ($0090), the VBlank job after the streaming uploads */
 void kaw_vblank_job(Snes *s) { s->cpu.pc = nat_r16(s, 0x000090); }
+
+/* 00:80A7 (VBlank, second part, on the text screens and menus): the
+ * brightness (dp $96), and when a transfer is queued (dp $8C) a DMA to VRAM
+ * of 00:0114 bytes from (dp $17..$19), at the VRAM address already set;
+ * then the common end (00:802E) */
+void kaw_vblank_text(Snes *s) {
+  Cpu *c = &s->cpu;
+  set_mx(s, true, false);
+  w8(s, 0x2100, dp8(s, 0x96));
+  if (dp8(s, 0x8C)) {
+    w8(s, 0x2115, 0x80);
+    w8(s, 0x4300, 0x01);
+    w8(s, 0x4301, 0x18);
+    c->x = (uint16_t)(dp8(s, 0x17) | (dp8(s, 0x18) << 8));
+    w16(s, 0x4302, c->x);
+    w8(s, 0x4304, dp8(s, 0x19));
+    c->x = nat_r16(s, 0x000114);
+    w16(s, 0x4305, c->x);
+    w8(s, 0x420B, 0x01);
+    set_dp8(s, 0x8C, 0);
+    c->a = (uint16_t)((c->a & 0xFF00) | 0x01);
+  }
+  jump_to(s, 0x00802E);
+}

@@ -217,9 +217,9 @@ void kaw_sparks(Snes *s) {
  * (0E:BBDD: sound $9C, a puff (0E:95F3), three pieces (0E:8EDF), handler
  * 0E:8CBA). On a slope it speeds up by $1388 / 65536 a frame; it faces its
  * direction (OBJ_ATTR bit 14 set while moving right) and its animation speed
- * follows its speed (table 00:875C). Only standing still was seen in
- * testing (animation stopped); breaking, slopes and moving hand over to the
- * original. Next object after. */
+ * follows its speed (table 00:875C). Breaking, slopes the other way and
+ * moving left weren't seen in testing and hand over to the original. Next
+ * object after. */
 void kaw_roll(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t o = c->x;
@@ -236,18 +236,25 @@ void kaw_roll(Snes *s) {
     if (c->a) { nat_nz16(s, c->a); c->pc = 0xBBDD; return; }   /* it breaks (not seen in testing: original) */
   }
   c->a = nat_r16(s, db | 0x011C);
-  if (c->a != 0xFFFF) {                                    /* on a slope (not seen in testing: original) */
-    nat_setp(s, FLAG_C, true); nat_nz16(s, (uint16_t)(c->a + 1));
-    c->pc = 0xBB6E;
-    return;
+  if (c->a != 0xFFFF) {                                    /* on a slope: speeds up */
+    c->a = dp_get(s, 0xBC) & 0x4000;
+    if (!c->a) { nat_nz16(s, 0); c->pc = 0xBB86; return; }   /* (the other way: never seen, original) */
+    uint32_t f = (uint32_t)obj_get(s, o, OBJ_VX_FRAC) + 0x1388;
+    obj_set(s, o, OBJ_VX_FRAC, (uint16_t)f);
+    obj_set(s, o, OBJ_VX, (uint16_t)(obj_get(s, o, OBJ_VX) + (f >> 16)));
   }
-  if (obj_get(s, o, OBJ_VX) || obj_get(s, o, OBJ_VX_FRAC)) {   /* moving (not seen in testing: original) */
-    nat_setp(s, FLAG_C, true); nat_nz16(s, 0);
-    c->pc = 0xBB95;
-    return;
+  /* 0E:BB95: facing and animation speed by the velocity */
+  uint16_t vx = obj_get(s, o, OBJ_VX), fr = obj_get(s, o, OBJ_VX_FRAC);
+  if (vx & 0x8000) { c->a = vx; nat_nz16(s, vx); c->pc = 0xBBA3; return; }   /* (moving left: never seen, original) */
+  if (vx || fr) obj_set(s, o, OBJ_ATTR, (uint16_t)((obj_get(s, o, OBJ_ATTR) & 0xBFFF) | 0x4000));
+  if (!vx && !fr) {
+    c->a = 0;                                              /* standing: no animation */
+  } else {
+    c->x = (uint16_t)((vx << 1) & 0x001E);
+    c->a = nat_r16(s, 0x00875C + c->x);
+    c->x = o;
   }
-  c->a = 0;                                                /* standing: no animation */
-  obj_set(s, o, OBJ_ANIM_STEP, 0);
+  obj_set(s, o, OBJ_ANIM_STEP, c->a);
   jump_to(s, 0x0E877D);
 }
 
@@ -1738,4 +1745,31 @@ bool kaw_sound_upload_ready(Snes *s) {
    * machine, and every verify run boots) */
   if (c->pc == 0xC0C5 && s->native_mode == SNES_NATIVE_VERIFY && (c->y & 15)) return false;
   return nat_r8(s, 0x002140) == (uint8_t)c->a;
+}
+
+/* 0E:B15A (jsr, X = the object): for 30 frames ($1E) it plays animation
+ * $12FA (step $20, $2A = 10) under handler 0E:B176, which each frame makes
+ * effect $0AC4 (0E:8F74) at its position + (6, 6), then removes it
+ * (0E:8FF9) */
+void kaw_trail_start(Snes *s) {                              /* 0E:B15A */
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, 0x12FA); wr_f(r, r->x, 0x2E, r->a);
+  op_lda(r, 0x0020); wr_f(r, r->x, 0x32, r->a);
+  wr_f(r, r->x, 0x38, 0);
+  op_lda(r, 0x000A); wr_f(r, r->x, 0x2A, r->a);
+  op_lda(r, 0x001E); wr_f(r, r->x, 0x1E, r->a);
+  op_lda(r, 0xB176); wr_f(r, r->x, 0x24, r->a);
+  regs_leave(r); nat_rts(s);
+}
+void kaw_trail(Snes *s) {                                    /* 0E:B176 */
+  Regs rr = regs_enter(s), *r = &rr;
+  uint16_t v = (uint16_t)(rd_f(r, r->x, 0x1E) - 1);
+  wr_f(r, r->x, 0x1E, v); nat_nz16(s, v);
+  if (v & 0x8000) jsr_keep(r, 0x8FF9);
+  else {
+    op_lda(r, rd_f(r, r->x, 0x00)); op_clc(r); op_adc(r, 0x0006); wr_dp(r, 0x0A, r->a);
+    op_lda(r, rd_f(r, r->x, 0x04)); op_clc(r); op_adc(r, 0x0006); wr_dp(r, 0x0C, r->a);
+    op_lda(r, 0x0AC4); jsr_keep(r, 0x8F74);
+  }
+  regs_leave(r); jump_to(s, 0x0E877D);
 }
