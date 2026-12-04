@@ -450,6 +450,7 @@ int main(int argc, char **argv) {
       kaw_zoom_camera(s, &camx, &camy);
       double gx0, gy0;
       kaw_zoom_view(s, z, camx, camy, fw, &gx0, &gy0);
+      printf("zoom view %d: %.2f %.2f\n", fr, gx0 + camx, gy0 + camy);   /* (the view's top-left on the map) */
       int ix0 = (int)floor(gx0), iy0 = (int)floor(gy0);
       int iw = (int)ceil(fw / z) + 2, ih = (int)ceil(SNES_HEIGHT_MAX / z) + 2;
       if (iw > SNES_VIEW_MAX_W) iw = SNES_VIEW_MAX_W;

@@ -198,8 +198,9 @@ untouched (this is only in the mouse & keyboard layer).
   none possible: halted, and the red cross.
 - (With mouse & keyboard and touch, the ram is placed with a ghost,
   `src/game/build.c`: the troop walks to a place before the door with no
-  action, then gets the action and an order through it, which is planned as
-  below. The barrels are chosen with a drag, cell by cell (`docs/MOUSE.md`):
+  action, then gets the action and the head walks straight at the door,
+  with the game's own walk and no route; which side, and when it works, in
+  `docs/MOUSE.md`. The barrels are chosen with a drag, cell by cell (`docs/MOUSE.md`):
   the troop drops exactly those at the edge and halts; routes after that
   just use the barrels in the map.)
 - **Builders with their barrels action** (the troop's class `7E:0721[g]` = 1,
@@ -263,14 +264,16 @@ untouched (this is only in the mouse & keyboard layer).
   builders at least; tested) may go through doors. A door is map tiles: the
   bottom cell of a wall column whose attribute has both bits `$2008` (`$380A`
   in the Real World's castles; the sandbox's `doors` lists them; level 1 has
-  7, Goblin Underworld levels 2 to 4 each, not tried there; Cloud World
+  7, Goblin Underworld's levels 3, 4, 2 and 2 door columns (`-l 5` to `8`,
+  rammed from both sides where it works, `docs/MOUSE.md`); Cloud World
   none). It's at lower-body height, so
   it's a wall to everyone else. For them it's a way (a `door` move, cost 314).
   The game does the rest: while action 3 is chosen, `0E:9332` runs the
   action (`0E:DC96` > `0D:F8F7`) each step; when the troop's head is at
   `X & 7 = 1` with a door in the next column ahead at lower-body height
   (`0B:EE03`, via `0E:E213`: facing left that's x 401 for the door at x 384;
-  facing right the column 4 ahead), nothing else around it (`0B:ED44`), and
+  facing right the column 4 ahead of the test's point, which comes to x 553
+  for the door at x 568: 2 columns before it either way), nothing else around it (`0B:ED44`), and
   two builders or more not leaving (`0E:E16B`), the troop's action becomes
   `$80`, the head halts and waits (`DC9B`, up to `$120` steps) for the troop
   to gather, the others line up behind it carrying the ram (`DD7D`), and the

@@ -51,6 +51,7 @@ static bool crossing(int kind) { return kind == K_DOOR; }
 #define CATAPULT_ATTR 0x2600
 #define H_CATAPULT_WORK 0xD6C7       /* a builder working a catapult */
 #define POLE_SNAP 40                 /* pointer pixels from a pole that snap the tent onto it */
+#define RAM_START 240                /* steps from the walk to the door the ram may take to start */
 #define PLACE_NEAR 3                 /* the head this close to its place: there */
 #define DONE_WAIT 400                /* steps an action set may take to start building */
 #define A_DOOR 0x2008                /* a door's bottom cell (attribute bits; what the ram breaks, 0B:EE2D) */
@@ -249,6 +250,33 @@ static int find_stack(Snes *s, int wx, int wy, int *ec, int *er, int *c2, int *t
   return bk;
 }
 
+/* a wall or ground at a unit's body height (rows r-2, r-1) in column c: a
+ * unit at x = c*8 - 8 (its body to x + 12) is stopped 4 pixels short of it */
+static bool body_blocked(Snes *s, int c, int r) {
+  return ((cell_attr(s, c, r - 1) | cell_attr(s, c, r - 2)) & 0x0107) != 0;
+}
+
+/* the ram's line: the head halts 2 columns before the door (x & 7 = 1,
+ * 0D:F8F7: measured at x 553 for the door at 568, x 305 for the one at 288),
+ * the troop gathers on it, then lines up behind it 8 pixels apart (0E:DD12).
+ * A unit that can't get to its spot in the line (no place to stand in a
+ * column its body, x + 4 to x + 12, is in) stops short: with one such the
+ * ram still goes (measured: Goblin Underworld's doors at 568 and 288 from
+ * the left, right), with two it never starts (the door at 1920 from the
+ * right) */
+static bool ram_line_fits(Snes *s, int tc, int d, int r, int n) {
+  int hx = (tc - 2 * d) * 8 + 1, blocked = 0;
+  for (int i = 1; i < n; i++) {
+    int x = hx - d * 8 * i;
+    for (int c = (x + 4) >> 3; c <= (x + 11) >> 3; c++) {
+      bool ok = false;
+      for (int rr = r - 2; rr <= r + 2 && !ok; rr++) ok = kaw_path_standable(s, c, rr);
+      if (!ok) { blocked++; break; }
+    }
+  }
+  return blocked <= 1;
+}
+
 /* a standable place at a column from `from` going `step` (up to n of them), near ground row r */
 static bool stand_near(Snes *s, int from, int step, int n, int r, int *fc, int *fr) {
   for (int k = 0; k < n; k++) {
@@ -259,16 +287,26 @@ static bool stand_near(Snes *s, int from, int step, int n, int r, int *fc, int *
   return false;
 }
 
-/* the crossing from the place before it to the far side: a route that goes
- * through the door (checked again only when it changes) */
-static bool crossing_ok(Snes *s, const Place *p) {
+/* 0B:ED44, the ram's start: no hazard at the head (a column either side):
+ * the ground's row & $3C, the body's & $34 (slopes are) */
+static bool ram_hazard(Snes *s, int c, int r) {
+  for (int dc = -1; dc <= 1; dc++)
+    if ((cell_attr(s, c + dc, r) & 0x3C) || (cell_attr(s, c + dc, r - 1) & 0x34)) return true;
+  return false;
+}
+
+/* the ram: from its place the head walks straight on to where it halts at
+ * the door, 2 columns before it (set_action: the game's own walk, no route,
+ * so it can't go round another way): a route there that's only walking
+ * (checked again only when it changes) */
+static bool crossing_ok(Snes *s, const Place *p, int kc, int kr) {
   if (B.xk == p->kind && B.xc == p->tc0 && B.xr == p->tr && B.xd == p->d && B.xsc == p->c && B.xsr == p->r) return B.xok;
   B.xk = p->kind; B.xc = p->tc0; B.xr = p->tr; B.xd = p->d; B.xsc = p->c; B.xsr = p->r;
   static KawPathNode nodes[512];
-  int n = kaw_path_find(s, p->c, p->r, p->fc, p->fr, nodes, 512, KAW_PATH_BREAK_DOORS);
-  B.xok = false;
-  for (int i = 0; i < n; i++)
-    if (nodes[i].move == KAW_MOVE_DOOR) { B.xok = true; break; }
+  int n = kaw_path_find(s, p->c, p->r, kc, kr, nodes, 512, 0);
+  B.xok = n > 0;
+  for (int i = 1; i < n; i++)
+    if (nodes[i].move != KAW_MOVE_WALK || (nodes[i].c - nodes[i - 1].c) * p->d < 0) { B.xok = false; break; }
   return B.xok;
 }
 
@@ -281,12 +319,31 @@ static void place_crossing(Snes *s, Place *p, int wx, int wy) {
   int ux = sx16(obj_get(s, p->head, OBJ_X)) + 8;
   p->tc0 = p->tc1 = tc; p->tr = tr;
   int ground = tr + 1;                                            /* (the door is at the body's height: the ground is the row below) */
-  p->d = ux < p->tc0 * 8 + 8 ? 1 : -1;
-  int nc, nr;
-  if (!stand_near(s, tc - RAM_BACK * p->d, p->d, RAM_BACK, ground, &nc, &nr)) return;
-  if (!stand_near(s, tc + p->d, p->d, 6, ground, &p->fc, &p->fr)) return;   /* (a door's far column is the doorway once it's open) */
-  p->c = nc; p->r = nr; p->hx = nc * 8; p->hy = nr * 8 - 16;
-  p->ok = builders(s, p->g) >= need(p->kind) && route_ok(s, p->head, nc, nr) && crossing_ok(s, p);
+  /* from the head's side first; if it can't be done from there (no place
+   * before the door, no way to it, no way through), from the other side */
+  int near = ux < p->tc0 * 8 + 8 ? 1 : -1;
+  Place first = *p;
+  bool have_first = false;
+  for (int k = 0; k < 2; k++) {
+    int d = k ? -near : near, nc, nr;
+    p->d = d;
+    /* the game's ram starts where the head halts, 2 columns before the
+     * door (0D:F8F7, at x & 7 = 1), on the door's ground row (0B:EE03 looks
+     * at the body's height), with no hazard there (0B:ED44); the place is 6
+     * to 3 columns before it */
+    int kc, kr;
+    if (!stand_near(s, tc - 2 * d, d, 1, ground, &kc, &kr) || kr != ground || ram_hazard(s, kc, kr)) continue;
+    if (!stand_near(s, tc - RAM_BACK * d, d, RAM_BACK - 2, ground, &nc, &nr)) continue;
+    if (!stand_near(s, tc + d, d, 6, ground, &p->fc, &p->fr)) continue;   /* (a door's far column is the doorway once it's open) */
+    p->c = nc; p->r = nr; p->hx = nc * 8; p->hy = nr * 8 - 16;
+    if (body_blocked(s, nc + 1, nr)) p->hx -= 4;                  /* (a wall just right of it: as far left as the column goes) */
+    int nb = builders(s, p->g);
+    p->ok = nb >= need(p->kind) && ram_line_fits(s, tc, d, ground, nb) && route_ok(s, p->head, nc, nr) && crossing_ok(s, p, kc, kr);
+    if (p->ok) return;
+    if (!have_first) { first = *p; have_first = true; }
+  }
+  if (have_first) *p = first;                                     /* (neither works: the head's side shown, red) */
+  else p->d = near;
 }
 
 /* a column the barrels can fill from edge row r: open at the ground's and
@@ -484,13 +541,11 @@ static void set_action(Snes *s, int j) {
   if (sx16(obj_get(s, p->head, OBJ_X)) != p->hx) obj_set(s, p->head, OBJ_X, (uint16_t)p->hx);
   wram_set(s, W_TROOP_ACTION + B.job[j].p.g, (uint16_t)B.job[j].p.kind);
   B.job[j].phase = 1; B.job[j].wait = 0;
-  /* the ram and the barrels: with the action on, across to the far side
-   * (the route through the door / over the hole: the game's own ram breaks
-   * the door, its barrels fill the hole, as with a right click) */
-  if (crossing(p->kind) && !kaw_rts_order_exact(s, p->head, p->fc, p->fr, p->fc * 8 + 8)) drop_job(s, j, true);
-  /* the barrels: the head walks on to the edge, where the game drops them
-   * (fill_step) */
-  if (p->kind == K_BARRELS) kaw_rts_walk_unit(s, p->head, p->d);
+  /* the ram and the barrels: with the action on, the head walks on (the
+   * game's own walk, no route) to the door, where the game's ram halts it,
+   * gathers the troop and breaks the door (then the troop goes home), or to
+   * the edge, where the game drops the barrels (fill_step) */
+  if (crossing(p->kind) || p->kind == K_BARRELS) kaw_rts_walk_unit(s, p->head, p->d);
 }
 
 /* the troop's head: following no one, or a builder that's left (the game
@@ -575,7 +630,7 @@ void kaw_build_step(Snes *s) {
       int gx;
       bool going = kaw_rts_order_goal(u, &gx);
       if (going && gx != p->hx + 8) { p->kind = 0; continue; }   /* (another order replaced it) */
-      bool near = abs(x - p->hx) <= PLACE_NEAR && abs(y - p->hy) <= 2;
+      bool near = abs(x - p->hx) <= PLACE_NEAR && abs(y - p->hy) <= 8;   /* (on a slope the feet are lower) */
       if (!going) {
         if (near) set_action(s, j);
         else p->kind = 0;                                   /* (the order failed: the red cross showed) */
@@ -591,10 +646,12 @@ void kaw_build_step(Snes *s) {
     uint16_t act = wram_get(s, W_TROOP_ACTION + g);
     int gx;
     if (crossing(p->kind)) {
-      /* crossing: the order goes on (with another builder once the first has
-       * filled a column and left; it waits while the ram knocks); once it's
-       * over the action ends (the ram's troop has gone home by then) */
-      if (kaw_rts_order_to(p->fc * 8 + 8, p->fr) || act == ACTION_BUSY) continue;
+      /* the ram: it starts (the action busy) within RAM_START steps of the
+       * walk, else the job's given up; once it's over (the troop gone home)
+       * the action ends */
+      if (act == ACTION_BUSY) { B.job[j].done = 1; continue; }
+      if (!B.job[j].done && B.job[j].wait <= RAM_START && alive && !leaving(s, u)) continue;
+      if (!B.job[j].done && alive) kaw_rts_walk_unit(s, u, 0);   /* (it didn't start: halted) */
       drop_job(s, j, true);
       continue;
     }

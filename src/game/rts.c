@@ -1011,12 +1011,6 @@ bool kaw_rts_order_goal(uint16_t unit, int *gx) {
 
 void kaw_rts_refuse_at(int x, int y) { refuse(x, y); }
 
-/* (build.c) an order is going to that point (whichever unit carries it now) */
-bool kaw_rts_order_to(int gx, int gr) {
-  for (int i = 0; i < R.norders; i++) if (R.orders[i].gx == gx && R.orders[i].gr == gr && !R.orders[i].ghost) return true;
-  return false;
-}
-
 /* (the sandbox's `walk`) the game's own walk command for a unit (1 right, -1
  * left, 0 halt), with no route */
 bool kaw_rts_walk_unit(Snes *s, uint16_t unit, int d) {

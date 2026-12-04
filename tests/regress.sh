@@ -139,6 +139,8 @@ if [ "$mode" != "--quick" ]; then
   run pf_bridge 300 $pf -e 1620:move:091D:1620:296 -e 1640:order:091D:1420:300 -n 2700
   run pf_water 300 $pf -e 1620:move:091D:1620:296 -e 1640:order:091D:1530:340 -n 1800
   run pf_rock 300 $pf -e 1640:order:091D:1900:370 -n 1660
+  # the zoomed view (zoom 0.6, widescreen) with the free camera stays put while the king walks
+  run zoom_still 300 -O -W 64 -l 1 -G -K 1600 -k 1600:192:90:- -e 1605:noenemies -e 1620:move:091D:1620:296 -k 1700:192:90:a -k 1704:192:90:- -e 1720:order:091D:1420:300 -Z 0.6:1730:$out/zoom_still1.png -Z 0.6:2000:$out/zoom_still2.png -n 2001
   run pf_drop 300 $pf -e 1610:floor:1500:1699:312 -e 1610:floor:1700:1950:344 -e 1620:move:091D:1650:296 -e 1640:order:091D:1800:330 -n 2600
   run pf_fatal 300 $pf -e 1610:floor:1500:1699:312 -e 1610:floor:1700:1950:368 -e 1620:move:091D:1650:296 -e 1640:order:091D:1800:350 -n 1660
   run pf_turn 300 $pf $recruit -e 1990:order:1995:1960:330 -n 2500
@@ -296,6 +298,21 @@ if [ "$mode" != "--quick" ]; then
   run doors_none 300 $pf $doorb -e 2012:order:1995:378:350 -n 2014
   ram="-e 2005:camera:300:250 -k 1995:128:208:- -k 2000:128:208:L -k 2004:128:208:- -k 2020:90:95:-"
   run doors_ghost 300 $pf $doorb $ram -n 2041
+  # Goblin Underworld's doors (docs/MOUSE.md): the ram placed from the
+  # side that works. Level 6's door at x 288 from the right (a wall just
+  # past the ram's place: the head is 4 pixels further from it), level 8's
+  # at 1816 from the right (going round over the top is shorter, the head
+  # walks straight at the door), level 6's at 800 from the left (the head
+  # would halt on a slope, the game's ram doesn't start there: red)
+  gdoor() {  # level, door x, door y, troop x, its step
+    echo "-O -l $1 -G -K 1600 -k 1600:128:90:- -e 1605:noenemies -k 1620:190:95:L -k 1624:190:95:- -k 1680:64:208:- -k 1700:64:208:L -k 1704:64:208:- -e 1790:movetroop:0:$4:$(($3-8)):$5 -e 1800:camera:$(($2-128)):$(($3-92)) -k 1995:128:208:- -k 2000:128:208:L -k 2004:128:208:- -k 2020:132:96:-"
+  }
+  gplace="-k 2050:132:96:L -k 2054:132:96:- -k 2056:200:20:- -e 4400:doors -n 4401"
+  run doors_l6_ghost 300 $(gdoor 6 288 192 300 3) -n 2031
+  run doors_l6 300 $(gdoor 6 288 192 300 3) $gplace
+  run doors_l8_ghost 300 $(gdoor 8 1816 144 1828 3) -n 2031
+  run doors_l8 300 $(gdoor 8 1816 144 1828 3) $gplace
+  run doors_l6_slope 300 $(gdoor 6 800 424 770 -3) -n 2031
   run doors_ram 300 $pf $doorb $ram -k 2050:90:95:L -k 2054:90:95:- -k 2056:200:20:- -e 2100:peek:719:1 -e 2400:peek:719:1 -e 3000:doors -n 3001
   # an order belongs to its unit: a troop's head walks left (to x 1899, the point's middle 1907, short
   # of the level's pit) and the king is selected while it walks; it must still be halted there
@@ -419,6 +436,8 @@ if [ "$mode" != "--quick" ]; then
   rts_check pf_water "^rts: leader 091D at 1620 296," "pathfinding: a click on the water moved the king"
   rts_check pf_water "^rts orders: 0" "pathfinding: (the refused order's cross should be gone)"
   rts_check pf_rock "^rts orders: 1 .*x$" "pathfinding: a click inside rock wasn't refused"
+  zs=$(grep "^zoom view" "$out/zoom_still.out" | cut -d: -f2 | sort -u | wc -l)
+  [ "$zs" = 1 ] || { echo "mouse & keyboard: the zoomed view moved with the walking king, the camera held ($(grep '^zoom view' "$out/zoom_still.out" | tr '\n' ' '))"; fail=1; }
   rts_check pf_drop "^rts: leader 091D at 17(8[8-9]|9[0-9]) 328," "pathfinding: the king didn't take the 4-tile drop to the point"
   rts_check pf_fatal "^rts orders: 1 .*x$" "pathfinding: a 7-tile drop wasn't refused"
   rts_check pf_fatal "^rts: leader 091D at 1650 296," "pathfinding: the king moved towards a fatal drop"
@@ -535,6 +554,11 @@ if [ "$mode" != "--quick" ]; then
   rts_check archers_move "^sandbox:   1995 x= 18[0-9][0-9] y= 328 " "archers: a move order after the attack didn't take them there"
   rts_check doors_none "^sandbox: order: 1995 to 378 350 refused" "doors: builders without their door action were sent through a door"
   rts_check doors_ghost "^build: placing 3 at 432 344 ok target 48-48 row 44 side -1 far 47 45" "doors: the ram's ghost isn't on the door at x 384, the troop coming from the right"
+  rts_check doors_l6_ghost "^build: placing 3 at 332 184 ok target 36-36 row 24 side -1" "doors: level 6's door at x 288 can't be rammed from the right (the wall past the ram's place)"
+  rts_check doors_l6 "^sandbox: 3 door columns" "doors: level 6's door at x 288 wasn't broken from the right"
+  rts_check doors_l8_ghost "^build: placing 3 at 1864 136 ok target 227-227 row 18 side -1" "doors: level 8's door at x 1816 isn't rammed from the right (the side the troop is on)"
+  rts_check doors_l8 "^sandbox: 1 door columns" "doors: level 8's door at x 1816 wasn't broken from the right"
+  rts_check doors_l6_slope "^build: placing 3 at 848 416 no " "doors: the ram placed where the game's ram can't start (level 6's door at x 800 from the left, a slope)"
   rts_check doors_ram "^sandbox: 7E0719: 0000" "doors: the ram's action was on before the troop got to its place"
   rts_check doors_ram "^sandbox: 7E0719: 0080" "doors: the ram didn't start at the door"
   rts_check doors_ram "^sandbox: 6 door columns" "doors: the door wasn't broken"

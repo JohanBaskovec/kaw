@@ -99,7 +99,13 @@ object during the sprite pass and puts it back as the sprites are uploaded.
 Mouse wheel, **=** / **-** (desktop), the **− 1× +** buttons or pinch (web)
 zoom between 0.5× and 4×; **0** / **1×** goes back to normal size. The zoom
 eases to its new value, and pivots on the leader: the point under the
-leader stays where it is. The view is kept inside the level (the game's
+leader stays where it is. The pivot is taken when the zoom starts to change
+and held, as a point of the screen, while the zoom stays put, so the view
+moves only as the game's camera does: with the camera held (mouse &
+keyboard's free camera, or a troop walking off while the camera stays) a
+walking unit doesn't drag the zoomed view along (it used to, the opposite
+way when zoomed out). With the free camera, or the leader off screen, the
+pivot is the middle of the screen. The view is kept inside the level (the game's
 camera limits `$55`/`$57`, the map's top and bottom), so zooming out near an
 end slides the view rather than showing what lies beyond. Below the map
 (beside the status bar) its last four tile rows repeat, so the ground goes

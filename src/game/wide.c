@@ -21,6 +21,7 @@
  * 0F:F400, read-only). Lines 181-224 (status bar) stay 256 wide. Before the
  * game reaches gameplay (menus, map screens) every line stays 256 wide.
  */
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "kaw_game.h"
@@ -57,6 +58,9 @@ typedef struct {
   int left, right;              /* the level's horizontal extent (camera limits $55, $57 + 256) */
   double lift;                  /* the view raised above the camera's top limit (kaw_zoom_lift) */
   double view_fw, view_zoom;    /* the last view's frame width and zoom (kaw_zoom_view) */
+  bool anchor_valid;            /* the zoom's anchor (kaw_zoom_view): relative to the camera, */
+  double anchor_x, anchor_y;    /* taken when the zoom changes and kept while it holds */
+  double anchor_zoom;
   uint8_t map[MAP_W * MAP_H * 2];
   Spr pending[MAX_SPRITES];     /* collected after the sprite pass */
   int npending;
@@ -448,14 +452,24 @@ void kaw_zoom_view(Snes *s, double zoom, double camx, double camy, double fw, do
   kaw_zoom_camera(s, &cx, &cy);
   kaw_zoom_bounds(s, &bx0, &bx1, &by0, &by1);
   /* zoom about the leader (dp $FC): the point under it stays where it is at
-   * zoom 1; without one on screen, about the middle of the play area */
-  double ax = camx + SNES_WIDTH / 2.0, ay = camy + 89;
-  uint16_t leader = wr16(s, DP_LEADER);
-  if (leader != 0xFFFF && leader >= W_OBJ_POOL && leader < 0x2000) {
-    double lx = (int16_t)wr16(s, leader), ly = (int16_t)wr16(s, leader + 4) - 8;
-    if (lx >= camx - (fw - SNES_WIDTH) / 2 && lx < camx + SNES_WIDTH + (fw - SNES_WIDTH) / 2 &&
-        ly >= camy && ly < camy + KAW_HUD_TOP - 1) { ax = lx; ay = ly; }
+   * zoom 1; without one on screen, or with the camera held (mode 7: the
+   * free camera), about the middle of the play area. The anchor is taken
+   * relative to the camera when the zoom changes and kept while it holds,
+   * so the view moves only with the camera (not with the leader walking) */
+  double ax = SNES_WIDTH / 2.0, ay = 89;
+  if (g_wide && !in_gameplay(s)) g_wide->anchor_valid = false;   /* (a new level: taken afresh) */
+  bool hold = g_wide && g_wide->anchor_valid && fabs(zoom - g_wide->anchor_zoom) < 1e-9;
+  if (hold) { ax = g_wide->anchor_x; ay = g_wide->anchor_y; }
+  else {
+    uint16_t leader = wr16(s, DP_LEADER);
+    if (wr16(s, 0x1646F) != 7 && leader != 0xFFFF && leader >= W_OBJ_POOL && leader < 0x2000) {
+      double lx = (int16_t)wr16(s, leader), ly = (int16_t)wr16(s, leader + 4) - 8;
+      if (lx >= camx - (fw - SNES_WIDTH) / 2 && lx < camx + SNES_WIDTH + (fw - SNES_WIDTH) / 2 &&
+          ly >= camy && ly < camy + KAW_HUD_TOP - 1) { ax = lx - camx; ay = ly - camy; }
+    }
+    if (g_wide) { g_wide->anchor_valid = true; g_wide->anchor_x = ax; g_wide->anchor_y = ay; g_wide->anchor_zoom = zoom; }
   }
+  ax += camx; ay += camy;
   double w = fw / zoom;                                   /* view size in game pixels */
   double hud = (KAW_HUD_TOP - 1) / zoom;                  /* rows above the status bar */
   double room = top_room(s, fw, zoom), lift = 0;
