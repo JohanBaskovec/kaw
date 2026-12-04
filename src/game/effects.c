@@ -1773,3 +1773,37 @@ void kaw_trail(Snes *s) {                                    /* 0E:B176 */
   }
   regs_leave(r); jump_to(s, 0x0E877D);
 }
+
+/* 0E:A02D (jsr, X = the object; dp $08 / $0A the burst's size): a burst
+ * (0E:95F3) and three pieces (0E:8EDF), then the object done (handler
+ * 0E:8CBA, bit 13 of $12), and unless $20 is negative 0E:86BD (dp $59 =
+ * it, Y = 7E:0114) */
+void kaw_burst_pieces(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_push16(r, r->x);                                        /* phx */
+  jsr_keep(r, 0x95F3);
+  jsr_keep(r, 0x8EDF); jsr_keep(r, 0x8EDF); jsr_keep(r, 0x8EDF);
+  op_ldx(r, op_pull16(r));                                   /* plx */
+  op_lda(r, 0x8CBA); wr_f(r, r->x, 0x24, r->a);
+  op_lda(r, rd_f(r, r->x, 0x12)); op_ora(r, 0x2000); wr_f(r, r->x, 0x12, r->a);
+  op_lda(r, rd_f(r, r->x, 0x20));
+  if (!f_n(r)) {
+    wr_dp(r, 0x59, r->x);
+    op_ldy(r, rd_abs(r, 0x0114, 0));
+    jsr_keep(r, 0x86BD);
+  }
+  regs_leave(r); nat_rts(s);
+}
+
+/* 0E:A09D (jsr, X = the object): something (0E:A0D1, object kind $12B8)
+ * at its position + a random offset, each of x and y (0E:9379 & 31) - 15
+ * (sbc with the carry as it is) */
+void kaw_random_near(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  jsr_keep(r, 0x9379); op_and(r, 0x001F); op_sbc(r, 0x000F); wr_dp(r, 0x08, r->a);
+  jsr_keep(r, 0x9379); op_and(r, 0x001F); op_sbc(r, 0x000F); wr_dp(r, 0x0A, r->a);
+  op_lda(r, rd_f(r, r->x, 0x00)); op_clc(r); op_adc(r, rd_dp(r, 0x08)); wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); op_clc(r); op_adc(r, rd_dp(r, 0x0A)); wr_dp(r, 0x0A, r->a);
+  jsr_keep(r, 0xA0D1);
+  regs_leave(r); nat_rts(s);
+}

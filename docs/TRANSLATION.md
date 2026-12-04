@@ -248,9 +248,13 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0D:E333`, `0D:EF9C`, `04:B67D`, `04:B6AE`, `04:B798`, `00:80A7` | `kaw_level_palette`, `kaw_unit_blocks_init` (`loading.c`), `kaw_screen_palette`, `kaw_screen_vram_address`, `kaw_screen_call` (`loading.c`), `kaw_vblank_text` (`vblank.c`) | level loads, text screens | a level's palette (511 bytes to CGRAM); four `$120`-byte blocks at `7F:E70B` (the variant from `04:8706` never seen: original); screen script steps (palette, VRAM address, call with the return stack at `7F:657F`; a full stack hands over); the text screens' VBlank handler (brightness, one queued DMA) |
 | `0E:E598` | `kaw_script_step` (`script.c`) | each frame of a scripted scene | the input script's step: a wait counting down, or the next opcode's handler (`0A:F393`, entered by its `jmp ($0008)`; the handlers are natives) |
 | `0E:F192`, `F1DB`, `F6A0`, `F6EA`, `F731`, `FB47` | `kaw_boss_hold`, `kaw_boss_go_right`, `kaw_boss_walk_left`, `_right`, `kaw_boss_stop`, `kaw_spark` (`bosses.c`) | levels 4, 11 | more of the bosses' script actions (head held or moving, parts animated or stopped by state bits `7F:078F`) and the Steam Hammer's sparks |
-| `0E:C581`, `0E:C630` | `pair_carry_hurt`, `pair_pick_up_6` (`combat.c`, run by `kaw_collide`) | levels 5, 6, 7, 21 | an object of kind 5 carrying the other and hurting it; a unit of collision type 6 picking the other up |
+| `0E:C581`, `0E:C630`, `0E:CC85` | `pair_carry_hurt`, `pair_pick_up_6`, `pair_cc85` (`combat.c`, run by `kaw_collide`) | levels 5, 6, 7, 11, 21 | an object of kind 5 carrying the other and hurting it; a unit of collision type 6 picking the other up; a type-`$1E` object meeting another (the hurt paths never seen: original) |
+| `0E:A09D` | `kaw_random_near` (`effects.c`) | level 6: 90 | an object (`0E:A0D1`) at a random offset (-15..16) from another |
 | `0E:A013`, `0E:B15A`, `0E:B176`, `04:CCE5`, `04:CD23` | `kaw_followed_countdown` (`units.c`), `kaw_trail_start`, `kaw_trail` (`effects.c`), `kaw_list_upload_3`, `_2` (`units.c`) | 1-121 a run | an object the camera follows until its count ends the level; a 30-frame object leaving effect `$0AC4` behind; the unit lists' uploads. `kaw_roll` (`0E:BB2F`) now does its slope and moving-right paths too, and `kaw_status_counts_setup` the unit types `$0A` / `$0C` (army counts from `7F:FF21` / `FF2B`) |
 | `04:BE8C` | `kaw_mouse_pick` (`units.c`) | mouse runs (41 on level 14) | the SNES Mouse code's search for the unit nearest the point (`|dx| + |dy|` below 18, the leader excluded). Finding one, and the click path (its `jsl $0e9302` can leave without returning), were never seen and hand over. Normal-play mouse runs end with the same WRAM as without it |
+| `04:B75A` | `kaw_screen_jsl` (`loading.c`) | ~50-190 a run | the screen script's call step: the operand's routine entered as by `jsl` with its return (`04:B784`, original) and the saved cursor and state pushed by hand. Some of the routines it calls wait for frames (level load start, fades, the text screen, the gameplay start, the level display), so verify could not see them return and spun to its bound; a guard (`kaw_screen_jsl_checkable`) leaves those calls to the original under verify only |
+| `00:8074`, `00:827D` | `kaw_vblank_level_first`, `kaw_vblank_sprites` (`vblank.c`) | each level's first frames | the VBlank handler's first frame in a level (2 KB from `7E:F368` to VRAM `$7800`, then the level handler `$80DB`), and the sprite upload it jumps to (the level handler's tail, now shared) |
+| `0E:F1A6`, `0E:F625`, `0E:A02D` | `kaw_boss_go_left`, `kaw_boss4_puff` (`bosses.c`), `kaw_burst_pieces` (`effects.c`) | levels 3, 4, 11, ... | the boss head moving left (the mirror of `F1DB`); the puff and spark when level 4's boss eats; a burst and three pieces, then the object done. `kaw_unit_blocks_init` now does level 8's variant (`$240` bytes from `04:8706`) too |
 | `0E:94B1` | `kaw_near_special` (`effects.c`) | ~70,000 | is an object near the special object (dp `$E4`) |
 | `0E:9843` | `kaw_maybe_sparkle` (`effects.c`) | ~80,000 | one time in 16, a sparkle near an object |
 | `04:C111` | `kaw_input_mode` (`input.c`) | ~35,000 (incl. mouse runs) | SNES Mouse detection (5 frames of the signature) |
@@ -383,11 +387,11 @@ there, which is dominated by a few hot routines. *Coverage by code* is
 different: `tools/analysis/coverage.py` compares profiles with natives off
 and on (same inputs) and counts the instructions the game runs that still
 run as original code. From boot through the title, menus and all 26 levels
-with random play (plus three mouse sessions): **about 91% of the
+with random play (plus three mouse sessions): **about 92% of the
 instructions used are translated** (December 2026: 18,529 instructions used,
-1,615 still original; 64% earlier in the month, 70.9% before the bosses'
-batches, 74%, 77.4% and 81% after them, 86.4% after the waits, 87.9% with
-the first of the long tail). The waits are resume points now (the menu
+1,410 still original; 64% earlier in the month, 70.9% before the bosses'
+batches, 74%, 77.4% and 81% after them, 86.4% after the waits, 87.9% and 91.3% with
+the long tail). The waits are resume points now (the menu
 loop, level loading and streaming, the text screen, the pause, the sound
 CPU upload), and the frame waits' own loops are natives too, as are the
 power-on delay and copies (which charge their time). What's left is a long
@@ -395,7 +399,7 @@ tail of small blocks (each 1-2% of the remaining instructions: the mouse
 code's rarer paths, object handlers, cutscene pieces), code that waits
 inside a call (`0E:E808` runs the screen script, whose commands wait for
 frames), and the code that runs only in faithful mode or hands over on
-paths never seen. About 415 routines have natives,
+paths never seen. About 425 routines have natives,
 of roughly 500 entry points the analyser knows (286 functions, 221
 jump-table targets; it only knows code that ran in traces).
 

@@ -127,6 +127,27 @@ static void parallax_scroll(Snes *s) {
   w8(s, 0x2112, (uint8_t)v); w8(s, 0x2112, (uint8_t)(v >> 8));
 }
 
+static void vblank_sprites(Snes *s) {
+  Cpu *c = &s->cpu;
+  w8(s, 0x4300, 0x00);                               /* sprite table -> OAM */
+  w8(s, 0x4301, 0x04);
+  w16(s, 0x4302, W_SPRITES);
+  w8(s, 0x4304, 0x00);
+  w16(s, 0x4305, 0x0220);
+  w8(s, 0x2102, 0x00);
+  uint8_t order = (nat_r8(s, 0x213E) & 0xC0) ? (uint8_t)(nat_r8(s, 0x7E0000 + W_DRAW_ORDER) ^ 1) : 0;
+  nat_w8(s, 0x7E0000 + W_DRAW_ORDER, order);
+  w8(s, 0x420B, 0x01);
+  set_dp8(s, 0x8E, 0);
+  set_dp8(s, 0x8C, 0);
+  w8(s, 0x2100, dp8(s, DP_BRIGHTNESS));
+  c->x = dp_get(s, 0x77);
+  c->a = nat_r16(s, 0x02DE8E + c->x);
+  dp_set(s, 0x6E, c->a);
+  set_mx(s, false, false);
+  jump_to(s, 0x00802E);
+}
+
 /* 00:80DB (VBlank, second part, in a level): when a new frame is ready (dp
  * $8C), the level layer's visible rows go to BG2's tilemap at VRAM $7C00:
  * 23 rows of 64 bytes from 7E:(dp $B6), a map row ($200) apart, with the
@@ -158,23 +179,30 @@ void kaw_vblank_level(Snes *s) {
     c->y = 0x0040;
   }
   nat_exec_hooks(s, 0x00827D);                       /* (widescreen: the sprites as uploaded) */
-  w8(s, 0x4300, 0x00);                               /* sprite table -> OAM */
-  w8(s, 0x4301, 0x04);
-  w16(s, 0x4302, W_SPRITES);
-  w8(s, 0x4304, 0x00);
-  w16(s, 0x4305, 0x0220);
-  w8(s, 0x2102, 0x00);
-  uint8_t order = (nat_r8(s, 0x213E) & 0xC0) ? (uint8_t)(nat_r8(s, 0x7E0000 + W_DRAW_ORDER) ^ 1) : 0;
-  nat_w8(s, 0x7E0000 + W_DRAW_ORDER, order);
+  vblank_sprites(s);
+}
+
+/* 00:827D (VBlank, jumped to from 00:8074; the level handler runs it
+ * inline): the sprite table to OAM, the frame parity in W_DRAW_ORDER (from
+ * STAT77), the brightness, dp $6E from 02:DE8E; then the common end. The
+ * exec hooks at 827D run on the dispatch. */
+void kaw_vblank_sprites(Snes *s) { vblank_sprites(s); }
+
+/* 00:8074 (VBlank, first frame of a level): 2 KB from 7E:F368 to VRAM
+ * $7800, the next frames' handler (dp $02) $80DB, then 00:827D */
+void kaw_vblank_level_first(Snes *s) {
+  set_mx(s, true, false);
+  w16(s, 0x2116, 0x7800);
+  w8(s, 0x2115, 0x80);
+  w8(s, 0x4300, 0x01);
+  w8(s, 0x4301, 0x18);
+  w8(s, 0x4304, 0x7E);
+  w16(s, 0x4305, 0x0800);
+  w16(s, 0x4302, 0xF368);
   w8(s, 0x420B, 0x01);
-  set_dp8(s, 0x8E, 0);
-  set_dp8(s, 0x8C, 0);
-  w8(s, 0x2100, dp8(s, DP_BRIGHTNESS));
-  c->x = dp_get(s, 0x77);
-  c->a = nat_r16(s, 0x02DE8E + c->x);
-  dp_set(s, 0x6E, c->a);
-  set_mx(s, false, false);
-  jump_to(s, 0x00802E);
+  dp_set(s, 0x02, 0x80DB);
+  s->cpu.a = (uint16_t)((s->cpu.a & 0xFF00) | 0x01); s->cpu.x = 0x80DB;
+  jump_to(s, 0x00827D);
 }
 
 /* 00:82D0 (VBlank, every other frame in a level): when the frame timer

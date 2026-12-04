@@ -480,6 +480,24 @@ static bool pair_pick_up_6(Regs *r) {
   return true;
 }
 
+/* 0E:CC85: a type-$1E object ($7B after a swap) meets the other: the
+ * other's strength in dp $08, a type-2 one first 0E:C39B; when the other's
+ * $12 is set it hurts the type-$1E one (never seen: original from 0E:CCB2,
+ * or 0E:CD49 on level 21, which has its own copy at 0E:CD32) */
+static bool pair_cc85(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x38)); op_cmp(r, 0x001E);
+  if (f_z(r)) jsr_keep(r, 0xC24A);
+  op_lda(r, rd_dp(r, DP_LEVEL)); op_cmp(r, 0x0015);
+  bool l21 = f_z(r);
+  op_ldx(r, rd_dp(r, DP_COLL_A));
+  op_lda(r, rd_f(r, r->x, 0x3A)); wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_f(r, r->x, 0x38)); op_cmp(r, 0x0002);
+  if (f_z(r)) jsr_keep(r, 0xC39B);
+  op_lda(r, rd_f(r, r->x, 0x12)); op_cmp(r, 0x0000);
+  if (!f_z(r)) { regs_leave(r); r->s->cpu.pc = l21 ? 0xCD49 : 0xCCB2; return false; }   /* (never seen: original) */
+  return true;
+}
+
 /* 0E:C6C5: an object of kind $20 ($79 after a swap) hits the other, which
  * is hurt by its strength (0E:C271): still alive, a spark and a sound;
  * dead, two sparks and the death sound. Either way the kind-$20 object's
@@ -682,6 +700,7 @@ int kaw_pair_run(Regs *r, uint16_t h) {
     case 0xC5E7: done = pair_pick_up(r); break;
     case 0xC581: done = pair_carry_hurt(r); break;
     case 0xC630: done = pair_pick_up_6(r); break;
+    case 0xCC85: done = pair_cc85(r); break;
     case 0xC6C5: done = pair_hit3(r); break;
     case 0xC816: done = pair_treasure(r); break;
     case 0xC7A2: done = pair_roller(r); break;

@@ -1039,9 +1039,9 @@ void kaw_level_palette(Snes *s) {
   nat_rtl(s);
 }
 
-/* 0D:EF9C (jsl): four blocks of $120 bytes at 7F:E70B + (00:F59A + 4..10),
- * each from 02:FEB9, or (its bit in 7F:6559 set; never seen: original
- * from 0D:EFB4) from 04:8706 */
+/* 0D:EF9C (jsl): four blocks at 7F:E70B + (00:F59A + 4..10): $120 bytes
+ * from 02:FEB9, or when its bit in 7F:6559 is set (level 8) $240 bytes from
+ * 04:8706 + the same offset (0D:EFE8) */
 void kaw_unit_blocks_init(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   r->s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                /* rep #$30 */
@@ -1051,14 +1051,25 @@ void kaw_unit_blocks_init(Snes *s) {
     wr_dp(r, 0x0A, r->x);
     wr_dp(r, 0x08, r->a);
     op_lda(r, nat_r16(s, 0x7F6559)); op_and(r, rd_dp(r, 0x08));
-    if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xEFB4; return; }   /* (never seen: original) */
-    op_lda(r, rd_long(r, 0x00F59A, r->x)); op_tax(r);       /* 0D:EFCB */
-    for (op_ldy(r, 0); ; ) {
-      op_lda(r, rd_long(r, 0x02FEB9, r->y));
-      nat_set_wram16(s, 0x1E70Bu + r->x, r->a);
-      r->x = (uint16_t)(r->x + 2); r->y = (uint16_t)(r->y + 2);
-      op_cmp_v(r, r->y, 0x0120);
-      if (f_z(r)) break;
+    if (!f_z(r)) {                                           /* 0D:EFE8 */
+      op_lda(r, rd_long(r, 0x00F59A, r->x)); op_tax(r); op_tay(r);
+      wr_dp(r, 0x2B, 0);
+      do {                                                   /* ($120 words: $240 bytes) */
+        op_lda(r, rd_long(r, 0x048706, r->y));
+        nat_set_wram16(s, 0x1E70Bu + r->x, r->a);
+        r->x = (uint16_t)(r->x + 2); r->y = (uint16_t)(r->y + 2);
+        wr_dp(r, 0x2B, (uint16_t)(rd_dp(r, 0x2B) + 1));
+        op_lda(r, rd_dp(r, 0x2B)); op_cmp(r, 0x0120);
+      } while (!f_z(r));
+    } else {
+      op_lda(r, rd_long(r, 0x00F59A, r->x)); op_tax(r);     /* 0D:EFCB */
+      for (op_ldy(r, 0); ; ) {
+        op_lda(r, rd_long(r, 0x02FEB9, r->y));
+        nat_set_wram16(s, 0x1E70Bu + r->x, r->a);
+        r->x = (uint16_t)(r->x + 2); r->y = (uint16_t)(r->y + 2);
+        op_cmp_v(r, r->y, 0x0120);
+        if (f_z(r)) break;
+      }
     }
     op_ldx(r, rd_dp(r, 0x0A)); r->x = (uint16_t)(r->x + 2);
     op_lda(r, rd_dp(r, 0x08)); nat_setp(s, FLAG_C, r->a & 0x8000); op_lda(r, (uint16_t)(r->a << 1));
@@ -1068,4 +1079,37 @@ void kaw_unit_blocks_init(Snes *s) {
   } while (!f_z(r));
   regs_leave(r);
   nat_rtl(s);
+}
+
+/* 04:B75A (jsr, a screen script step): calls the routine at the step's
+ * 24-bit operand (0B:D9EC + X, kept in 7E:07D3..07D5) as if by jsl, its
+ * return 04:B784 pushed by hand, with the cursor and state (7F:6575, 6577)
+ * saved on the stack under it; B784 (original) restores them and moves on
+ * (+6). The flags were pushed (php) for B784's plp. */
+void kaw_screen_jsl(Snes *s) {
+  Cpu *c = &s->cpu;
+  nat_push8(s, c->p);                                        /* php */
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  uint16_t lo = nat_r16(s, 0x0BD9EC + c->x), hi = nat_r16(s, 0x0BD9EE + c->x);
+  nat_w16(s, 0x0007D3, lo); nat_w16(s, 0x0007D5, hi);
+  uint16_t v = wram_get(s, W_SCRIPT_CURSOR); nat_push8(s, (uint8_t)(v >> 8)); nat_push8(s, (uint8_t)v);
+  v = wram_get(s, W7F(0x6577)); nat_push8(s, (uint8_t)(v >> 8)); nat_push8(s, (uint8_t)v);
+  nat_push8(s, 0x04);                                        /* (sep #$20 : lda #$04 : pha) */
+  nat_push8(s, 0xB7); nat_push8(s, 0x83);                    /* (lda #$b784 : dec a : pha) */
+  c->a = 0xB783; nat_nz16(s, c->a);
+  c->pb = (uint8_t)hi; c->pc = lo;                           /* jml [$07d3] */
+}
+
+/* screen_jsl's guard: under verify, calls to routines that wait for frames
+ * run as the original (verify couldn't see them return: it would spin to
+ * its bound); in play the native always runs */
+static const uint32_t screen_jsl_waits[] = {
+  0x04B5B7, 0x0DE35F, 0x0DE44B, 0x0DEB79, 0x0DEC64, 0x0E81B4, 0x0EBC3B, 0x0EEEE9, 0x0EEF9E,
+};
+bool kaw_screen_jsl_checkable(Snes *s) {
+  if (s->native_mode != SNES_NATIVE_VERIFY) return true;
+  uint32_t to = ((uint32_t)nat_r8(s, 0x0BD9EE + s->cpu.x) << 16) | nat_r16(s, 0x0BD9EC + s->cpu.x);
+  for (size_t i = 0; i < sizeof screen_jsl_waits / sizeof screen_jsl_waits[0]; i++)
+    if (screen_jsl_waits[i] == to) return false;
+  return true;
 }

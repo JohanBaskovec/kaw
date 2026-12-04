@@ -557,21 +557,28 @@ void kaw_boss_hold(Snes *s) {                                /* 0E:F192 */
   op_ldx(r, rd_dp(r, 0x59));
   regs_leave(r); nat_rts(s);
 }
-void kaw_boss_go_right(Snes *s) {                            /* 0E:F1DB */
+/* 0E:F1A6 / 0E:F1DB: the head moving left ($6E2B / 65536 - 1 a frame,
+ * facing left; parts $1F1D / $1FD5) or right ($91D5 / 65536, facing right;
+ * parts $202A / $20D0), bit 1 of $0E cleared, the parts animated (step $20) */
+static void boss_go(Snes *s, bool right) {
   Regs rr = regs_enter(s), *r = &rr;
-  op_lda(r, 0x91D5); wr_f(r, r->x, 0x16, r->a);
-  wr_f(r, r->x, 0x14, 0);
+  op_lda(r, right ? 0x91D5 : 0x6E2B); wr_f(r, r->x, 0x16, r->a);
+  if (right) wr_f(r, r->x, 0x14, 0); else { op_lda(r, 0xFFFF); wr_f(r, r->x, 0x14, r->a); }
   op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0xFFFD); wr_f(r, r->x, 0x0E, r->a);
-  op_lda(r, rd_f(r, r->x, 0x22)); op_ora(r, 0x4000); wr_f(r, r->x, 0x22, r->a);
+  op_lda(r, rd_f(r, r->x, 0x22));
+  if (right) op_ora(r, 0x4000); else op_and(r, 0xBFFF);
+  wr_f(r, r->x, 0x22, r->a);
   op_ldx(r, rd_abs(r, 0x0771, 0));
-  op_lda(r, 0x202A); wr_f(r, r->x, 0x2E, r->a);
+  op_lda(r, right ? 0x202A : 0x1F1D); wr_f(r, r->x, 0x2E, r->a);
   op_lda(r, 0x0020); wr_f(r, r->x, 0x2A, r->a);
   op_ldx(r, rd_abs(r, 0x0777, 0));
-  op_lda(r, 0x20D0); wr_f(r, r->x, 0x2E, r->a);
+  op_lda(r, right ? 0x20D0 : 0x1FD5); wr_f(r, r->x, 0x2E, r->a);
   op_lda(r, 0x0020); wr_f(r, r->x, 0x2A, r->a);
   op_ldx(r, rd_dp(r, 0x59));
   regs_leave(r); nat_rts(s);
 }
+void kaw_boss_go_left(Snes *s) { boss_go(s, false); }        /* 0E:F1A6 */
+void kaw_boss_go_right(Snes *s) { boss_go(s, true); }        /* 0E:F1DB */
 
 /* 0E:F6A0 / 0E:F6EA: script actions: when state bits $0A are set, the head
  * moves left at full speed (VX = -1, facing left) or right (VX = 1, facing
@@ -630,5 +637,22 @@ void kaw_spark(Snes *s) {
   op_lda(r, 0x0250); wr_f(r, r->x, 0x0E, r->a);
   wr_f(r, r->x, 0x3C, 0); wr_f(r, r->x, 0x12, 0);
   op_lda(r, 0xFFFF); wr_f(r, r->x, 0x20, r->a);
+  regs_leave(r); nat_rts(s);
+}
+
+/* 0E:F625 (jsr, X = the eating part): a puff (0E:F2F3 at 10, 4) and a
+ * spark (0E:FB47) at its position + (8, 10), moving (3, 2); X kept */
+void kaw_boss4_puff(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_push16(r, r->x);                                        /* phx */
+  op_lda(r, 0x000A); wr_dp(r, 0x08, r->a);
+  op_lda(r, 0x0004); wr_dp(r, 0x0A, r->a);
+  jsr_keep(r, 0xF2F3);
+  op_lda(r, rd_f(r, r->x, 0x00)); op_clc(r); op_adc(r, 0x0008); wr_dp(r, 0x45, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); op_clc(r); op_adc(r, 0x000A); wr_dp(r, 0x47, r->a);
+  op_lda(r, 0x0003); wr_dp(r, 0x08, r->a);
+  op_lda(r, 0x0002); wr_dp(r, 0x0A, r->a);
+  jsr_keep(r, 0xFB47);
+  op_ldx(r, op_pull16(r));                                   /* plx */
   regs_leave(r); nat_rts(s);
 }

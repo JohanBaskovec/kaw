@@ -370,6 +370,8 @@ void kaw_level_palette(Snes *s);        /* 0D:E333 */
 void kaw_unit_blocks_init(Snes *s);     /* 0D:EF9C */
 void kaw_screen_palette(Snes *s);       /* 04:B67D */
 void kaw_screen_vram_address(Snes *s);  /* 04:B6AE */
+void kaw_screen_jsl(Snes *s);           /* 04:B75A */
+bool kaw_screen_jsl_checkable(Snes *s);
 void kaw_screen_call(Snes *s);          /* 04:B798 */
 void kaw_script_vram_copy(Snes *s);   /* 04:B6C0 */
 void kaw_load_fade_in(Snes *s);         /* 0D:E3BE (jump: after the wait at 0D:E3BA) */
@@ -484,6 +486,10 @@ void kaw_find_unit_of_type(Snes *s);  /* 04:BF5B */
 void kaw_type_upload1(Snes *s);      /* 04:CBCD */
 void kaw_type_upload2(Snes *s);      /* 04:CBFF */
 void kaw_boss_hold(Snes *s);            /* 0E:F192 */
+void kaw_boss_go_left(Snes *s);         /* 0E:F1A6 */
+void kaw_boss4_puff(Snes *s);           /* 0E:F625 */
+void kaw_random_near(Snes *s);          /* 0E:A09D */
+void kaw_burst_pieces(Snes *s);         /* 0E:A02D */
 void kaw_boss_go_right(Snes *s);        /* 0E:F1DB */
 void kaw_boss_walk_left(Snes *s);       /* 0E:F6A0 */
 void kaw_boss_walk_right(Snes *s);      /* 0E:F6EA */
@@ -597,6 +603,8 @@ void kaw_options_texts(Snes *s);      /* 0D:F12E */
 void kaw_number5(Snes *s);            /* 0D:F0A9 */
 void kaw_boot_init(Snes *s);          /* 02:DD24 */
 void kaw_bg3_window(Snes *s);         /* 00:84B3 */
+void kaw_vblank_level_first(Snes *s);   /* 00:8074 */
+void kaw_vblank_sprites(Snes *s);       /* 00:827D */
 void kaw_vblank_text(Snes *s);          /* 00:80A7 */
 void kaw_vblank_level(Snes *s);       /* 00:80DB, VBlank */
 void kaw_vblank_stream(Snes *s);      /* 00:82D0, VBlank */
