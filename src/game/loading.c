@@ -655,7 +655,7 @@ void kaw_unpack(Snes *s) { unpack(s); nat_rts(s); }
 
 /* the setup the loading wrappers share: dp $08 / $0A = a resource from two
  * per-level tables (bank 03, by level - 1), dp $45 = a size */
-static void level_resource(Snes *s, uint16_t lo, uint16_t hi, uint16_t size) {
+static void level_tables(Snes *s, uint16_t lo, uint16_t hi) {
   Cpu *c = &s->cpu;
   c->a = dp_get(s, DP_LEVEL); c->a--;                        /* lda $fe ; dec ; asl */
   s->cpu.p = (uint8_t)((s->cpu.p & ~FLAG_C) | ((c->a & 0x8000) ? FLAG_C : 0));
@@ -663,8 +663,12 @@ static void level_resource(Snes *s, uint16_t lo, uint16_t hi, uint16_t size) {
   c->x = c->a;
   c->a = nat_r16(s, (0x030000u + lo + c->x) & 0xFFFFFF); dp_set(s, 0x08, c->a);
   c->a = nat_r16(s, (0x030000u + hi + c->x) & 0xFFFFFF); dp_set(s, 0x0A, c->a);
-  c->a = size; dp_set(s, 0x45, c->a);
   nat_nz16(s, c->a);
+}
+static void level_resource(Snes *s, uint16_t lo, uint16_t hi, uint16_t size) {
+  level_tables(s, lo, hi);
+  s->cpu.a = size; dp_set(s, 0x45, size);
+  nat_nz16(s, size);
 }
 
 /* 0D:EA3C (jsl): the level's tile attributes (03:F746 / F786) unpacked to
@@ -771,4 +775,60 @@ void kaw_stream_next(Snes *s) {                              /* 0D:F754 (after t
   c->a = dp_get(s, 0x0A); nat_nz16(s, c->a);
   if (!c->a) { jump_to(s, 0x0DF765); return; }
   stream_chunk(s);
+}
+
+/* 0D:E35F after its first wait (0D:E3BE .. E44A): a fade in over 15 frames
+ * (dp $96 counted up, one VBlank each: the wait at 0D:E3BA stays original),
+ * then the level's resources between the streaming calls, each native
+ * ending at the jsr to the stream (or at 0D:E407, where the "map loaded"
+ * hooks are): the level's tiles (03:F08C / F0CC) to VRAM $2000; the level's
+ * map (03:F48C / F4CC, $8000) unpacked to 7E:2000; then (after 0D:EAEE)
+ * 03:F10C / F14C ($1000) to VRAM $7000 and 03:F18C / F1CC ($800) to $6C00 */
+void kaw_load_fade_in(Snes *s) {                             /* 0D:E3BE (after the wait) */
+  Cpu *c = &s->cpu;
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  c->a = (uint16_t)(dp_get(s, DP_BRIGHTNESS) + 1); dp_set(s, DP_BRIGHTNESS, c->a);
+  nat_setp(s, FLAG_C, c->a >= 0x000F); nat_nz16(s, (uint16_t)(c->a - 0x000F));
+  if (c->a != 0x000F) { jump_to(s, 0x0DE3BA); return; }
+  level_tables(s, 0xF08C, 0xF0CC);
+  c->a = 0x2000; nat_w16(s, 0x002116, c->a); nat_nz16(s, c->a);
+  jump_to(s, 0x0DE3E1);                                      /* jsr $f70d */
+}
+void kaw_load_map(Snes *s) {                                 /* 0D:E3E4 (after the stream) */
+  Cpu *c = &s->cpu;
+  level_resource(s, 0xF48C, 0xF4CC, 0x8000);
+  dp_set(s, 0x0C, 0x2000);
+  c->a = 0x007E; dp_set(s, 0x0E, c->a); nat_nz16(s, c->a);
+  unpack(s);
+  jump_to(s, 0x0DE407);                                      /* the "map loaded" hooks */
+}
+void kaw_load_tiles(Snes *s) {                               /* 0D:E40C (after 0D:EAEE) */
+  Cpu *c = &s->cpu;
+  level_resource(s, 0xF10C, 0xF14C, 0x1000);
+  c->a = 0x7000; nat_w16(s, 0x002116, c->a); nat_nz16(s, c->a);
+  jump_to(s, 0x0DE428);                                      /* jsr $f70d */
+}
+void kaw_load_tiles_2(Snes *s) {                             /* 0D:E42B (after the stream) */
+  Cpu *c = &s->cpu;
+  level_resource(s, 0xF18C, 0xF1CC, 0x0800);
+  c->a = 0x6C00; nat_w16(s, 0x002116, c->a); nat_nz16(s, c->a);
+  jump_to(s, 0x0DE447);                                      /* jsr $f781 */
+}
+
+/* 0D:E44B: the fade out ending a level's loading, split at its wait
+ * (0D:E469, original): dp $96 counted down one a frame, then the end of the
+ * loading (0D:E473, kaw_level_load_end). Level $1C's extra wait (0D:E457,
+ * never seen) hands over */
+void kaw_fade_out_start(Snes *s) {                           /* 0D:E44B */
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  c->a = dp_get(s, DP_LEVEL);
+  nat_setp(s, FLAG_C, c->a >= 0x001C); nat_nz16(s, (uint16_t)(c->a - 0x001C));
+  jump_to(s, c->a == 0x001C ? 0x0DE457 : 0x0DE467);
+}
+void kaw_fade_out_step(Snes *s) {                            /* 0D:E46D (after the wait) */
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  uint16_t b = (uint16_t)(dp_get(s, DP_BRIGHTNESS) - 1);
+  dp_set(s, DP_BRIGHTNESS, b); nat_nz16(s, b);
+  jump_to(s, b ? 0x0DE469 : 0x0DE473);
 }

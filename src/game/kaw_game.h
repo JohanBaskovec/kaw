@@ -364,6 +364,12 @@ void kaw_select_next_unit(Snes *s);   /* 04:D221 */
 void kaw_nearest_unit(Snes *s);       /* 04:D255 */
 void kaw_joypad(Snes *s);             /* 04:C356 (rest of 04:C33F) */
 void kaw_script_vram_copy(Snes *s);   /* 04:B6C0 */
+void kaw_load_fade_in(Snes *s);         /* 0D:E3BE (jump: after the wait at 0D:E3BA) */
+void kaw_load_map(Snes *s);             /* 0D:E3E4 (jump: ends at the hooks at 0D:E407) */
+void kaw_load_tiles(Snes *s);           /* 0D:E40C (jump) */
+void kaw_load_tiles_2(Snes *s);         /* 0D:E42B (jump) */
+void kaw_fade_out_start(Snes *s);       /* 0D:E44B (jump: ends at the wait 0D:E467) */
+void kaw_fade_out_step(Snes *s);        /* 0D:E46D (jump) */
 void kaw_unpack(Snes *s);               /* 0D:F79D */
 void kaw_level_attrs(Snes *s);          /* 0D:EA3C */
 void kaw_unpack_2000(Snes *s);          /* 0D:EB5C */
@@ -581,6 +587,8 @@ void kaw_map_offset(Snes *s);         /* 0D:F5C4 */
 void kaw_blink_tiles(Snes *s);        /* 0D:F547 */
 void kaw_random_long(Snes *s);        /* 0E:9375 */
 void kaw_sound_at(Snes *s);           /* 0E:C005 */
+void kaw_sound_upload(Snes *s);         /* 0E:C0AD, C0C5, C0D5, C0FE (jump: the upload's waits) */
+bool kaw_sound_upload_ready(Snes *s);   /* its guard: the sound CPU's echo is there */
 void kaw_roll(Snes *s);               /* 0E:BB2F, object state handler */
 void kaw_spark_fall(Snes *s);         /* 0E:8F3A, object state handler */
 void kaw_spark_fall2(Snes *s);        /* 0E:8EF0, object state handler */

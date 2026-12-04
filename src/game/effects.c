@@ -1597,3 +1597,140 @@ void kaw_random_long(Snes *s) {
   nat_call_near(s, CODE_RANDOM & 0xFFFF);
   nat_rtl(s);
 }
+
+/* ---- 0E:C0A4: the sound CPU's program uploaded (0E:BF8F, at boot) ----
+ *
+ * The SPC700 boot ROM's transfer protocol: wait for $BBAA on ports 0-1, then
+ * blocks from [$14],y (a length, then the address, on ports 2-3; port 1 = 1
+ * while there's data), each byte sent with a counter on port 0 that the
+ * sound CPU echoes back. Every step waits for that echo, so these natives
+ * start at the waits (0E:C0AD, C0C5, C0D5, C0FE; the routine's php / setup
+ * and its plp / rts stay original) and let emulated time pass while they
+ * poll, so the sound CPU runs and answers. In normal play one call goes on
+ * through the bytes until the end of the current scanline, then leaves at
+ * the wait it's at, so line events and frames happen as they would; under
+ * verify it does one step, as far as the original goes before reaching a
+ * wait again. The polls read the port when the original's cmp does (its
+ * opcode and operand fetched from slow ROM first: 24 master cycles, then 6
+ * for the I/O read), so the echo is seen on the same poll; the other times
+ * charged are approximate (time isn't compared). */
+enum { UPLOAD_READ = 30, UPLOAD_BNE = 22, UPLOAD_STEP = 120 };   /* master cycles */
+
+static uint8_t upload_byte(Snes *s) {                        /* lda [$14],y (8-bit) ; iny */
+  Cpu *c = &s->cpu;
+  uint32_t a = ((uint32_t)nat_r8(s, (uint16_t)(c->d + 0x16)) << 16 | nat_dp16(s, 0x14)) + c->y;
+  c->y++;
+  return nat_r8(s, a & 0xFFFFFF);
+}
+static uint16_t upload_word(Snes *s) {                       /* lda [$14],y (16-bit) ; iny ; iny */
+  Cpu *c = &s->cpu;
+  uint32_t a = ((uint32_t)nat_r8(s, (uint16_t)(c->d + 0x16)) << 16 | nat_dp16(s, 0x14)) + c->y;
+  c->y += 2;
+  return nat_r16(s, a & 0xFFFFFF);
+}
+static void upload_set_lo(Snes *s, uint8_t v) { s->cpu.a = (uint16_t)((s->cpu.a & 0xFF00) | v); }
+static void upload_xba(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = (uint16_t)((c->a << 8) | (c->a >> 8));
+  nat_nz8(s, (uint8_t)c->a);
+}
+static void upload_adc8(Snes *s, uint8_t b) {                /* adc #b (8-bit, binary) */
+  Cpu *c = &s->cpu;
+  uint8_t a = (uint8_t)c->a;
+  unsigned r = a + b + ((c->p & FLAG_C) ? 1 : 0);
+  nat_setp(s, FLAG_C, r > 0xFF);
+  nat_setp(s, FLAG_V, (~(a ^ b) & (a ^ r) & 0x80) != 0);
+  upload_set_lo(s, (uint8_t)r); nat_nz8(s, (uint8_t)r);
+}
+
+/* 0E:C0DE: a block's header (from the start or after a block's end):
+ * pha ; its length to X, its address to ports 2-3, port 1 = 1 if the length
+ * is not 0 (V = the same), pla to port 0; then the wait at 0E:C0FE */
+static uint16_t upload_header(Snes *s) {
+  Cpu *c = &s->cpu;
+  nat_w8(s, c->s, (uint8_t)c->a); c->s--;                    /* pha (8-bit) */
+  c->p &= (uint8_t)~FLAG_M;
+  c->x = upload_word(s);
+  c->a = upload_word(s);
+  nat_w16(s, 0x002142, c->a);
+  c->p |= FLAG_M;
+  bool more = c->x >= 1;                                     /* cpx #$0001 */
+  upload_set_lo(s, more ? 1 : 0);                            /* lda #0 ; rol */
+  nat_setp(s, FLAG_C, false);
+  nat_w8(s, 0x002141, (uint8_t)c->a);
+  upload_adc8(s, 0x7F);                                      /* V = more */
+  c->s++; upload_set_lo(s, nat_r8(s, c->s));                 /* pla */
+  nat_nz8(s, (uint8_t)c->a);
+  nat_w8(s, 0x002140, (uint8_t)c->a);
+  return 0xC0FE;
+}
+/* 0E:C0CB: a byte out (counter on port 0, data on port 1); dex; the next
+ * byte read (0E:C0C0) and its wait, or the block's end and its wait */
+static uint16_t upload_send(Snes *s) {
+  Cpu *c = &s->cpu;
+  nat_w16(s, 0x002140, c->a);                                /* rep #$20 ; sta $2140 ; sep #$20 */
+  c->x--; nat_nz16(s, c->x);
+  if (!c->x) return 0xC0D5;
+  upload_xba(s);
+  upload_set_lo(s, upload_byte(s)); nat_nz8(s, (uint8_t)c->a);
+  upload_xba(s);
+  return 0xC0C5;
+}
+
+/* one step from a wait whose echo has come: up to the next wait (or 0E:C105) */
+static uint16_t upload_step(Snes *s, uint16_t at) {
+  Cpu *c = &s->cpu;
+  switch (at) {
+  case 0xC0AD:                                               /* sep #$20 ; lda #$cc */
+    c->p |= FLAG_M;
+    upload_set_lo(s, 0xCC); nat_nz8(s, 0xCC);
+    return upload_header(s);
+  case 0xC0C5:                                               /* inc a */
+    upload_set_lo(s, (uint8_t)(c->a + 1)); nat_nz8(s, (uint8_t)c->a);
+    return upload_send(s);
+  case 0xC0D5:                                               /* adc #3 until not 0 */
+    do upload_adc8(s, 3); while (!(uint8_t)c->a);
+    return upload_header(s);
+  default:                                                   /* 0E:C0FE: bvs */
+    if (!(c->p & FLAG_V)) return 0xC105;
+    upload_set_lo(s, upload_byte(s)); nat_nz8(s, (uint8_t)c->a);   /* 0E:C0B8 */
+    upload_xba(s);
+    upload_set_lo(s, 0); nat_nz8(s, 0);
+    return upload_send(s);
+  }
+}
+
+void kaw_sound_upload(Snes *s) {
+  Cpu *c = &s->cpu;
+  bool once = s->native_mode == SNES_NATIVE_VERIFY;
+  uint64_t deadline = s->line_start + MASTER_PER_LINE;
+  uint16_t at = c->pc;
+  for (;;) {
+    bool wide = at == 0xC0AD;                                /* cmp $2140 (16-bit there) */
+    uint16_t want = wide ? c->a : (uint8_t)c->a;
+    nat_charge(s, UPLOAD_READ);                              /* the reads at the original's times */
+    uint16_t v = nat_r8(s, 0x002140);
+    if (wide) { nat_charge(s, 6); v |= (uint16_t)(nat_r8(s, 0x002141) << 8); }
+    uint16_t d = (uint16_t)(want - v);
+    nat_setp(s, FLAG_C, want >= v);
+    if (wide) nat_nz16(s, d); else nat_nz8(s, (uint8_t)d);
+    nat_charge(s, UPLOAD_BNE);
+    if (v == want) {
+      at = upload_step(s, at);
+      nat_charge(s, UPLOAD_STEP);
+      if (at == 0xC105 || once) break;
+    } else if (once || s->master >= deadline) break;
+  }
+  c->pc = at;
+}
+
+/* The guard on the waits: the native only when the echo has already come
+ * (else the original's poll, one cmp / bne). The echo stays until the next
+ * write, so the original sees it too; verify then checks the steps, not the
+ * hundreds of thousands of polls in between. In normal play, once in, the
+ * native goes on polling itself until the scanline's end. */
+bool kaw_sound_upload_ready(Snes *s) {
+  Cpu *c = &s->cpu;
+  if (c->pc == 0xC0AD) return nat_r16(s, 0x002140) == c->a;
+  return nat_r8(s, 0x002140) == (uint8_t)c->a;
+}
