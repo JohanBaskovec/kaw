@@ -172,7 +172,8 @@ static uint16_t panel_graphics(Snes *s) {
   Cpu *c = &s->cpu;
   c->y = leader_type(s);
   c->x = (uint16_t)(db16(s, (uint16_t)(0x0721 + c->y)) << 1);
-  return wram_get(s, W7F(0x647B) + c->x);
+  s->mdr = 0x7F;                    /* (long,x past bank $7F, as with a group of -1: open bus, the operand's last byte) */
+  return nat_r16(s, (0x7F647B + c->x) & 0xFFFFFF);
 }
 
 /* the timer: += 2 each frame; true once it reaches `n` */
@@ -189,7 +190,8 @@ static bool panel_wait(Snes *s, uint16_t n) {
 static void panel_change(Snes *s) {
   Cpu *c = &s->cpu;
   dp_set(s, 0x1D, panel_graphics(s));
-  dp_set(s, 0x1F, wram_get(s, W7F(0x649F) + c->x));
+  s->mdr = 0x7F;
+  dp_set(s, 0x1F, nat_r16(s, (0x7F649F + c->x) & 0xFFFFFF));
   dp_set(s, DP_PANEL_STATE, 2);
   obj_set(s, db16(s, 0x0126), OBJ_PARTS, 0x0158);
   dp_set(s, DP_VBLANK_JOB, 0x83A9);
@@ -238,7 +240,7 @@ void kaw_leader_panel(Snes *s) {
     dp_set(s, DP_PANEL_STATE, 0x0C);
     /* fall through */
   case 0x83D6:                                            /* then the graphics upload */
-    if (dp_get(s, DP_VBLANK_JOB) != 0x802E) { c->pc = 0x83DD; return; }   /* (never seen: original) */
+    if (dp_get(s, DP_VBLANK_JOB) != 0x802E) { break; }  /* (upload busy: next frame) */
     if (leader_type(s) == 6 && !db16(s, 0x011A)) db16_set(s, 0x011A, 1);
     dp_set(s, DP_VBLANK_JOB, 0x8377);
     dp_set(s, DP_PANEL_SRC, dp_get(s, 0x1D));
@@ -257,7 +259,7 @@ void kaw_leader_panel(Snes *s) {
     dp_set(s, DP_PANEL_STATE, 0x0D);
     /* fall through */
   case 0x8423:
-    if (dp_get(s, DP_VBLANK_JOB) != 0x802E) { c->pc = 0x842A; return; }   /* (never seen: original) */
+    if (dp_get(s, DP_VBLANK_JOB) != 0x802E) { break; }  /* (upload busy: next frame) */
     dp_set(s, DP_VBLANK_JOB, 0x8377);
     dp_set(s, DP_PANEL_SRC, W_TEXT_BUFFER);
     dp_set(s, 0x19, 0x007E);
@@ -269,7 +271,25 @@ void kaw_leader_panel(Snes *s) {
     dp_set(s, DP_PANEL_STATE, 7);
     obj_set(s, db16(s, 0x0126), OBJ_PARTS, 0x0017);
     break;
-  default:                                                /* (never seen: original) */
+  case 0x8446:                                            /* state 8: wait, */
+    if (!panel_wait(s, 0x2A)) break;
+    dp_set(s, DP_PANEL_TIMER, 0);
+    dp_set(s, DP_PANEL_STATE, 0x0E);
+    /* fall through */
+  case 0x845B:                                            /* then upload 04:F5E7 */
+    if (dp_get(s, DP_VBLANK_JOB) != 0x802E) break;
+    dp_set(s, DP_VBLANK_JOB, 0x8377);
+    dp_set(s, DP_PANEL_SRC, 0xF5E7);
+    dp_set(s, 0x19, 0x0004);
+    dp_set(s, DP_PANEL_STATE, 9);
+    dp_set(s, DP_PANEL_TIMER, 0);
+    break;
+  case 0x847E:                                            /* state 9: wait, state 10 */
+    if (!panel_wait(s, 0x16)) break;
+    dp_set(s, DP_PANEL_STATE, 0x0A);
+    obj_set(s, db16(s, 0x0126), OBJ_PARTS, 0x0017);
+    break;
+  default:                                                /* (no other states in the table) */
     c->pc = c->a;
     return;
   }
@@ -828,7 +848,7 @@ void kaw_boot_init(Snes *s) {
  * 00:0023, dp $AC / $AE / $B0 / $DC and 7F:6567 cleared; the status bar's
  * unit type 1 ($011A, 00:0799); the leader's object (dp $E4) state 4, $3C =
  * $F1; the level's music to the sound CPU ($2140: 0B:D9C0 + level - 1 when
- * 7F:65E7 is set; else music 1, handed to the original: never seen);
+ * 7F:65E7 is set; else music 1, never seen in play);
  * brightness 0; then the loop (0E:8219) */
 void kaw_gameplay_start(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
@@ -843,10 +863,13 @@ void kaw_gameplay_start(Snes *s) {
   op_lda(r, 0x0004); wr_f(r, r->x, OBJ_STATE, r->a);
   op_lda(r, 0x00F1); wr_f(r, r->x, OBJ_LAYER, r->a);
   op_lda(r, nat_r16(s, 0x7F65E7));
-  if (f_z(r)) { regs_leave(r); jump_to(s, 0x0E8209); return; }   /* (music 1: never seen, original) */
+  bool own = !f_z(r);
   s->cpu.p |= FLAG_M;                                        /* sep #$20 ; rep #$10 */
-  op_ldx(r, (uint16_t)(rd_dp(r, DP_LEVEL) - 1));             /* ldx $fe ; dex */
-  uint8_t v = nat_r8(s, (0x0BD9C0u + r->x) & 0xFFFFFF);
+  uint8_t v = 0x01;                                          /* 0E:8209: music 1 (never seen in play) */
+  if (own) {
+    op_ldx(r, (uint16_t)(rd_dp(r, DP_LEVEL) - 1));           /* ldx $fe ; dex */
+    v = nat_r8(s, (0x0BD9C0u + r->x) & 0xFFFFFF);
+  }
   r->a = (uint16_t)((r->a & 0xFF00) | v); nat_nz8(s, v);
   nat_w8(s, 0x002140, (uint8_t)r->a);
   s->cpu.p &= (uint8_t)~FLAG_M;                              /* rep #$20 */
@@ -892,18 +915,36 @@ void kaw_menu_after_vblank(Snes *s) {
  * 04:B633 from 0E:E8A4, original: its commands wait for frames), up to the
  * menu loop's top (0E:E92B, where the menus layer hooks in): the VBlank
  * handler $806A, then by the screen (7F:6601): $0148 also runs 0E:ED74;
- * brightness 0 and the script words 7F:6575 / 6577 cleared. Screens $0356,
- * $02CC and $0380 (never seen) hand over at their branches */
+ * brightness 0 and the script words 7F:6575 / 6577 cleared. Screens $0356
+ * (two texts), $02CC (the options texts, 0D:F12E) and $0380 (0D:F238)
+ * instead, never seen in play */
 void kaw_menu_setup(Snes *s) {
   Cpu *c = &s->cpu;
   c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
   c->a = 0x806A; dp_set(s, DP_VBLANK, c->a);
   c->a = nat_r16(s, 0x7F6601);
   static const uint16_t other[] = { 0x0356, 0x02CC, 0x0380 };
-  static const uint16_t to[] = { 0xE8E3, 0xE927, 0xE921 };
   for (int i = 0; i < 3; i++) {
     nat_setp(s, FLAG_C, c->a >= other[i]); nat_nz16(s, (uint16_t)(c->a - other[i]));
-    if (c->a == other[i]) { jump_to(s, 0x0E0000u | to[i]); return; }   /* (never seen: original) */
+    if (c->a != other[i]) continue;
+    if (i == 0) {                                            /* E8E3: two texts (the level's from 0D:8003) */
+      Regs rr = regs_enter(s), *r = &rr;
+      op_lda(r, 0x000E); wr_dp(r, 0x08, r->a);
+      op_lda(r, 0x0008); wr_dp(r, 0x0A, r->a);
+      op_lda(r, 0x8000); wr_dp(r, 0x0C, r->a);
+      op_lda(r, 0x000D); wr_dp(r, 0x0E, r->a);
+      jsl_keep(r, 0x0EE839);
+      op_lda(r, rd_dp(r, DP_LEVEL)); op_lda(r, (uint16_t)(r->a - 1)); op_asl(r); op_asl(r); op_tax(r);
+      op_lda(r, rd_long(r, 0x0D8003, r->x)); wr_dp(r, 0x0C, r->a);
+      op_lda(r, rd_long(r, 0x0D8005, r->x)); wr_dp(r, 0x0E, r->a);
+      op_lda(r, 0x0001); wr_dp(r, 0x08, r->a);
+      op_lda(r, 0x000A); wr_dp(r, 0x0A, r->a);
+      jsl_keep(r, 0x0EE839);
+      jsl_keep(r, 0x0EE897);
+      regs_leave(r);
+    } else nat_call_long(s, i == 1 ? 0x0DF12E : 0x0DF238);  /* E927: the options texts; E921 */
+    jump_to(s, 0x0EE92B);                                    /* (brightness and script words left as they are) */
+    return;
   }
   nat_setp(s, FLAG_C, c->a >= 0x0148); nat_nz16(s, (uint16_t)(c->a - 0x0148));
   if (c->a == 0x0148) nat_call_near(s, 0xED74);

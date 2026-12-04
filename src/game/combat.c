@@ -231,13 +231,6 @@ static void set_sound(Regs *r, uint16_t v) {               /* lda #v ; sta $7f67
   nat_w16(r->s, 0x7F6709, v);
 }
 
-/* hand the rest over to the original at pc */
-static bool hand_over(Regs *r, uint16_t pc) {
-  regs_leave(r);
-  r->s->cpu.pc = pc;
-  return false;
-}
-
 /* 0E:C93A: two units fight. A sound at the first; the one further left
  * ($79 after a swap) pushes the other away (0B:ECEE scales the gap), they
  * face each other, both are noted (0E:C292); each side's strength plus 0-7
@@ -487,8 +480,10 @@ static bool pair_pick_up_6(Regs *r) {
 
 /* 0E:CC85: a type-$1E object ($7B after a swap) meets the other: the
  * other's strength in dp $08, a type-2 one first 0E:C39B; when the other's
- * $12 is set it hurts the type-$1E one (never seen: original from 0E:CCB2,
- * or 0E:CD49 on level 21, which has its own copy at 0E:CD32) */
+ * $12 is set it hurts the type-$1E one by it (never seen in play, forced;
+ * 0E:CCB2, or 0E:CD49 on level 21, which has its own copy at 0E:CD32 and
+ * first runs 0E:D0B8): dead, its handler $F887 ($FE58), a sound, and off
+ * level 21 the boss's parts updated; either way the other's handler 8CBA */
 static bool pair_cc85(Regs *r) {
   op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x38)); op_cmp(r, 0x001E);
   if (f_z(r)) jsr_keep(r, 0xC24A);
@@ -499,7 +494,30 @@ static bool pair_cc85(Regs *r) {
   op_lda(r, rd_f(r, r->x, 0x38)); op_cmp(r, 0x0002);
   if (f_z(r)) jsr_keep(r, 0xC39B);
   op_lda(r, rd_f(r, r->x, 0x12)); op_cmp(r, 0x0000);
-  if (!f_z(r)) { regs_leave(r); r->s->cpu.pc = l21 ? 0xCD49 : 0xCCB2; return false; }   /* (never seen: original) */
+  if (f_z(r)) return true;
+  if (l21) jsr_keep(r, 0xD0B8);                              /* CD49 */
+  op_ldx(r, rd_dp(r, DP_COLL_B));
+  if (!l21) { op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0xF1FF); wr_f(r, r->x, 0x22, r->a); }   /* CCB2 */
+  op_lda(r, rd_f(r, r->x, OBJ_COUNTDOWN)); op_sec(r); op_sbc(r, rd_dp(r, 0x08));
+  if (!f_n(r)) { wr_f(r, r->x, OBJ_COUNTDOWN, r->a); goto done; }
+  op_lda(r, l21 ? 0xFE58 : 0xF887); wr_f(r, r->x, OBJ_HANDLER, r->a);   /* dead */
+  op_lda(r, 0x009C); jsr_keep(r, 0xC005);
+  op_lda(r, l21 ? 0x0020 : 0x0040); wr_f(r, r->x, OBJ_COUNTER, r->a);
+  op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
+  if (!l21) {                                                /* CCDD: the boss's parts ($0773-$0777) */
+    static const uint16_t part[3] = { 0x0773, 0x0775, 0x0777 }, bit[3] = { 2, 4, 8 };
+    for (int i = 0; i < 3; i++) {
+      op_cmp_v(r, r->x, rd_abs(r, part[i], 0));
+      if (f_z(r)) { op_lda(r, rd_abs(r, 0x078F, 0)); op_and(r, (uint16_t)~bit[i]); wr_abs(r, 0x078F, 0, r->a); }
+    }
+    op_lda(r, rd_abs(r, 0x078F, 0)); op_and(r, 0x000A);
+    if (f_z(r)) {                                            /* parts 1 and 3 both gone */
+      op_ldx(r, rd_abs(r, 0x0771, 0)); op_lda(r, 0xF8E6); wr_f(r, r->x, 0x1C, r->a);
+      for (int i = 0; i < 3; i++) { op_ldx(r, rd_abs(r, part[i], 0)); wr_f(r, r->x, 0x2A, 0); }
+    }
+  }
+done:                                                        /* CD2A / CD74 */
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);
   return true;
 }
 
@@ -557,27 +575,41 @@ static void pair_strength(Regs *r) {
 }
 
 /* 0E:CD7C: type $1C meets something ($79 the other after the swap): only
- * when the other's $12 isn't 0 does anything happen (the $1C object's
- * countdown less the strength; never seen, original from 0E:CD9F) */
+ * when the other's $12 isn't 0 does anything happen (0E:CD9F, never seen in
+ * play, forced): the $1C object's attribute bits $0E00 cleared, its
+ * countdown less the strength (below 0: dead, handler $F8FB, a sound, no
+ * more collisions), the other's handler 8CBA */
 static bool pair_cd7c(Regs *r) {
   op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x001C);
   if (f_z(r)) jsr_keep(r, 0xC24A);
   pair_strength(r);
   op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_cmp(r, 0x0000);
-  if (!f_z(r)) return hand_over(r, 0xCD9F);
+  if (f_z(r)) return true;
+  op_ldx(r, rd_dp(r, DP_COLL_B));                            /* CD9F */
+  op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xF1FF); wr_f(r, r->x, OBJ_ATTR, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_COUNTDOWN)); op_sec(r); op_sbc(r, rd_dp(r, 0x08));
+  if (!f_n(r)) wr_f(r, r->x, OBJ_COUNTDOWN, r->a);
+  else {                                                     /* CDB5: dead */
+    op_lda(r, 0xF8FB); wr_f(r, r->x, OBJ_HANDLER, r->a);
+    op_lda(r, 0x009C); jsr_keep(r, 0xC005);
+    op_lda(r, 0x0020); wr_f(r, r->x, OBJ_COUNTER, r->a);
+    op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
+    wr_f(r, r->x, OBJ_COLLIDE, 0);
+  }
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);   /* CDD0 */
   return true;
 }
 
 /* 0E:CE6F: type $1B ($79) meets something: the other's handler becomes
  * 0E:F406 with $79 as its target; the object at $077B gets parts $1F05,
  * handler 0E:F5B4 and counter $10. (With the types the other way round,
- * original from 0E:CE96.) */
+ * 0E:CE96, never seen in play: the same for the $7B one.) */
 static bool pair_ce6f(Regs *r) {
   op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x001B);
-  if (!f_z(r)) return hand_over(r, 0xCE96);
-  op_ldx(r, rd_dp(r, DP_COLL_B));
+  bool a = f_z(r);                                           /* (else CE96, never seen in play) */
+  if (a) op_ldx(r, rd_dp(r, DP_COLL_B));
   op_lda(r, 0xF406); wr_f(r, r->x, OBJ_HANDLER, r->a);
-  op_lda(r, rd_dp(r, DP_COLL_A)); wr_f(r, r->x, OBJ_TARGET, r->a);
+  op_lda(r, rd_dp(r, a ? DP_COLL_A : DP_COLL_B)); wr_f(r, r->x, OBJ_TARGET, r->a);
   op_ldx(r, rd_abs(r, 0x077B, 0));
   op_lda(r, 0x1F05); wr_f(r, r->x, OBJ_PARTS, r->a);
   op_lda(r, 0xF5B4); wr_f(r, r->x, OBJ_HANDLER, r->a);
@@ -617,38 +649,102 @@ static bool pair_cf02(Regs *r) {
 }
 
 /* 0E:CF4D: type $18 hits something: outside level $15, the objects at
- * $0779 and $077B lose attribute bits $0E00 (level $15: 0E:D0B8 for all
- * seven, original); the other's countdown less the strength, the $18
- * object gone (0E:8CBA). (Below 0: original from 0E:CF99, never seen.) */
+ * $0779 and $077B lose attribute bits $0E00 (level $15: 0E:D0B8); the
+ * other's countdown less the strength, the $18 object gone (0E:8CBA).
+ * Below 0 (0E:CF99, never seen in play, forced) the boss is beaten: parts
+ * $1EE7 for $077B and handler $F20D, parts $1E72 for $0779 (level $15:
+ * handler $F282 for $077D), a sound. */
 static bool pair_cf4d(Regs *r) {
   op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x0018);
   if (f_z(r)) jsr_keep(r, 0xC24A);
   pair_strength(r);
   op_lda(r, rd_dp(r, DP_LEVEL)); op_cmp(r, 0x0015);
-  if (f_z(r)) return hand_over(r, 0xCF87);
-  op_ldx(r, rd_abs(r, 0x0779, 0));
-  op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xF1FF); wr_f(r, r->x, OBJ_ATTR, r->a);
-  op_ldx(r, rd_abs(r, 0x077B, 0));
-  op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xF1FF); wr_f(r, r->x, OBJ_ATTR, r->a);
+  bool l21 = f_z(r);
+  if (l21) jsr_keep(r, 0xD0B8);                              /* CF87 */
+  else {
+    op_ldx(r, rd_abs(r, 0x0779, 0));
+    op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xF1FF); wr_f(r, r->x, OBJ_ATTR, r->a);
+    op_ldx(r, rd_abs(r, 0x077B, 0));
+    op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xF1FF); wr_f(r, r->x, OBJ_ATTR, r->a);
+  }
   op_ldx(r, rd_dp(r, DP_COLL_B));                            /* CF8A */
   op_lda(r, rd_f(r, r->x, OBJ_COUNTDOWN)); op_sec(r); op_sbc(r, rd_dp(r, 0x08));
-  if (f_n(r)) return hand_over(r, 0xCF99);
-  wr_f(r, r->x, OBJ_COUNTDOWN, r->a);
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);
+  if (!f_n(r)) wr_f(r, r->x, OBJ_COUNTDOWN, r->a);
+  else {                                                     /* CF99: dead (never seen in play) */
+    op_lda(r, rd_dp(r, DP_LEVEL)); op_cmp(r, 0x0015);
+    if (!f_z(r)) {
+      op_ldx(r, rd_abs(r, 0x077B, 0));
+      op_lda(r, 0x1EE7); wr_f(r, r->x, OBJ_PARTS, r->a);
+      op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
+      op_ldx(r, rd_abs(r, 0x0779, 0));
+      op_lda(r, 0xF20D); wr_f(r, r->x, OBJ_HANDLER, r->a);
+      op_lda(r, 0x009C); jsr_keep(r, 0xC005);
+      op_lda(r, 0x1E72); wr_f(r, r->x, OBJ_PARTS, r->a);
+    } else {                                                 /* CFD2 */
+      op_ldx(r, rd_abs(r, 0x077D, 0));
+      op_lda(r, 0xF282); wr_f(r, r->x, OBJ_HANDLER, r->a);
+      op_lda(r, 0x009C); jsr_keep(r, 0xC005);
+    }
+    op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
+    op_lda(r, 0x0040); wr_f(r, r->x, OBJ_COUNTER, r->a);
+  }
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);   /* CFCA */
   return true;
 }
 
-/* 0E:CFEE: type $17 hits something (level $0B: original from 0E:D05D,
- * never seen): nothing while bit 0 of $078F is set (otherwise original
- * from 0E:D019, never seen) */
+/* 0E:CFEE: type $17 hits something (both paths never seen in play,
+ * forced). Level $0B (0E:D05D): unless bits 1-3 of $078F, and when the
+ * other's $12 is set, the $17 object's attribute bits $0E00 cleared and
+ * its countdown less the strength (below 0: dead, handler $FA0A, a sound;
+ * else the other's handler 8CBA). Other levels: nothing while bit 0 of
+ * $078F is set, else (0E:D019) a type 2 or 6 other clears the attribute
+ * bits of the part at $0775, the $17 object's countdown less the strength
+ * (below 0: the part at $0775 dies, handler $F322), the other's handler
+ * 8CBA. */
 static bool pair_cfee(Regs *r) {
   op_lda(r, rd_dp(r, DP_LEVEL)); op_cmp(r, 0x000B);
-  if (f_z(r)) return hand_over(r, 0xD05D);
+  if (f_z(r)) {                                              /* D05D (never seen in play) */
+    op_lda(r, rd_abs(r, 0x078F, 0)); op_and(r, 0x000E);
+    if (!f_z(r)) return true;
+    op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x0017);
+    if (f_z(r)) jsr_keep(r, 0xC24A);
+    pair_strength(r);
+    op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_cmp(r, 0x0000);
+    if (f_z(r)) return true;
+    op_ldx(r, rd_dp(r, DP_COLL_B));
+    op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xF1FF); wr_f(r, r->x, OBJ_ATTR, r->a);
+    op_lda(r, rd_f(r, r->x, OBJ_COUNTDOWN)); op_sec(r); op_sbc(r, rd_dp(r, 0x08));
+    wr_f(r, r->x, OBJ_COUNTDOWN, r->a);
+    if (!f_n(r)) { op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a); return true; }
+    op_lda(r, 0xFA0A); wr_f(r, r->x, OBJ_HANDLER, r->a);     /* dead (the other's handler kept) */
+    op_lda(r, 0x009C); jsr_keep(r, 0xC005);
+    op_lda(r, 0x0040); wr_f(r, r->x, OBJ_COUNTER, r->a);
+    op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
+    return true;
+  }
   op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x0017);
   if (f_z(r)) jsr_keep(r, 0xC24A);
   pair_strength(r);
   op_lda(r, rd_abs(r, 0x078F, 0)); op_and(r, 0x0001);
-  if (f_z(r)) return hand_over(r, 0xD019);
+  if (!f_z(r)) return true;
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE));   /* D019 (never seen in play) */
+  op_cmp(r, 0x0002); bool t2 = f_z(r);
+  if (!t2) op_cmp(r, 0x0006);
+  if (f_z(r)) {
+    op_ldx(r, rd_abs(r, 0x0775, 0));
+    op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xF1FF); wr_f(r, r->x, OBJ_ATTR, r->a);
+  }
+  op_ldx(r, rd_dp(r, DP_COLL_B));
+  op_lda(r, rd_f(r, r->x, OBJ_COUNTDOWN)); op_sec(r); op_sbc(r, rd_dp(r, 0x08));
+  if (!f_n(r)) wr_f(r, r->x, OBJ_COUNTDOWN, r->a);
+  else {                                                     /* D040: the part at $0775 dies */
+    op_ldx(r, rd_abs(r, 0x0775, 0));
+    op_lda(r, 0xF322); wr_f(r, r->x, OBJ_HANDLER, r->a);
+    op_lda(r, 0x009C); jsr_keep(r, 0xC005);
+    op_lda(r, 0x0080); wr_f(r, r->x, OBJ_COUNTER, r->a);
+    wr_f(r, r->x, OBJ_COLLIDE, 0);
+  }
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);   /* D055 */
   return true;
 }
 
@@ -662,8 +758,8 @@ static bool pair_cfee(Regs *r) {
  * standing still, it starts rolling the way the other faces (x speed 1 or
  * -1, $1E = 0); rolling faster than 1, it costs the other 10 health
  * (0E:AFE7, its hit animation 0E:85A8). The other protected (state bit 2:
- * $79 bounces up) or dying (health 0 or less: 0E:C80B) hands over to the
- * original (never seen). */
+ * $79 bounces up, y speed -3) or dying (health 0 or less: 0E:9D32, sound
+ * $9DF6) were never seen in play (forced). */
 static bool pair_roller(Regs *r) {
   op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x26)); op_cmp(r, 0x001F);
   if (!f_z(r)) jsr_keep(r, 0xC24A);
@@ -684,9 +780,17 @@ static bool pair_roller(Regs *r) {
   if (f_z(r)) return true;
   op_ldx(r, rd_dp(r, DP_COLL_B));
   op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0004);
-  if (!f_z(r)) { regs_leave(r); r->s->cpu.pc = 0xC801; return false; }
+  if (!f_z(r)) {                                             /* C801: protected, it bounces up */
+    op_ldx(r, rd_dp(r, DP_COLL_A));
+    op_lda(r, 0xFFFD); wr_f(r, r->x, OBJ_VY, r->a); wr_f(r, r->x, OBJ_VY_FRAC, 0);
+    return true;
+  }
   op_lda(r, rd_f(r, r->x, OBJ_COUNTDOWN)); op_sec(r); op_sbc(r, 0x000A);
-  if (f_z(r) || f_n(r)) { regs_leave(r); r->s->cpu.pc = 0xC80B; return false; }
+  if (f_z(r) || f_n(r)) {                                    /* C80B: dying, 0E:9D32 (sound $9DF6) */
+    set_sound(r, 0x9DF6);
+    jsr_keep(r, 0x9D32);
+    return true;
+  }
   wr_f(r, r->x, OBJ_COUNTDOWN, r->a);
   jsr_keep(r, 0xAFE7);
   jsr_keep(r, 0x85A8);
@@ -757,8 +861,8 @@ void kaw_recover(Snes *s) {
   op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0xDFFF); wr_f(r, r->x, 0x12, r->a);
   jsl_keep(r, 0x0DF65A);
   op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0x0200);
-  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xCB12; return; }   /* (never seen: original) */
-  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0xF7FF); wr_f(r, r->x, 0x0E, r->a);
+  if (!f_z(r)) { op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0800); wr_f(r, r->x, 0x0E, r->a); }   /* (CB12; never seen in play) */
+  else { op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0xF7FF); wr_f(r, r->x, 0x0E, r->a); }
   op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0x0100);
   if (!f_z(r)) {
     op_lda(r, rd_f(r, r->x, 0x10)); op_ora(r, 0x0020); wr_f(r, r->x, 0x10, r->a);
@@ -773,12 +877,12 @@ void kaw_recover(Snes *s) {
 
 /* 0E:C2BE (jsr, a unit type's start): the object in dp $7B becomes a
  * shooter (animation $1017, $32 = $20, timer 1, handler 0E:C2E1). When
- * its $26 isn't $11 it's 0E:C24A first (never seen: original). */
+ * its $26 isn't $11 the pair is swapped first (0E:C24A; never seen in play). */
 void kaw_shooter_start(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_ldx(r, rd_dp(r, 0x7B));
   op_lda(r, rd_f(r, r->x, 0x26)); op_cmp(r, 0x0011);
-  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xC2C7; return; }
+  if (!f_z(r)) { jsr_keep(r, 0xC24A); }   /* (the pair swapped) */
   op_ldx(r, rd_dp(r, 0x7B));
   op_lda(r, 0x1017); wr_f(r, r->x, 0x2E, r->a);
   op_lda(r, 0x0020); wr_f(r, r->x, 0x32, r->a);
@@ -1077,7 +1181,9 @@ void kaw_action_done(Snes *s) {
   wr_dp(r, 0x59, r->x);
   op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); op_tax(r);
   op_lda(r, rd_long(r, 0x7EF340, r->x)); op_cmp(r, 0x0844);
-  if (f_z(r)) { regs_leave(r); s->cpu.pc = 0x8615; return; }  /* (never seen: original) */
+  if (f_z(r)) {                    /* 8615 (never seen in play): bit 7 of $0E cleared, but X is */
+    op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0xFF7F); wr_f(r, r->x, 0x0E, r->a);   /* still the type (dp $0E + type) */
+  }
   op_ldx(r, rd_dp(r, 0x59));
   op_lda(r, rd_f(r, r->x, 0x10)); op_ora(r, 0x0020); wr_f(r, r->x, 0x10, r->a);
   op_lda(r, rd_f(r, r->x, 0x12)); op_and(r, 0x0100);
@@ -1436,8 +1542,8 @@ void kaw_count_to_d2e0(Snes *s) {
 
 /* 0E:D2E0 (state handler): once the animation is over ($2E = 0), handler
  * 0E:A1F0, $38 = 20, $12 = 1, and VX = -$B716 (-0.7, fixed point $14:$16)
- * facing left. Facing right (never seen) is left to the original. Next
- * object. */
+ * facing left, +$B716 facing right (bit 14 of $22; never seen in play).
+ * Next object. */
 void kaw_anim_to_a1f0(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   if (op_lda(r, rd_f(r, r->x, 0x2E)) == 0) {
@@ -1445,9 +1551,13 @@ void kaw_anim_to_a1f0(Snes *s) {
     op_lda(r, 0x0014); wr_f(r, r->x, 0x38, r->a);
     op_lda(r, 0x0001); wr_f(r, r->x, 0x12, r->a);
     op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0x4000);
-    if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xD2FD; return; }
+    bool right = !f_z(r);
     op_lda(r, 0xB716); wr_f(r, r->x, 0x16, r->a);
     op_lda(r, 0xFFFF); wr_f(r, r->x, 0x14, r->a);
+    if (right) {                                                /* D307: facing right: negated */
+      op_lda(r, rd_f(r, r->x, 0x16)); op_eor(r, 0xFFFF); op_clc(r); op_adc(r, 0x0001); wr_f(r, r->x, 0x16, r->a);
+      op_lda(r, rd_f(r, r->x, 0x14)); op_eor(r, 0xFFFF); op_adc(r, 0x0000); wr_f(r, r->x, 0x14, r->a);
+    }
   }
   next_object(r);
 }
@@ -1609,20 +1719,61 @@ void kaw_camera_mode3_done(Snes *s) {
   nat_rts(s);
 }
 
-/* 0E:9425 (state handler): unless near the special object (0E:94B1),
- * next object. Near it (never seen) hands over at 0E:942D. */
+/* 0E:9425 (state handler): near the special object (0E:94B1; never seen
+ * in play), that one (dp $E4) gets handler 0E:C8FE, $26 = 2, $38 = 0, $1E
+ * = $1E and flags, and this one animation $1BE7, $32 = $20, $1C = 0E:877D.
+ * Next object. */
 void kaw_wait_near_special(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   jsr_keep(r, 0x94B1);
-  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0x942D; return; }
+  if (!f_z(r)) {                                            /* 942D: near it (never seen in play) */
+    op_ldx(r, rd_dp(r, 0xE4));                               /* the special object */
+    op_lda(r, 0xC8FE); wr_f(r, r->x, 0x24, r->a);
+    op_lda(r, 0x0002); wr_f(r, r->x, 0x26, r->a);
+    op_lda(r, 0x0000); wr_f(r, r->x, 0x38, r->a);
+    op_lda(r, 0x001E); wr_f(r, r->x, 0x1E, r->a);
+    op_lda(r, rd_f(r, r->x, 0x12)); op_ora(r, 0x2000); wr_f(r, r->x, 0x12, r->a);
+    op_lda(r, rd_f(r, r->x, 0x10)); op_ora(r, 0x0020); wr_f(r, r->x, 0x10, r->a);
+    op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0802); wr_f(r, r->x, 0x0E, r->a);
+    op_ldx(r, rd_dp(r, 0x59));                               /* this one */
+    op_lda(r, 0x1BE7); wr_f(r, r->x, 0x2E, r->a);
+    op_lda(r, 0x0020); wr_f(r, r->x, 0x32, r->a);
+    op_lda(r, 0x877D); wr_f(r, r->x, 0x1C, r->a);
+  }
   next_object(r);
 }
 
-/* 0E:C66D (state handler): while its $1E is 0, next object. Not 0 (never
- * seen) hands over at 0E:C674. */
+/* 0E:C66D (state handler): while its $1E is 0, next object. Otherwise
+ * (never seen in play): when no sound is waiting (7F:65FF) and its $12 is
+ * 0, $12 = 1 and the next sound of the list 0B:D9E0 (index 7F:65FD, back
+ * to the start at a 0) is played (0E:C005), 7F:65FF = $0F; then $2A and
+ * $1E count down, and at 0: animation $1BDB, $32 = $30, $12 = 0. */
 void kaw_wait_1e(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
-  if (op_lda(r, rd_f(r, r->x, 0x1E))) { regs_leave(r); s->cpu.pc = 0xC674; return; }
+  if (op_lda(r, rd_f(r, r->x, 0x1E))) {                      /* C674 */
+    op_lda(r, nat_r16(s, 0x7F65FF));
+    if (f_z(r)) op_lda(r, rd_f(r, r->x, 0x12));
+    if (f_z(r)) {
+      op_lda(r, 0x0001); wr_f(r, r->x, 0x12, r->a);
+      for (;;) {                                             /* C683 */
+        op_lda(r, nat_r16(s, 0x7F65FD)); op_tax(r);
+        op_inc(r); nat_w16(s, 0x7F65FD, r->a);
+        op_lda(r, rd_long(r, 0x0BD9E0, r->x)); op_and(r, 0x00FF);
+        if (!f_z(r)) break;
+        op_lda(r, 0x0000); nat_w16(s, 0x7F65FD, r->a);        /* C6A4 */
+      }
+      op_ldx(r, rd_dp(r, 0x59));
+      jsr_keep(r, 0xC005);
+      op_lda(r, 0x000F); nat_w16(s, 0x7F65FF, r->a);
+    }
+    uint16_t v = (uint16_t)(rd_f(r, r->x, 0x2A) - 1); wr_f(r, r->x, 0x2A, v);   /* C6AD */
+    v = (uint16_t)(rd_f(r, r->x, 0x1E) - 1); wr_f(r, r->x, 0x1E, v); nat_nz16(s, v);
+    if (!v) {
+      op_lda(r, 0x1BDB); wr_f(r, r->x, 0x2E, r->a);
+      op_lda(r, 0x0030); wr_f(r, r->x, 0x32, r->a);
+      wr_f(r, r->x, 0x12, 0);
+    }
+  }
   next_object(r);
 }
 
@@ -1656,14 +1807,24 @@ void kaw_wander_then_free(Snes *s) {
 
 /* 0E:B0A9 (jsr, a pair: dp $79 / $7B): unless $79's handler is 0E:B070,
  * 0E:C24A first; with dp $7D set, $7B killed (0E:9D32); else 0E:B0C4:
- * $7B's $36 less $79's $3A while it stays above 0 (at or below 0: never
- * seen, original) */
+ * $7B's $36 less $79's $3A while it stays above 0; at or below 0 (never
+ * seen in play) $7B is killed (0E:9D32) and, unless it's the king (type
+ * 6), gets handler 0E:B0FB, $38 = 0, $08 = $79, $0A = 0 */
 static void pair_b0c4(Regs *r) {
   op_ldx(r, rd_dp(r, 0x79));
   op_lda(r, rd_f(r, r->x, 0x3A)); wr_dp(r, 0x0A, r->a);
   op_ldx(r, rd_dp(r, 0x7B));
   op_lda(r, rd_f(r, r->x, 0x36)); op_sec(r); op_sbc(r, rd_dp(r, 0x0A));
-  if (f_z(r) || f_n(r)) { regs_leave(r); r->s->cpu.pc = 0xB0DA; return; }   /* (never seen: original) */
+  if (f_z(r) || f_n(r)) {                                   /* B0DA: used up (never seen in play) */
+    op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); op_cmp(r, 0x0006);
+    if (f_z(r)) { jsr_keep(r, 0x9D32); regs_leave(r); nat_rts(r->s); return; }   /* (B0F7) killed */
+    op_push16(r, r->x); jsr_keep(r, 0x9D32); op_ldx(r, op_pull16(r));   /* phx ; killed ; plx */
+    op_lda(r, 0xB0FB); wr_f(r, r->x, 0x24, r->a);
+    wr_f(r, r->x, 0x38, 0);
+    op_lda(r, rd_dp(r, 0x79)); wr_f(r, r->x, 0x08, r->a);
+    wr_f(r, r->x, 0x0A, 0);
+    regs_leave(r); nat_rts(r->s); return;
+  }
   wr_f(r, r->x, 0x36, r->a);
   regs_leave(r); nat_rts(r->s);
 }

@@ -43,7 +43,10 @@ static void ease_y(Regs *r) {
 static uint16_t follow(Regs *r) {
   op_ldy(r, rd_dp(r, DP_LEADER));
   op_cmp_v(r, r->y, 0xFFFF);
-  if (f_z(r)) return 0xEB3E;                                   /* no leader (never seen) */
+  if (f_z(r)) {                                               /* EB3E: no leader (never seen in play) */
+    op_lda(r, 0x0E8B); wr_f(r, r->x, OBJ_PARTS, r->a);
+    return 0xEC98;
+  }
   /* EB46: the leader marker (object $0102) sits on the leader ($FC) */
   op_ldx(r, rd_abs(r, 0x0126, 0));
   op_lda(r, nat_r16(r->s, 0x7F646D)); wr_f(r, r->x, OBJ_PARTS, r->a);
@@ -76,9 +79,12 @@ static uint16_t follow(Regs *r) {
       if (f_z(r)) { op_lda(r, 0x0001); nat_w16(r->s, STATE, r->a); }
       return 0xECA6;
     }
-    op_cmp(r, 0x0003); if (f_z(r)) return 0xEBE8;              /* (never seen) */
-    op_cmp(r, 0x0001);
-    if (!f_z(r)) {
+    op_cmp(r, 0x0003);
+    if (f_z(r)) {                                             /* EBE8: look at the object in 7F:6475 (never seen in play) */
+      op_lda(r, nat_r16(r->s, 0x7F6475)); op_tax(r);
+      op_lda(r, rd_f(r, r->x, OBJ_X)); wr_dp(r, 0x08, r->a);
+      op_lda(r, rd_f(r, r->x, OBJ_Y)); wr_dp(r, 0x0A, r->a);
+    } else if (op_cmp(r, 0x0001), !f_z(r)) {
       /* look at the marked spot instead */
       op_push16(r, r->x);
       op_ldx(r, rd_abs(r, 0x0126, 0));

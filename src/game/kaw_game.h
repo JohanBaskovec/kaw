@@ -381,6 +381,7 @@ void kaw_load_tiles(Snes *s);           /* 0D:E40C (jump) */
 void kaw_load_tiles_2(Snes *s);         /* 0D:E42B (jump) */
 void kaw_fade_out_start(Snes *s);       /* 0D:E44B (jump: ends at the wait 0D:E467) */
 void kaw_fade_out_step(Snes *s);        /* 0D:E46D (jump) */
+void kaw_fade_out_1c(Snes *s);          /* 0D:E460 (jump: level $1C, after its wait) */
 void kaw_text_screen(Snes *s);          /* 0D:EB84 (jump: ends at the wait 0D:EC0B) */
 void kaw_text_screen_fade(Snes *s);     /* 0D:EC0F (jump) */
 void kaw_text_screen_end(Snes *s);      /* 0D:EC32 (rtl) */

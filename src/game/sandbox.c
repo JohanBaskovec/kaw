@@ -394,6 +394,43 @@ static uint16_t cmd_spawn(Snes *s, uint16_t tmpl, int x, int y) {
   return o;
 }
 
+/* force:PC:WHO:OFF:V[:N]: for N frames (default 1), each time the
+ * instruction at PC (24-bit) is about to run, the word V is written at OFF
+ * of: X / Y (the object in that register: dp + reg + OFF), dNN (the object
+ * whose address is in dp NN) or - (OFF is a WRAM address); V = x writes
+ * the X register (e.g. an object's address). Exec hooks run
+ * before verify mode's snapshot, and in both its runs (the original's and
+ * the native's, for a PC inside a verified call), so both see it: a way to
+ * force paths never taken in play and check them. */
+static struct Force { uint32_t pc, addr; char who; uint16_t dp, off, v; bool vx; uint64_t until; } g_force[16];
+static int g_nforce;
+static void force_hook(Snes *s, void *user) {
+  struct Force *f = user;
+  if (s->frames >= f->until) return;
+  uint32_t a = f->addr;                                      /* '-': a WRAM address */
+  if (f->who == 'x') a = (uint16_t)(s->cpu.d + s->cpu.x + f->off);
+  else if (f->who == 'y') a = (uint16_t)(s->cpu.d + s->cpu.y + f->off);
+  else if (f->who == 'd') a = (uint16_t)(s->cpu.d + nat_r16(s, (uint16_t)(s->cpu.d + f->dp)) + f->off);
+  if (a >= 0x7E0000) a -= 0x7E0000;
+  uint16_t v = f->vx ? s->cpu.x : f->v;
+  wram_set(s, a, v);
+  if (!s->in_shadow) say("force at %06X: %06X = %04X", (unsigned)f->pc, (unsigned)(0x7E0000 + a), v);
+}
+static void cmd_force(Snes *s, const char *arg) {
+  unsigned pc, off, v = 0; char who[8], vs[8]; int n = 1;
+  if (g_nforce >= 16 || sscanf(arg, "%x:%7[^:]:%x:%7[^:]:%d", &pc, who, &off, vs, &n) < 4) { say("force: PC:x|y|dNN|-:OFF:V|x[:N]"); return; }
+  bool vx = (vs[0] | 0x20) == 'x';
+  if (!vx) v = (unsigned)strtoul(vs, NULL, 16);
+  struct Force *f = &g_force[g_nforce];
+  *f = (struct Force){ .pc = pc & 0xFFFFFF, .addr = off, .off = (uint16_t)off, .v = (uint16_t)v, .vx = vx, .until = s->frames + (uint64_t)(n > 0 ? n : 1) };
+  f->who = who[0] == '-' ? '-' : (char)(who[0] | 0x20);
+  if (f->who == 'd') f->dp = (uint16_t)strtoul(who + 1, NULL, 16);
+  else if (f->who != 'x' && f->who != 'y' && f->who != '-') { say("force: x, y, dNN or -"); return; }
+  g_nforce++;
+  snes_set_exec_hook(s, f->pc, force_hook, f);
+  say("force at %06X armed (%d frames)", (unsigned)f->pc, n);
+}
+
 static void say_line(void *user, const char *line) { (void)user; say("%s", line); }
 
 static void run(Snes *s, const char *cmd) {
@@ -421,6 +458,7 @@ static void run(Snes *s, const char *cmd) {
     wram_set(s, W_CAMERA_MODE + 2, 0x7FFF);
     say("camera held at %d %d", x0, y);
   }
+  else if (!strncmp(cmd, "force:", 6)) cmd_force(s, cmd + 6);
   else if (sscanf(cmd, "poke:%x:%x", &a, &b) == 2) {
     uint32_t base = a >= 0x7E0000 ? a - 0x7E0000 : a;
     wram_set(s, base, (uint16_t)b);
@@ -526,7 +564,7 @@ void kaw_sandbox_install(Snes *s, void (*report)(void *user, const char *line), 
 }
 
 void kaw_sandbox_command(Snes *s, const char *cmd) {
-  (void)s;
+  if (!strncmp(cmd, "force:", 6)) { say("> %s", cmd); cmd_force(s, cmd + 6); return; }   /* (at once: it can reach a level's loading) */
   if (SB.n >= (int)(sizeof SB.queue / sizeof SB.queue[0])) return;
   snprintf(SB.queue[SB.n++], sizeof SB.queue[0], "%s", cmd);
 }

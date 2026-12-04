@@ -203,8 +203,10 @@ void kaw_critter_roam(Snes *s) {
 
 /* 0E:F406: a critter a boss part has hold of ($08 = the part, pair 0E:CE6F)
  * follows it; when the part's parts list is $1F11 the critter is carried
- * off (handler 0E:F440, $38 frames, $08 = the part at $0775). (The part's
- * list $1EA2: original from 0E:F41D, never seen.) */
+ * off (handler 0E:F440, $38 frames, $08 = the part at $0775); else it
+ * moves to the part (0E:F30B, which leaves X = the critter), and when the
+ * critter's own parts list is $1EA2 (0E:F41D, never seen in play, forced)
+ * its handler becomes 0E:F481, counter 0. */
 void kaw_critter_held(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_lda(r, rd_f(r, r->x, 0x08)); op_tax(r);
@@ -218,7 +220,11 @@ void kaw_critter_held(Snes *s) {
   }
   to_position_of(r);
   op_lda(r, rd_f(r, r->x, 0x2E)); op_cmp(r, 0x1EA2);
-  if (f_z(r)) { leave_to(r, 0xF41D); return; }
+  if (f_z(r)) {                                              /* F41D (never seen in play, forced) */
+    op_ldx(r, rd_dp(r, 0x59));
+    op_lda(r, 0xF481); wr_f(r, r->x, 0x24, r->a);
+    op_lda(r, 0x0000); wr_f(r, r->x, 0x1E, r->a);
+  }
   leave_to(r, NEXT);
 }
 
@@ -370,8 +376,9 @@ void kaw_hammer(Snes *s) {
 }
 
 /* 0E:F75F / 0E:F79A: a Steam Hammer part facing left / right: every $80
- * frames, while state bit $10 is set, nothing (otherwise it fires: original
- * from 0E:F77A / 0E:F7B5, never seen) */
+ * frames, unless bit 4 of $078F is set (always, in play), it fires a spark
+ * (0E:FB47) 12 pixels that way and 4 down, moving 3 (-4) and -1 a frame
+ * (0E:F77A / 0E:F7B5, forced) */
 static void hammer_side(Snes *s, bool right) {
   Regs rr = regs_enter(s), *r = &rr;
   op_lda(r, rd_f(r, r->x, 0x22));
@@ -380,7 +387,15 @@ static void hammer_side(Snes *s, bool right) {
   if (dec_f(r, 0x1E) & 0x8000) {
     op_lda(r, 0x0080); wr_f(r, r->x, 0x1E, r->a);
     op_lda(r, rd_abs(r, 0x078F, 0)); op_and(r, 0x0010);
-    if (f_z(r)) { leave_to(r, right ? 0xF7B5 : 0xF77A); return; }
+    if (f_z(r)) {                                            /* F77A / F7B5 (never seen in play, forced) */
+      op_lda(r, rd_f(r, r->x, 0x00));
+      if (right) { op_clc(r); op_adc(r, 0x000C); } else { op_sec(r); op_sbc(r, 0x000C); }
+      wr_dp(r, 0x45, r->a);
+      op_lda(r, rd_f(r, r->x, 0x04)); op_clc(r); op_adc(r, 0x0004); wr_dp(r, 0x47, r->a);
+      op_lda(r, right ? 0x0003 : 0xFFFC); wr_dp(r, 0x08, r->a);
+      op_lda(r, 0xFFFF); wr_dp(r, 0x0A, r->a);
+      jsr_keep(r, 0xFB47);                                   /* a spark, that way */
+    }
   }
   leave_to(r, NEXT);
 }
@@ -620,12 +635,12 @@ void kaw_boss_stop(Snes *s) {                                /* 0E:F731 */
 }
 
 /* 0E:FB47 (jsr): a spark (object kind $0644) at dp $45, $47, moving dp $08,
- * $0A pixels a frame. No free slot (never seen): original. */
+ * $0A pixels a frame; none when no slot is free. */
 void kaw_spark(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_ldx(r, 0x0644); jsr_keep(r, 0xBD56);
   op_cmp_v(r, r->x, 0xFFFF);
-  if (f_z(r)) { regs_leave(r); s->cpu.pc = 0xFB52; return; }
+  if (f_z(r)) { regs_leave(r); nat_rts(s); return; }   /* (none free: never seen in play, forced) */
   op_lda(r, rd_dp(r, 0x45)); wr_f(r, r->x, 0x00, r->a);
   op_lda(r, rd_dp(r, 0x47)); wr_f(r, r->x, 0x04, r->a);
   wr_f(r, r->x, 0x02, 0); wr_f(r, r->x, 0x06, 0);

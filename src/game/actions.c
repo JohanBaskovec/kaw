@@ -193,7 +193,8 @@ static uint16_t action_entry(Regs *r, uint16_t index) {
   op_adc(r, index);
   op_adc(r, index);
   op_tay(r);
-  op_lda(r, rd_abs(r, (W_ACTION_TABLE & 0xFFFF), r->y));                       /* lda $8694,y */
+  r->s->mdr = (uint8_t)(W_ACTION_TABLE >> 8);              /* (an index past the table reads open bus: */
+  op_lda(r, rd_abs(r, (W_ACTION_TABLE & 0xFFFF), r->y));   /* the operand's high byte; seen when forced) lda $8694,y */
   wr_dp(r, 0xE0, r->a);                                     /* sta $e0 */
   wr_dp(r, 0x59, r->x);                                     /* stx $59 */
   return r->a;                                              /* jmp ($00e0) */
@@ -725,9 +726,8 @@ void kaw_barrels_action_near(Snes *s) {
 void kaw_object_step_8d67(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_push16(r, r->x);
-  if (rd_dp(r, (uint16_t)(r->x + 0x12)) & 1) { s->cpu.pc = 0x86BE; return; }   /* (bit 0 set: never seen, the original) */
-  op_lda(r, 0);
-  jsr_keep(r, 0x8D67); jsr_keep(r, 0x8D44);
+  op_lda(r, rd_dp(r, (uint16_t)(r->x + 0x12)) & 1);
+  if (f_z(r)) { jsr_keep(r, 0x8D67); jsr_keep(r, 0x8D44); }   /* (bit 0 set: never seen in play, forced) */
   r->x = op_pull16(r);
   regs_leave(r);
   nat_rts(s);
@@ -2240,7 +2240,7 @@ void kaw_spell_cloud_step(Snes *s) {
  * at the tent, dp $E6 / $E8 (0E:B286 drops it there), $2E = $0E8B, $32 = $20, for $1E =
  * $1E frames (0E:95B6), then $2E = 0 for $32 frames (0E:95CF), then it
  * walks again (0E:A1F0, target $8000). An enemy caster (state bit 0) would
- * be freed instead (0E:958B, never seen: original). */
+ * be freed instead (0E:958B, never seen in play, forced). */
 static bool count_down(Regs *r) {                            /* dec $1e,x: false while not below 0 */
   uint16_t n = (uint16_t)(rd_f(r, r->x, OBJ_COUNTER) - 1);
   wr_f(r, r->x, OBJ_COUNTER, n); nat_nz16(r->s, n);
@@ -2252,7 +2252,11 @@ void kaw_cast_after(Snes *s) {
   op_lda(r, rd_f(r, r->x, OBJ_COUNTER));
   if (f_n(r)) {
     op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0001);
-    if (!f_z(r)) { regs_leave(r); jump_to(s, 0x0E958B); return; }
+    if (!f_z(r)) {                                           /* 958B: an enemy's, freed */
+      op_ldy(r, rd_abs(r, 0x0114, 0));
+      jsr_keep(r, 0x8FF9);
+      regs_leave(r); jump_to(s, 0x0E877D); return;
+    }
     op_lda(r, 0x0E8B); wr_f(r, r->x, 0x2E, r->a);            /* 9594 */
     op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
     op_lda(r, 0x95B6); wr_f(r, r->x, OBJ_HANDLER, r->a);

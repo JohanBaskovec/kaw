@@ -127,7 +127,6 @@ void kaw_hud_update(Snes *s) {
 
 /* hand the rest of the routine to the original code at `addr` (bank 04):
  * for blocks that never ran in testing, which stay original */
-static void continue_original(Snes *s, uint16_t addr) { s->cpu.pc = addr; }
 
 /* 04:D0C6 (jsl): set the 7 status bar counters (W_UNIT_COUNTS; $FFFE = an
  * empty box, $FFFF = nothing) for the camera mode (W_CAMERA_MODE):
@@ -150,21 +149,15 @@ void kaw_status_counts_setup(Snes *s) {
       for (uint16_t x = 4; x < 0x0E; x += 2) wram_set(s, W_UNIT_COUNTS + x, 0xFFFF);
       wram_set(s, W_UNIT_COUNTS + 0x0C, 0xFFFE);
       c->x = 0x000E;
+      /* 04:D12C: boxes 2-5 empty for the bits 0-3 of 7F:6559 (bit 3 on
+       * level 8; bits 0-2 never seen in play) */
       uint16_t got = wram_get(s, W7F(0x6559));
-      if (got & 0x0007) {                               /* (never seen: original) */
-        c->a = 0xFFFE;
-        continue_original(s, 0xD12C);
-        return;
-      }
       nat_setp(s, FLAG_C, true);
-      if (got & 0x0008) {                               /* (level 8) box 4 empty */
-        c->a = 0xFFFE; wram_set(s, W_UNIT_COUNTS + 0x0A, 0xFFFE);
-        nat_setp(s, FLAG_Z, false); nat_setp(s, FLAG_N, true);
-        nat_rtl(s);
-        return;
+      for (uint16_t b = 0; b < 4; b++) {
+        c->a = got & (uint16_t)(1u << b);
+        if (c->a) { c->a = 0xFFFE; wram_set(s, W_UNIT_COUNTS + 4 + 2 * b, 0xFFFE); }
       }
-      c->a = 0;                                         /* and #$0008 */
-      nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);
+      nat_nz16(s, c->a);
       nat_rtl(s);
       return;
     }
@@ -184,7 +177,10 @@ void kaw_status_counts_setup(Snes *s) {
       return;
     }
     uint16_t y = (uint16_t)(v << 3);
-    for (uint16_t x = 0; x < 0x0E; x += 2, y += 2) wram_set(s, W_UNIT_COUNTS + x, nat_r16(s, 0x0092C1 + y));
+    for (uint16_t x = 0; x < 0x0E; x += 2, y += 2) {    /* (lda $0092c1,x: off the table, open bus reads */
+      s->mdr = 0x00;                                     /* the operand's last byte; seen when forced) */
+      wram_set(s, W_UNIT_COUNTS + x, nat_r16(s, 0x0092C1 + y));
+    }
     wram_set(s, W_UNIT_COUNTS + 0x0C, 0xFFFE);
     c->a = 0xFFFE; c->y = y;
     c->x = 0x000E;
@@ -226,7 +222,7 @@ void kaw_status_icons(Snes *s) {
   uint16_t state_icon;
   if (st & 0x0002) state_icon = 0x18;
   else if (st & 0x0004) { state_icon = 0x20; nat_setp(s, FLAG_C, false); nat_setp(s, FLAG_V, false); }
-  else if (st & 0x0008) { c->a = 0x0008; nat_nz16(s, 8); continue_original(s, 0xCF5B); return; }   /* (never seen) */
+  else if (st & 0x0008) { state_icon = 0x28; nat_setp(s, FLAG_C, false); nat_setp(s, FLAG_V, false); }   /* (04:CF5B, never seen in play) */
   else {
     dp_set(s, 0x3B, 0x38);
     dp_set(s, 0x3F, 0x38);

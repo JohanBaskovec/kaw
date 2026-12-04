@@ -197,8 +197,8 @@ void kaw_level_map_copy(Snes *s) {
 /* 0E:DBD8 (jsr, A = a map tile, Y = its address in the level map, DB = 7E):
  * when A is not negative, write it at DB:Y and into the copy of the map
  * (0E:DF67: 7F:670B + Y - $2000); dp $08 = A. When the tile there now is one
- * of the six at DB:$07DB-$07E5 (0E:DBEA) the original skips the first write;
- * never seen in play, so that case is handed to it. Y += 2. A and X kept;
+ * of the six at DB:$07DB-$07E5 (0E:DBEA) the first write is skipped (never
+ * seen in play, forced). Y += 2. A and X kept;
  * C and V as DF67's subtraction leaves them. */
 void kaw_map_put(Snes *s) {
   Cpu *c = &s->cpu;
@@ -206,15 +206,9 @@ void kaw_map_put(Snes *s) {
     uint32_t db = (uint32_t)c->db << 16;
     uint16_t tile = c->a, now = nat_r16(s, db | c->y);
     dp_set(s, 0x08, tile);
-    for (uint16_t k = 0x07DB; k <= 0x07E5; k += 2)
-      if (now == nat_r16(s, db | k)) {                     /* a kept tile (never seen: original) */
-        nat_push8(s, tile >> 8); nat_push8(s, tile & 0xFF); /* pha */
-        nat_push8(s, 0xDB); nat_push8(s, 0xDD);             /* jsr $dbea (from 0E:DBDB) */
-        nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_N, false);
-        c->pc = 0xDC10;                                    /* lda #$ffff ; rts */
-        return;
-      }
-    nat_w16(s, db | c->y, tile);
+    bool kept = false;                                     /* one of the six kept tiles (0E:DBEA) */
+    for (uint16_t k = 0x07DB; k <= 0x07E5; k += 2) kept |= now == nat_r16(s, db | k);
+    if (!kept) nat_w16(s, db | c->y, tile);
     nat_w16(s, (0x7F670Bu + (uint16_t)(c->y - 0x2000)) & 0xFFFFFF, tile);
     nat_adc16(s, c->y, (uint16_t)~0x2000, true);           /* sec ; sbc #$2000: C, V */
   }

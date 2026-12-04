@@ -100,11 +100,17 @@ bool kaw_joypad_new_guard(Snes *s) {
  *          up / down: 04:BFE1 / 04:BFE5
  *   then 04:C48D.
  * The routines it calls get A and the flags as from the original. */
+static void joypad_tail(Snes *s) {                          /* 04:C489: jsr $c48d : rts */
+  if (dp_get(s, DP_JOY) & SNES_PAD_B) { push16(s, 0xC48B); s->cpu.pc = 0xC48D; return; }   /* (B: may wait, handed over) */
+  nat_call_near(s, 0xC48D);
+  nat_rts(s);
+}
+
 void kaw_joypad(Snes *s) {
   Cpu *c = &s->cpu;
   c->x = dp_get(s, DP_LEADER);
   nat_setp(s, FLAG_C, c->x == 0xFFFF); nat_nz16(s, (uint16_t)(c->x + 1));   /* cpx #$ffff */
-  if (c->x == 0xFFFF) { c->pc = 0xC35D; return; }        /* no leader (never seen: original) */
+  if (c->x == 0xFFFF) { joypad_tail(s); return; }        /* no leader (never seen in play: checked poked) */
   uint16_t mode = c->a = wram_get(s, W_CAMERA_MODE);
   cmp_imm(s, mode, 2);
   if (mode == 2) {
@@ -158,9 +164,7 @@ void kaw_joypad(Snes *s) {
     if (c->a) { nat_call_long(s, 0x04BFE1); hold(s, SNES_PAD_UP); }
     else { nat_call_long(s, 0x04BFE5); hold(s, SNES_PAD_DOWN); }
   }
-  if (dp_get(s, DP_JOY) & SNES_PAD_B) { push16(s, 0xC48B); c->pc = 0xC48D; return; }     /* (jsr $c48d at C489: hand over) */
-  nat_call_near(s, 0xC48D);
-  nat_rts(s);
+  joypad_tail(s);
 }
 
 /* Whether a gameplay frame's input may reach code that waits for frames. Joypad (W_POINTER_MODE

@@ -287,14 +287,9 @@ void kaw_mouse_edge_scroll(Snes *s) {
   regs_leave(r);
   nat_rtl(s);
 }
-/* (the right edge and a negative pointer were never seen under verify: the
- * original's) */
-bool kaw_mouse_edge_scroll_guard(Snes *s) {
-  if (s->cpu.p & (FLAG_M | FLAG_X)) return false;
-  uint32_t db = (uint32_t)s->cpu.db << 16;
-  uint16_t x = nat_r16(s, (db + 0x1FBD) & 0xFFFFFF), y = nat_r16(s, (db + 0x1FBF) & 0xFFFFFF);
-  return !(x & 0x8000) && x < 0x00E3 && !(y & 0x8000);
-}
+/* (16-bit registers only, as always seen; the right edge and a negative
+ * pointer, never seen in play, were forced) */
+bool kaw_mouse_edge_scroll_guard(Snes *s) { return !(s->cpu.p & (FLAG_M | FLAG_X)); }
 
 /* 04:BCEC (jsr): the pointer kept on screen (x 6-$F0, y $0E-$D2) */
 static void clamp(Snes *s) {
@@ -374,8 +369,7 @@ static void status_click(Snes *s, uint16_t leader) {
 
 /* 04:BDA3: the pointer on the status bar's bottom row: a hand; the unit type
  * under it (DB $011A, 0-6, boxes of $20 from x = $2D); in unit picking
- * (camera mode 2) 04:BF8D (its left-button branch, which doesn't return
- * the usual way, handed over at the jsr, 04:BE3D); else a left click acts (04:C7DA while dp $21,
+ * (camera mode 2) 04:BF8D; else a left click acts (04:C7DA while dp $21,
  * else 0E:9302 on a leader that has bit 0 of $26: the action, which can
  * leave by other ways than its rtl, so handed over at its jsl, 04:BE37) and a right click enters
  * unit picking (pointer marker $0126's parts $0158) */
@@ -394,11 +388,6 @@ static void bottom_row(Snes *s) {
   lda(s, wram_get(s, W7F(0x646F)));
   cmp16(s, c->a, 0x0002);
   if (c->a == 0x0002) {                                    /* 04:BE3D: jsr $bf8d ; jmp $be70 (rtl) */
-    uint16_t st = dp_get(s, 0x21);
-    if ((st == 7 || st == 8 || st == 0x0A) && !(abs16(s, 0x1FBB) & 2) && (abs16(s, 0x1FBA) & 1)) {
-      c->pc = 0xBE3D;                                      /* (its left-button branch doesn't return the usual way: original) */
-      return;
-    }
     nat_call_near(s, 0xBF8D);
     nat_rtl(s);
     return;

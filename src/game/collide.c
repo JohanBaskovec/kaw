@@ -131,6 +131,9 @@ void kaw_collide(Snes *s) {
     /* translated handlers (combat.c): then the same way out (or plx ; rts ;
      * rtl for those that drop C22F's return address), registers and flags
      * as the handler left them */
+    regs_leave(r);                     /* (exec hooks at the handler, as the original's */
+    nat_exec_hooks(s, 0x0E0000u | h);  /* jmp there runs them: sandbox forces) */
+    *r = regs_enter(s);
     switch (kaw_pair_run(r, h)) {
       case 1: regs_leave(r); s->cpu.s = sp0; nat_rtl(s); return;
       case 2: return;                                          /* (handed over: PC set) */

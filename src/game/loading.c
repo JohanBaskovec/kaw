@@ -110,13 +110,15 @@ void kaw_level_load_start(Snes *s) {
  * 7F:5673 ($C0); VRAM $7800 <- 03:D8AC | $2000 (1 K words); 02:D924 | $2000
  * -> 7F:5270 (1 KB); 04:D67C -> 7F:5EC3 ($40); the level's map part
  * (03:F40C / 03:F44C, through 0D:F767 when present); VRAM $7F20 <- 7F:5673.
- * Level $1C (pointer mode 2, never seen) hands over to the original. */
+ * Level $1C first sets pointer mode 2 ($07AB). */
 void kaw_level_load_end(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t level = dp_get(s, DP_LEVEL);
   c->a = level;
   nat_setp(s, FLAG_C, level >= 0x1C); nat_nz16(s, (uint16_t)(level - 0x1C));
-  if (level == 0x1C) { c->pc = 0xE47A; return; }          /* (never seen: original) */
+  if (level == 0x1C) {                                     /* pointer mode 2 */
+    wram_set(s, W_POINTER_MODE, 2);
+  }
   c->p |= FLAG_M;                                          /* sep #$20 */
   nat_w8(s, (uint16_t)(c->d + DP_BRIGHTNESS), 0x80);
   nat_w8(s, 0x002100, 0x80);
@@ -382,7 +384,10 @@ void kaw_level_units(Snes *s) {
       c->a = c->x = t;
       nat_call_long(s, 0x0EBF7D);
       uint16_t o = c->x;
-      if (o == 0xFFFF) { nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_C, true); c->pc = 0xD47A; return; }   /* (never seen: original) */
+      if (o == 0xFFFF) {                                   /* no free object: the original goes on */
+        x = 0xFFFF;                                        /* from X = $FFFF, so the next entry read */
+        goto next;                                         /* is at offset $000B (as the original) */
+      }
       nat_w16(s, db | 0x0114, o);
       if (obj_get(s, o, OBJ_KIND) == 1 && obj_get(s, o, OBJ_STATE) == 1 &&
           wram_get(s, W_SPAWNED) != wram_get(s, W_SPAWNED_MAX))
@@ -406,6 +411,7 @@ void kaw_level_units(Snes *s) {
       obj_set(s, o, OBJ_STATE, 1);
       x = dp_get(s, DP_CUR_OBJ);
     }
+  next:
     x = nat_adc16(s, x, 0x000C, false);
   }
   c->x = x;
@@ -618,25 +624,15 @@ void kaw_hdma_setup(Snes *s) {
 }
 
 /* 0E:BC7B (jsl, at a level's start): by the level's kind (03:FDF6[level -
- * 1]): kind 2 first 0D:E68B; then 0D:E752 for all. Kinds other than 1-3
- * (never seen) hand over. */
+ * 1]): kind 2 first 0D:E68B; then 0D:E752 for all (other kinds, which no
+ * level has, as kinds 1 and 3). */
 void kaw_level_kind_setup(Snes *s) {
   Cpu *c = &s->cpu;
   c->p &= (uint8_t)~(FLAG_M | FLAG_X);                     /* rep #$30 */
   uint16_t lv = (uint16_t)((dp_get(s, DP_LEVEL) - 1) << 1);
   c->x = lv;
-  uint16_t k = c->a = nat_r16(s, 0x03FDF6 + lv);
-  nat_setp(s, FLAG_C, k >= 1); nat_nz16(s, (uint16_t)(k - 1));
-  if (k != 1) {
-    nat_setp(s, FLAG_C, k >= 2); nat_nz16(s, (uint16_t)(k - 2));
-    if (k != 2) {
-      nat_setp(s, FLAG_C, k >= 3); nat_nz16(s, (uint16_t)(k - 3));
-      if (k != 3) { c->pc = 0xBC95; return; }              /* (never seen: original) */
-    } else {
-      nat_call_long(s, 0x0DE68B);
-    }
-  }
-  nat_call_long(s, 0x0DE752);
+  if (nat_r16(s, 0x03FDF6 + lv) == 2) nat_call_long(s, 0x0DE68B);
+  nat_call_long(s, 0x0DE752);                              /* (its flags and A are what's left) */
   nat_rtl(s);
 }
 
@@ -817,14 +813,21 @@ void kaw_load_tiles_2(Snes *s) {                             /* 0D:E42B (after t
 
 /* 0D:E44B: the fade out ending a level's loading, split at its wait
  * (0D:E469, original): dp $96 counted down one a frame, then the end of the
- * loading (0D:E473, kaw_level_load_end). Level $1C's extra wait (0D:E457,
- * never seen) hands over */
+ * loading (0D:E473, kaw_level_load_end). Level $1C (the attract sequence)
+ * first waits 4 frames (0D:E459, original) and then sets dp $00 = $8045
+ * (0D:E460) */
 void kaw_fade_out_start(Snes *s) {                           /* 0D:E44B */
   Cpu *c = &s->cpu;
   c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
   c->a = dp_get(s, DP_LEVEL);
   nat_setp(s, FLAG_C, c->a >= 0x001C); nat_nz16(s, (uint16_t)(c->a - 0x001C));
   jump_to(s, c->a == 0x001C ? 0x0DE457 : 0x0DE467);
+}
+void kaw_fade_out_1c(Snes *s) {                              /* 0D:E460 (after level $1C's wait) */
+  Cpu *c = &s->cpu;
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  c->a = 0x8045; dp_set(s, 0x00, c->a); nat_nz16(s, c->a);
+  jump_to(s, 0x0DE467);
 }
 void kaw_fade_out_step(Snes *s) {                            /* 0D:E46D (after the wait) */
   dp_set(s, DP_VBLANK_COUNT, 0);

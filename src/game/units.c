@@ -19,16 +19,20 @@ void kaw_find_free_entry(Snes *s) {
   uint16_t found = 0;
   for (uint16_t i = 0;;) {
     c->y = list;
+    s->mdr = 0x07;                                                     /* (open bus: the operands' high byte) */
     uint16_t head = nat_r16(s, db + 0x0721u + list);
     if (head & 0x8000) { nat_setp(s, FLAG_N, true); break; }          /* (N from the load) */
+    s->mdr = 0x07;
     uint16_t base = nat_r16(s, db + 0x0731u + list);
     uint32_t sum = (uint32_t)i + base;                                 /* clc ; adc */
     nat_setp(s, FLAG_C, sum > 0xFFFF);
     nat_setp(s, FLAG_V, ~(i ^ base) & (i ^ (uint16_t)sum) & 0x8000);
     c->y = (uint16_t)sum;
+    s->mdr = 0x07;
     uint16_t v = nat_r16(s, db + 0x0739u + c->y);
     if (!(v & 0x8000)) {
       c->x = v;
+      s->mdr = 0x08;                                                   /* (lda $08,x) */
       uint16_t flag = nat_r16(s, (uint16_t)(c->d + 0x08 + v));
       nat_setp(s, FLAG_C, true);                                       /* cmp #$0000 */
       if (flag == 0) { found = 1; break; }
@@ -73,14 +77,6 @@ static uint16_t random_c(Snes *s, bool carry) {
  * template (when it has units left; 0E:B7E5) at the point, one pixel up,
  * and the entry index steps on (wrapping after W_WAVE_LAST). php/phb ...
  * plb/plp: flags and DB as on entry; A, X, Y as the original leaves them. */
-/* hand the rest of 0E:9014 to the original at `addr` (blocks never seen in
- * play): the stack as the original has it there (php ; phb), registers set */
-static void spawn_continue_original(Snes *s, uint8_t p0, uint8_t db0, uint16_t addr) {
-  nat_push8(s, p0);
-  nat_push8(s, db0);
-  s->cpu.pc = addr;
-}
-
 void kaw_spawn_units(Snes *s) {
   Cpu *c = &s->cpu;
   uint8_t p0 = c->p, db0 = c->db;
@@ -134,11 +130,9 @@ void kaw_spawn_units(Snes *s) {
   }
   dp_set(s, 0x08, best);
   dp_set(s, 0x0C, at);
-  if (at == 0xFFFF) {                                     /* (never seen: original) */
-    c->a = a; c->x = at;
-    nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_N, false); nat_setp(s, FLAG_V, v);
-    spawn_continue_original(s, p0, db0, 0x90E6);
-    return;
+  if (at == 0xFFFF) {                                     /* no point with units left (never seen */
+    c->a = a; c->x = at;                                  /* in play, forced): nothing (0E:919E) */
+    goto out;
   }
 
   dp_set(s, 0x08, wram_get(s, W_SPAWN_X + at));
@@ -149,18 +143,12 @@ void kaw_spawn_units(Snes *s) {
   c->x = at;
   c->a = wram_get(s, (W_LEVEL_MAP + pos) & 0xFFFF) & 0x03FF;
   nat_setp(s, FLAG_V, v);
-  if (c->a != wram_get(s, W_SPAWN_TILE_A + at)) {          /* (never seen: original) */
-    uint16_t d = (uint16_t)(c->a - wram_get(s, W_SPAWN_TILE_A + at));
-    nat_setp(s, FLAG_C, c->a >= wram_get(s, W_SPAWN_TILE_A + at)); nat_nz16(s, d);
-    spawn_continue_original(s, p0, db0, 0x9111);
-    return;
+  if (c->a != wram_get(s, W_SPAWN_TILE_A + at)) {          /* the point's tiles gone (never seen in */
+    goto out;                                             /* play, forced): nothing (0E:919E) */
   }
   c->a = wram_get(s, (W_LEVEL_MAP + pos + 2) & 0xFFFF) & 0x03FF;
-  if (c->a != wram_get(s, W_SPAWN_TILE_B + at)) {          /* (never seen: original) */
-    uint16_t d = (uint16_t)(c->a - wram_get(s, W_SPAWN_TILE_B + at));
-    nat_setp(s, FLAG_C, c->a >= wram_get(s, W_SPAWN_TILE_B + at)); nat_nz16(s, d);
-    spawn_continue_original(s, p0, db0, 0x9128);
-    return;
+  if (c->a != wram_get(s, W_SPAWN_TILE_B + at)) {
+    goto out;
   }
 
   uint16_t wave = wram_get(s, W_WAVE_INDEX), left = wram_get(s, W_WAVE_LEFT + wave);
@@ -285,8 +273,8 @@ void kaw_make_unit(Snes *s) {
  * 7E:F2F0 / F318 from 04:9EE0 / 9EE2; dp $D8 = the type, $04 = 1. A count
  * of 0 ends picking (camera mode 1); taking the last ones sets the count
  * to 0 (0D:EF4B redraws); when 0E:935C finds no unit (A = $FFFF) the count
- * goes back and picking ends. Panel state $0A skips the slot step. The
- * choice being 0 (C692) hands over to the original (never seen). */
+ * goes back and picking ends. Panel state $0A skips the slot step; a
+ * choice of 0 there (C692; never seen in play) ends picking too. */
 void kaw_assign_unit_type(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_lda(r, rd_dp(r, 0x04));
@@ -309,7 +297,10 @@ void kaw_assign_unit_type(Snes *s) {
   }
   op_lda(r, rd_abs(r, 0x011A, 0)); wr_dp(r, 0xDA, r->a);     /* C688 */
   op_lda(r, rd_abs(r, 0x011A, 0));
-  if (f_z(r)) { regs_leave(r); s->cpu.pc = 0xC692; return; } /* (never seen: original) */
+  if (f_z(r)) {                                           /* C692: no choice: picking ends (C7AB) */
+    op_lda(r, 0x0001); nat_w16(s, 0x7F646F, r->a);
+    regs_leave(r); nat_rts(s); return;
+  }
   op_lda(r, rd_dp(r, 0xD8)); op_tax(r); wr_dp(r, 0x0C, r->x);
   op_lda(r, rd_long(r, 0x7FFF0D, r->x)); wr_dp(r, 0x0E, r->a);
   op_sec(r); op_sbc(r, rd_dp(r, 0xDA));
@@ -643,7 +634,7 @@ void kaw_turning(Snes *s) {
 /* 0E:E272 (jsr, X = the first group slot to try, 0..6): the first free
  * group (DB $0721 negative) gets unit type dp $D4 (dp $D6 = the type, $D4 =
  * the group): count and $0719 cleared, its six unit slots (DB $0739 + the
- * group's base $0731) -1; A = 0. A taken group (never seen) hands over. */
+ * group's base $0731) -1; A = 0. Taken ones are skipped; none free: A = 1. */
 static bool group_alloc(Regs *r) {
   for (;;) {
     op_lda(r, rd_abs(r, 0x0721, r->x));
@@ -791,8 +782,9 @@ void kaw_followed_countdown(Snes *s) {
 /* 04:BE8C (jsr, from the mouse code at 04:BBE3): the unit nearest the
  * point (object 7E:1FC2's position + the camera, dp $9E / $A2) among the
  * unit slots (7E:0739, 24 of them) other than the leader, |dx| + |dy| below
- * 18 (dp $45 = it, or -1). Found (never seen: original from 04:BEE2), or
- * none with bit 0 of 7E:1FBB set (never seen: original from 04:BF1F). */
+ * 18 (dp $45 = it, or -1). Found (04:BEE2): the marker on it and, when
+ * clicked, it picked; none, clicked (04:BF1F): the leader's box action
+ * (0E:9302). Both never seen in play, forced. */
 void kaw_mouse_pick(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_ldx(r, rd_abs(r, 0x1FC2, 0));
@@ -821,16 +813,42 @@ void kaw_mouse_pick(Snes *s) {
     if (f_n(r)) break;
   }
   op_ldx(r, rd_dp(r, 0x45)); op_cmp_v(r, r->x, 0xFFFF);
-  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xBEE2; return; }     /* (never seen: original) */
+  if (!f_z(r)) {                                           /* 04:BEE2: found */
+    op_lda(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x08, r->a);
+    op_lda(r, rd_f(r, r->x, 0x04)); wr_dp(r, 0x0A, r->a);
+    op_ldx(r, rd_abs(r, 0x1FC4, 0));                        /* the marker on it */
+    op_lda(r, 0x182E); wr_f(r, r->x, OBJ_PARTS, r->a);
+    op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x00, r->a);
+    op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x04, r->a);
+    op_lda(r, rd_abs(r, 0x1FBB, 0)); op_and(r, 0x0001);
+    if (!f_z(r)) {                                         /* clicked: it leads */
+      op_ldx(r, rd_dp(r, 0x45));
+      op_lda(r, rd_f(r, r->x, 0x08));
+      if (!f_z(r)) { op_lda(r, rd_f(r, r->x, 0x20)); jsr_keep(r, 0xBF5B); }   /* (04:BF59) */
+      op_ldx(r, rd_dp(r, 0x45)); op_cmp_v(r, r->x, 0xFFFF);
+      if (!f_z(r)) wr_dp(r, 0xFC, r->x);
+    }
+    regs_leave(r); nat_rts(s); return;
+  }
   op_lda(r, rd_abs(r, 0x1FBB, 0)); op_and(r, 0x0001);
-  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xBF1F; return; }     /* (never seen: original) */
+  if (!f_z(r)) {                                           /* 04:BF1F: clicked on nothing */
+    op_lda(r, rd_dp(r, 0x21));
+    if (f_z(r)) {
+      op_ldx(r, rd_dp(r, 0xFC)); op_cmp_v(r, r->x, 0xFFFF);
+      if (!f_z(r)) {
+        op_lda(r, rd_f(r, r->x, 0x26)); op_and(r, 0x0001);
+        if (!f_z(r)) jsl_keep(r, 0x0E9302);                 /* the leader's action */
+      }
+    }
+  }
   regs_leave(r); nat_rts(s);
 }
 
 /* 04:BF8D (jsr, the mouse code at 04:BE3D): while the panel is changing
  * (0E:830B's state 7, 8 or $0A), a right click (bit 1 of 7E:1FBB) makes
  * it the follow camera (7F:646F = 1) and ends the change ($21 = 0); a left
- * button held (bit 0 of 7E:1FBA; never seen: original) picks a unit. */
+ * button held (bit 0 of 7E:1FBA; never seen in play, forced) picks a unit
+ * (04:C7DA). */
 void kaw_mouse_panel_click(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_lda(r, rd_dp(r, 0x21));
@@ -844,7 +862,7 @@ void kaw_mouse_panel_click(Snes *s) {
       wr_dp(r, 0x21, 0);
     } else {
       op_lda(r, rd_abs(r, 0x1FBA, 0)); op_and(r, 0x0001);
-      if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xBFB2; return; }   /* (never seen: original) */
+      if (!f_z(r)) { jsl_keep(r, 0x04C7DA); }   /* (04:BFB2) */
     }
   }
   regs_leave(r); nat_rts(s);
@@ -944,14 +962,14 @@ void kaw_leader_handover(Snes *s) {
 /* 0E:E231 (jsr, from the troop actions): a new group (0E:E26F) for the
  * unit type in dp $D4, and the troop state: dp $D0 = 2, $CE = $CC = 0, $D2
  * = 1, the frame timer (7E:0110) 4; A = 0. Already a troop (dp $D2) or no
- * free group (never seen: original from 0E:E254, A = -1). */
+ * free group (both never seen in play): A = -1 (0E:E254). */
 void kaw_troop_new(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
   op_lda(r, rd_dp(r, 0xD2));
-  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xE254; return; }   /* (never seen: original) */
+  if (!f_z(r)) { op_lda(r, 0xFFFF); regs_leave(r); nat_rts(s); return; }   /* (E254) */
   jsr_keep(r, 0xE26F);
-  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xE254; return; }   /* (never seen: original) */
+  if (!f_z(r)) { op_lda(r, 0xFFFF); regs_leave(r); nat_rts(s); return; }   /* (E254) */
   op_lda(r, 0x0002); wr_dp(r, 0xD0, r->a);
   wr_dp(r, 0xCE, 0); wr_dp(r, 0xCC, 0);
   op_lda(r, 0x0001); wr_dp(r, 0xD2, r->a);

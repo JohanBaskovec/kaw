@@ -136,6 +136,8 @@ void kaw_install_natives(Snes *s) {
   static const uint32_t fade_out[] = { 0x0DE457, 0x0DE467 }, fade_step[] = { 0x0DE469, 0x0DE473 };
   snes_set_native_jump(s, 0x0DE44B, kaw_fade_out_start, "fade_out_start", 0, fade_out, 2);
   snes_set_native_jump(s, 0x0DE46D, kaw_fade_out_step, "fade_out_step", 0, fade_step, 2);
+  static const uint32_t to_e467[] = { 0x0DE467 };
+  snes_set_native_jump(s, 0x0DE460, kaw_fade_out_1c, "fade_out_1c", 0, to_e467, 1);
   snes_set_native(s, 0x0DEF17, kaw_panel_blank_pictures, "panel_blank_pictures", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DEF4B, kaw_panel_boxes, "panel_boxes", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0DE198, kaw_init_65cf, "init_65cf", SNES_NATIVE_RTL);
@@ -392,8 +394,8 @@ void kaw_install_natives(Snes *s) {
   static const uint32_t menu_wait[] = { 0x0EE953, 0x0EE940 }, menu_next[] = { 0x0EE92B, 0x0EE96F };
   snes_set_native_jump(s, 0x0EE92F, kaw_menu_frame, "menu_frame", 0, menu_wait, 2);
   snes_set_native_jump(s, 0x0EE957, kaw_menu_after_vblank, "menu_after_vblank", 0, menu_next, 2);
-  static const uint32_t menu_setup[] = { 0x0EE92B, 0x0EE8E3, 0x0EE927, 0x0EE921 };
-  snes_set_native_jump(s, 0x0EE8AF, kaw_menu_setup, "menu_setup", 0, menu_setup, 4);
+  static const uint32_t menu_setup[] = { 0x0EE92B };
+  snes_set_native_jump(s, 0x0EE8AF, kaw_menu_setup, "menu_setup", 0, menu_setup, 1);
   static const uint32_t pause_start[] = { 0x0E93B5, 0x0E93F3 }, pause_dim[] = { 0x0E93B5, 0x0E93C7 },
                         pause_input[] = { 0x0E93C7, 0x0E93DF }, pause_up[] = { 0x0E93EF, 0x0E93F3 };
   snes_set_native_jump(s, 0x0E93AA, kaw_pause_start, "pause_start", 0, pause_start, 2);

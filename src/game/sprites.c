@@ -47,7 +47,10 @@ static void set_field(Ctx *k, uint16_t obj, uint8_t off, uint16_t v) {
   nat_w8(k->s, (uint16_t)(k->d + off + obj + 1), v >> 8);
 }
 /* DB-relative absolute addressing, abs,x / abs,y included */
-static uint16_t abs16(Ctx *k, uint16_t a, uint16_t idx) { return nat_r16(k->s, (k->db + a + idx) & 0xFFFFFF); }
+/* (abs,x / abs,y: an address off the mapped memory reads open bus, the
+ * operand's high byte, the last byte fetched; seen with a forced garbage
+ * part list) */
+static uint16_t abs16(Ctx *k, uint16_t a, uint16_t idx) { k->s->mdr = (uint8_t)(a >> 8); return nat_r16(k->s, (k->db + a + idx) & 0xFFFFFF); }
 static void set_abs16(Ctx *k, uint16_t a, uint16_t idx, uint16_t v) { nat_w16(k->s, (k->db + a + idx) & 0xFFFFFF, v); }
 static void set_abs8(Ctx *k, uint16_t a, uint16_t idx, uint8_t v) { nat_w8(k->s, (k->db + a + idx) & 0xFFFFFF, v); }
 

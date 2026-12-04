@@ -218,8 +218,7 @@ void kaw_sparks(Snes *s) {
  * 0E:8CBA). On a slope it speeds up by $1388 / 65536 a frame; it faces its
  * direction (OBJ_ATTR bit 14 set while moving right) and its animation speed
  * follows its speed (table 00:875C). Breaking, slopes the other way and
- * moving left weren't seen in testing and hand over to the original. Next
- * object after. */
+ * moving left weren't seen in play (checked forced). Next object after. */
 void kaw_roll(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t o = c->x;
@@ -233,24 +232,42 @@ void kaw_roll(Snes *s) {
     uint16_t tile = dp_get(s, side ? 0xC2 : 0xBE);
     c->y = (uint16_t)((tile & 0x03FF) << 1);
     c->a = nat_r16(s, db | (uint16_t)(W_TILE_ATTR + c->y)) & 0x0002;
-    if (c->a) { nat_nz16(s, c->a); c->pc = 0xBBDD; return; }   /* it breaks (not seen in testing: original) */
+    if (c->a) {                                           /* 0E:BBDD: it breaks (never seen in play) */
+      Regs rr = regs_enter(s), *r = &rr;
+      op_push16(r, r->x);                                  /* phx */
+      op_lda(r, 0x009C); jsr_keep(r, 0xC005);
+      op_lda(r, 0x001F); wr_dp(r, 0x08, r->a); wr_dp(r, 0x0A, r->a);
+      jsr_keep(r, 0x95F3);
+      for (int i = 0; i < 3; i++) jsr_keep(r, 0x8EDF);
+      op_ldx(r, op_pull16(r));                             /* plx */
+      op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);
+      regs_leave(r);
+      jump_to(s, 0x0E877D);
+      return;
+    }
   }
   c->a = nat_r16(s, db | 0x011C);
   if (c->a != 0xFFFF) {                                    /* on a slope: speeds up */
     c->a = dp_get(s, 0xBC) & 0x4000;
-    if (!c->a) { nat_nz16(s, 0); c->pc = 0xBB86; return; }   /* (the other way: never seen, original) */
-    uint32_t f = (uint32_t)obj_get(s, o, OBJ_VX_FRAC) + 0x1388;
+    uint32_t f;
+    if (c->a) {
+      f = (uint32_t)obj_get(s, o, OBJ_VX_FRAC) + 0x1388;
+      obj_set(s, o, OBJ_VX, (uint16_t)(obj_get(s, o, OBJ_VX) + (f >> 16)));
+    } else {                                              /* 0E:BB86: the other way (never seen in play) */
+      f = (uint32_t)obj_get(s, o, OBJ_VX_FRAC) - 0x1388;   /* (borrow in bit 16 and up) */
+      obj_set(s, o, OBJ_VX, (uint16_t)(obj_get(s, o, OBJ_VX) - ((f >> 16) & 1)));
+    }
     obj_set(s, o, OBJ_VX_FRAC, (uint16_t)f);
-    obj_set(s, o, OBJ_VX, (uint16_t)(obj_get(s, o, OBJ_VX) + (f >> 16)));
   }
   /* 0E:BB95: facing and animation speed by the velocity */
   uint16_t vx = obj_get(s, o, OBJ_VX), fr = obj_get(s, o, OBJ_VX_FRAC);
-  if (vx & 0x8000) { c->a = vx; nat_nz16(s, vx); c->pc = 0xBBA3; return; }   /* (moving left: never seen, original) */
-  if (vx || fr) obj_set(s, o, OBJ_ATTR, (uint16_t)((obj_get(s, o, OBJ_ATTR) & 0xBFFF) | 0x4000));
+  if (vx & 0x8000) {                                      /* 0E:BBA3: moving left (never seen in play) */
+    obj_set(s, o, OBJ_ATTR, (uint16_t)(obj_get(s, o, OBJ_ATTR) & 0xBFFF));
+  } else if (vx || fr) obj_set(s, o, OBJ_ATTR, (uint16_t)((obj_get(s, o, OBJ_ATTR) & 0xBFFF) | 0x4000));
   if (!vx && !fr) {
     c->a = 0;                                              /* standing: no animation */
   } else {
-    c->x = (uint16_t)((vx << 1) & 0x001E);
+    c->x = (uint16_t)((((vx & 0x8000) ? (uint16_t)~vx : vx) << 1) & 0x001E);
     c->a = nat_r16(s, 0x00875C + c->x);
     c->x = o;
   }
@@ -475,12 +492,34 @@ void kaw_special_meets(Snes *s) {
 }
 
 /* 0E:94F9 (state handler): waits for the special object to come near
- * (0E:94B1); what happens then was never seen in play (original) */
+ * (0E:94B1). Then (never seen in play), with the panel idle ($21 = 0) and
+ * the follow camera (7F:646F = 1): this object goes (handler 0E:8CBA, $38
+ * = 0), its $0A is ORed into 7F:6559 (0D:EF9C), and the panel changes to
+ * the special object's type (graphics 7F:647B / 649F by its group, as
+ * 0E:8342; $21 = 2). Next object. */
 void kaw_special_waits(Snes *s) {
   Cpu *c = &s->cpu;
   nat_call_near(s, 0x94B1);
   if (c->p & FLAG_Z) { jump_to(s, 0x0E877D); return; }
-  c->pc = 0x9501;
+  Regs rr = regs_enter(s), *r = &rr;                       /* 0E:9501 */
+  op_lda(r, rd_dp(r, DP_PANEL_STATE)); op_cmp(r, 0x0000);
+  if (f_z(r)) { op_lda(r, nat_r16(s, 0x7F646F)); op_cmp(r, 0x0001); }
+  if (f_z(r)) {
+    op_ldx(r, rd_dp(r, 0x59));
+    op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);
+    wr_f(r, r->x, 0x38, 0);
+    op_lda(r, rd_f(r, r->x, 0x0A)); wr_dp(r, 0x08, r->a);
+    op_lda(r, nat_r16(s, 0x7F6559)); op_ora(r, rd_dp(r, 0x08)); nat_w16(s, 0x7F6559, r->a);
+    jsl_keep(r, 0x0DEF9C);
+    op_ldx(r, rd_dp(r, 0xE4));
+    op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); op_tay(r);
+    op_lda(r, rd_abs(r, 0x0721, r->y)); op_asl(r); op_tax(r);
+    s->mdr = 0x7F; op_lda(r, rd_long(r, 0x7F647B, r->x)); wr_dp(r, 0x1D, r->a);   /* (past bank $7F: open bus) */
+    s->mdr = 0x7F; op_lda(r, rd_long(r, 0x7F649F, r->x)); wr_dp(r, 0x1F, r->a);
+    op_lda(r, 0x0002); wr_dp(r, DP_PANEL_STATE, r->a);
+  }
+  regs_leave(r);
+  jump_to(s, 0x0E877D);
 }
 
 /* 0E:C358 (state handler): when its countdown (OBJ_COUNTER) runs out, part
@@ -1104,9 +1143,9 @@ void kaw_fire_spread(Snes *s) {
  * done; below 2 it tries again (every 5 frames, up to 90 times) until all
  * four are done, then the tile burns out: the copy of the map loses the
  * burning bit and the tile becomes its burnt version (7E:E900 by tile
- * attribute), and the fire is freed. Two cases never seen in play (a tile
- * that doesn't burn any more, a burnt tile that burns again) hand over to
- * the original with its stack rebuilt. Next object after. */
+ * attribute), and the fire is freed; a burnt tile that burns again
+ * (never seen in play) starts the fire over (counter $14, no sides done).
+ * Next object after. */
 void kaw_fire(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t o = c->x, n = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
@@ -1155,7 +1194,17 @@ void kaw_fire(Snes *s) {
       }
       c->a = tile_attr(s, map_word(s, y)) & 0x0800;        /* 0E:8C1E */
       nat_nz16(s, c->a);
-      if (c->a) { c->pc = 0x8C2E; return; }                /* (never seen: original) */
+      if (c->a) {                                         /* 0E:8C2E: it burns again (never seen in play) */
+        nat_pull8(s); nat_pull8(s);                        /* plx */
+        c->x = o;
+        c->y = (uint16_t)((map_word(s, y) & 0x03FF) << 1);
+        obj_set(s, o, OBJ_COUNTER, 0x0014);
+        c->a = (uint16_t)(obj_get(s, o, OBJ_LAYER) & 0xFFE1);   /* (and #$ffe1, then stz) */
+        nat_nz16(s, c->a);
+        obj_set(s, o, OBJ_LAYER, 0);
+        jump_to(s, 0x0E877D);
+        return;
+      }
       nat_pull8(s); nat_pull8(s);                          /* plx */
       c->x = o;
       c->y = map_word(s, 0x0114);
@@ -1553,7 +1602,11 @@ void kaw_fall_to_ground(Snes *s) {
   if (!(below & 0x8009)) goto fall;
   uint16_t ahead = tile_attr_of(s, c2, &y_reg);           /* 0E:B4C1 */
   if (ahead & 0x8008) {
-    if (!(ahead & 0x0078)) { c->a = ahead; c->y = y_reg; c->pc = 0xB4DB; return; }   /* (never seen: original) */
+    if (!(ahead & 0x0078)) {                             /* 0E:B4DB: a wall ahead: up 8 (never seen in play) */
+      a = nat_adc16(s, obj_get(s, o, OBJ_Y), (uint16_t)~0x0008, true);   /* sec ; sbc #8 */
+      obj_set(s, o, OBJ_Y, a);
+      goto tail;
+    }
     /* 0E:B56C: a slope ahead */
     uint16_t k = (uint16_t)((ahead & 0x0070) >> 1);
     dp_set(s, 0x45, k);
@@ -1853,14 +1906,14 @@ void kaw_random_near(Snes *s) {
 
 /* 0E:8F74 (jsr, A = the object kind): a piece (0E:BD56) at dp $0A, $0C
  * thrown at a random speed: up 3..0 ((0E:9379 & 3) - 3), across -3..4
- * ((& 7) - 3), sbc with the carry as it is. No free slot (never seen):
- * original. */
+ * ((& 7) - 3), sbc with the carry as it is. No free slot (never seen in
+ * play): none. */
 void kaw_piece(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_tax(r);
   jsr_keep(r, 0xBD56);
   op_cmp_v(r, r->x, 0xFFFF);
-  if (f_z(r)) { regs_leave(r); s->cpu.pc = 0x8F7D; return; }   /* (never seen: original) */
+  if (f_z(r)) { regs_leave(r); nat_rts(s); return; }   /* (8F7D: none) */
   jsr_keep(r, 0x9379); op_and(r, 0x0003); op_sbc(r, 0x0003); wr_f(r, r->x, 0x18, r->a);
   jsr_keep(r, 0x9379); op_and(r, 0x0007); op_sbc(r, 0x0003); wr_f(r, r->x, 0x14, r->a);
   op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x00, r->a);
@@ -1894,18 +1947,31 @@ void kaw_new_12b8(Snes *s) {
 }
 
 /* 0E:C857 (jsr, A = count - 1, X = the object): pieces (kind $0CF8) at
- * its position flying off at random; X kept. Only seen with no free slot
- * (none made): a piece made is left to the original (0E:C86D). */
+ * its position flying off at random (x speed -1 or 0 + a random fraction,
+ * y speed -1..-4 + a fraction, a life of $B4 + 0..$7F), until there's no
+ * free slot; X kept. (Only seen with no free slot; pieces checked forced.) */
 void kaw_pieces_c857(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_push16(r, r->x);                                        /* phx */
   wr_dp(r, 0x0E, r->a);
   op_lda(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x08, r->a);
   op_lda(r, rd_f(r, r->x, 0x04)); wr_dp(r, 0x0A, r->a);
-  op_ldx(r, 0x0CF8);
-  jsr_keep(r, 0xBD56);
-  op_cmp_v(r, r->x, 0xFFFF);
-  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xC86D; return; }   /* (never seen: original) */
+  for (;;) {                                                /* C862 */
+    op_ldx(r, 0x0CF8);
+    jsr_keep(r, 0xBD56);
+    op_cmp_v(r, r->x, 0xFFFF);
+    if (f_z(r)) break;
+    /* C86D: a piece (never seen in play) */
+    op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x00, r->a);
+    op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x04, r->a);
+    jsr_keep(r, 0x9379); op_and(r, 0x0001); op_lda(r, (uint16_t)(r->a - 1)); wr_f(r, r->x, 0x14, r->a);
+    jsr_keep(r, 0x9379); wr_f(r, r->x, 0x16, r->a);
+    jsr_keep(r, 0x9379); op_and(r, 0x0003); op_eor(r, 0xFFFF); wr_f(r, r->x, 0x18, r->a);
+    jsr_keep(r, 0x9379); wr_f(r, r->x, 0x1A, r->a);
+    jsr_keep(r, 0x9379); op_and(r, 0x007F); op_adc(r, 0x00B4); wr_f(r, r->x, 0x1E, r->a);
+    uint16_t n = (uint16_t)(rd_dp(r, 0x0E) - 1); wr_dp(r, 0x0E, n); nat_nz16(s, n);   /* dec $0e */
+    if (n & 0x8000) break;
+  }
   op_ldx(r, op_pull16(r));                                   /* plx */
   regs_leave(r); nat_rts(s);
 }

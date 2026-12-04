@@ -494,8 +494,9 @@ void kaw_options_texts(Snes *s) {
 /* 0E:E598 (jsr, each frame): the script's step. State 0: the step's opcode
  * (0A:E7B6 + position, from 1) picks its handler (0A:F393), entered by
  * jmp ($0008) with X = A = the position, to return for this jsr; state 1:
- * a wait (7F:6579 frames, then state 0); state $0A (never seen: original
- * from 0E:E5A9); other states nothing. */
+ * a wait (7F:6579 frames, then state 0); state $0A (never seen in play):
+ * the same wait, which a button (0E:E974, after the input mode 04:C111 and
+ * the mouse 04:C15C) ends at once; other states nothing. */
 void kaw_script_step(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_lda(r, nat_r16(s, 0x7F6577));
@@ -514,8 +515,12 @@ void kaw_script_step(Snes *s) {
   op_cmp(r, 0x0001);
   if (!f_z(r)) {
     op_cmp(r, 0x000A);
-    if (f_z(r)) { regs_leave(r); s->cpu.pc = 0xE5A9; return; }   /* (never seen: original) */
-    regs_leave(r); nat_rts(s); return;
+    if (!f_z(r)) { regs_leave(r); nat_rts(s); return; }
+    jsl_keep(r, 0x04C111);                                   /* the input mode */
+    jsl_keep(r, 0x04C15C);                                   /* the mouse */
+    jsr_keep(r, 0xE974);                                     /* a button pressed (dp $08) */
+    op_lda(r, rd_dp(r, 0x08));
+    if (!f_z(r)) { op_lda(r, 0x0000); nat_w16(s, 0x7F6577, r->a); regs_leave(r); nat_rts(s); return; }
   }
   op_lda(r, nat_r16(s, 0x7F6579));
   op_lda(r, (uint16_t)(r->a - 1));                           /* dec a */

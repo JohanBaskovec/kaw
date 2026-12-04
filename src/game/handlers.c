@@ -650,8 +650,7 @@ static void fall_hit(Regs *r) {
  * $10 px/frame) unless bit 3; then the map tile it's in decides: solid
  * (attributes 0-2) stops it (bit 0/2: freed, or 0E:95F3 first when bit 9),
  * else it falls on (bit 4) or picks its sprite ($10 = $E0-$E5) from its
- * speed. Blocks never seen in play (bits 6 and 10, some sprite cases) are
- * left to the original: the native code jumps into the handler there. */
+ * speed (the falling cases and the bit 9 break never seen in play, forced). */
 void kaw_fall(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   uint16_t to = 0x877D;
@@ -708,7 +707,10 @@ void kaw_fall(Snes *s) {
       to = NEXT_VIA_1C; goto out;
     }
     lda_f(r, OBJ_MOVE); op_and(r, 0x0200);                         /* 89A8 */
-    if (!f_z(r)) { to = 0x89B8; goto out; }
+    if (!f_z(r)) {                                             /* 89B8 (never seen in play) */
+      op_lda(r, 0x001F); wr_dp(r, 0x08, r->a); wr_dp(r, 0x0A, r->a);
+      jsr_keep(r, 0x95F3);
+    }
     op_ldy(r, rd_abs(r, 0x0114, 0));
     jsr_keep(r, 0x8FF9);                                       /* free */
     goto out;
@@ -720,7 +722,11 @@ void kaw_fall(Snes *s) {
   lda_f(r, OBJ_VY); op_clc(r); op_adc(r, 0x0001); op_cmp(r, 0x0002);
   if (!f_c(r)) { op_lda(r, 0x00E2); sta_f(r, OBJ_TILE); to = NEXT_VIA_1C; goto out; }  /* 89E4 */
   lda_f(r, OBJ_VY);                                              /* 89EC */
-  if (!f_n(r)) { to = 0x8A06; goto out; }
+  if (!f_n(r)) {                                                 /* 8A06: falling (never seen in play) */
+    op_cmp(r, 0x0002);
+    op_lda(r, f_n(r) ? 0x00E3 : 0x00E4); sta_f(r, OBJ_TILE);
+    to = NEXT_VIA_1C; goto out;
+  }
   op_clc(r); op_adc(r, 0x0002);
   if (!f_n(r)) { op_lda(r, 0x00E1); sta_f(r, OBJ_TILE); to = NEXT_VIA_1C; goto out; }  /* 89FE */
   op_lda(r, 0x00E0); sta_f(r, OBJ_TILE);
@@ -799,7 +805,9 @@ static bool try_dirs(Snes *s, uint16_t o, uint16_t mask, bool random) {
  * the next step: two direction masks by its direction (OBJ_COUNTER: 1 right,
  * 2 left, 3 down, else up), the first tried in random order, then both in
  * order; if one is open the walk goes on (true: 0D:F2DD) with OBJ_LAYER bit
- * 1 set. Otherwise it steps a pixel down (y and goal y + 1). */
+ * 1 set. Otherwise it steps a pixel down (y and goal y + 1), or, when bit 1
+ * was already set, stops (OBJ_COUNTDOWN = $14, the goal where it is) and
+ * runs 0D:F5DF. */
 static bool grid_arrive(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t o = c->x;
@@ -828,7 +836,16 @@ static bool grid_arrive(Snes *s) {
   }
   c->x = o;
   c->a = obj_get(s, o, OBJ_LAYER) & 0x0002;
-  if (c->a) { c->pc = 0xF413; return false; }       /* (never seen: original) */
+  if (c->a) {                                       /* 0D:F413 (never seen in play): it stops */
+    obj_set(s, o, OBJ_COUNTDOWN, 0x0014);            /* (20 frames) where it is, and 0D:F5DF */
+    obj_set(s, o, OBJ_GOAL_X, obj_get(s, o, OBJ_X));
+    c->a = obj_get(s, o, OBJ_Y);
+    obj_set(s, o, OBJ_GOAL_Y, c->a);
+    nat_nz16(s, c->a);
+    nat_call_long(s, 0x0DF5DF);
+    nat_rtl(s);
+    return false;
+  }
   obj_set(s, o, OBJ_Y, (uint16_t)(obj_get(s, o, OBJ_Y) + 1));
   obj_set(s, o, OBJ_GOAL_Y, (uint16_t)(obj_get(s, o, OBJ_GOAL_Y) + 1));
   nat_rtl(s);

@@ -29,8 +29,8 @@ void kaw_frame_timers(Snes *s) {
   nat_rts(s);
 }
 
-/* 0E:84F3 (jsr): dp $DC counts 0..199 round; 7F:65FF counts down to 0 (that
- * step never ran in testing: left to the original). */
+/* 0E:84F3 (jsr): dp $DC counts 0..199 round; 7F:65FF counts down to 0 (a
+ * step never seen in play: checked with the counter poked) */
 void kaw_frame_counters(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t n = (uint16_t)(dp_get(s, 0xDC) + 1);
@@ -38,6 +38,9 @@ void kaw_frame_counters(Snes *s) {
   dp_set(s, 0xDC, n == 0x00C8 ? 0 : n);
   c->a = wram_get(s, W7F(0x65FF));
   nat_nz16(s, c->a);
-  if (c->a) { c->pc = 0x8506; return; }             /* (never seen: original) */
+  if (c->a) {
+    c->a = (uint16_t)(c->a - 1); nat_nz16(s, c->a);
+    wram_set(s, W7F(0x65FF), c->a);
+  }
   nat_rts(s);
 }
