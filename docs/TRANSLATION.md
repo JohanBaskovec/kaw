@@ -403,10 +403,10 @@ there, which is dominated by a few hot routines. *Coverage by code* is
 different: `tools/analysis/coverage.py` compares profiles with natives off
 and on (same inputs) and counts the instructions the game runs that still
 run as original code. From boot through the title, menus and all 26 levels
-with random play (plus three mouse sessions): **about 99.1% of the
+with random play (plus three mouse sessions): **about 99.7% of the
 instructions used are translated** (December 2026: 18,529 instructions used,
-172 still original; 64% earlier in the month, 70.9% before the bosses'
-batches, 74%, 77.4% and 81% after them, 86.4% after the waits, 87.9%, 91.3%, 92.4%, 95.1%, 96.1%, 96.3%, 96.6%, 97.0%, 97.3% and 98.5% with
+50 still original; 64% earlier in the month, 70.9% before the bosses'
+batches, 74%, 77.4% and 81% after them, 86.4% after the waits, 87.9%, 91.3%, 92.4%, 95.1%, 96.1%, 96.3%, 96.6%, 97.0%, 97.3%, 98.5% and 99.1% with
 the long tail). (The profiles charge a native's own time, `nat_charge`, to its entry address, so the few natives that charge it, about 15, count as original there; about 0.1%.) The waits are resume points now (the menu
 loop, level loading and streaming, the text screen, the pause, the sound
 CPU upload), and the frame waits' own loops are natives too, as are the
@@ -542,6 +542,19 @@ Lessons so far:
   picked other units. `kaw-headless -g FRAME` numbers the frames from where
   `-G` gets into the level, and the regression's runs use it (882 with `-O`,
   899 in verify mode), so their inputs keep their place in the level.
+- What was left between translated pieces was mostly glue: `jsr X : rtl`
+  wrappers, `jsl X : rts`, a `jsr` to a decompressor that waits, the `rts`,
+  `rtl` or `plp : rts` after a call, `jmp` / `bra` back into a loop.
+  `src/game/glue.c` lists each with its target (one native runs them all),
+  with the few small pieces around them that test something. The joypad
+  auto-read waits in the NMI handler (`00:8030`, `00:805A`) are wait natives
+  like the frame waits: the busy flag is read at the cycle the original
+  reads it, so `on` mode's timing is unchanged (checked: the same WRAM after
+  3,000 frames with and without them). What's left (about 50 instructions)
+  is the waits and the natives that charge the original's time (both count
+  as original in the profiles), and the screen script's store to `$4200`
+  (`04:B6FE`), which stays original: enabling the NMI in VBlank takes it
+  right after the store.
 - To see what original code does at some point, trace from there:
   `kaw-headless ... -N off -t trace.txt -T 200 -H 0EC75A`.
 - Routines that test or pass on flags need exact flags: the `op_*` helpers in

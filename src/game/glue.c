@@ -1,0 +1,251 @@
+/*
+ * Glue between translated pieces: the calls, jumps and returns left between
+ * them.
+ *
+ * Many translated routines are reached by a short piece of the original that
+ * only calls or jumps: `jsr X : rtl` wrappers that let other banks call a
+ * routine, `jsl X : rts` the other way round, a `jsr` to a routine that waits
+ * for frames, the `rts` / `rtl` / `plp : rts` after a call, a `jmp` or `bra`
+ * back into a loop. Each is listed below with its target and runs as a
+ * native: a call pushes the return address the original would and hands the
+ * call over (the callee may wait for frames, so it isn't called from C), a
+ * jump goes on at its target, a return returns. Verify mode checks each: the
+ * stack one or more bytes deeper at a call's target (snes_set_native_frame),
+ * the return with the byte a php left above it.
+ */
+#include "kaw_game.h"
+#include "kaw_util.h"
+
+typedef enum { G_JSR, G_JSL, G_JMP, G_RTS, G_RTL, G_PLP_RTS, G_PLP_RTL, G_PHP } GlueKind;
+typedef struct { uint32_t at; GlueKind kind; uint32_t to; } Glue;
+
+static const Glue glue[] = {
+  /* jsr X : rtl (the rtl below) */
+  { 0x04BD60, G_JSR, 0x04BD64 },   /* the mouse's motion */
+  { 0x04BF55, G_JSR, 0x04BF5B },   /* a unit of a type */
+  { 0x0DEAEA, G_JSR, 0x0DEAEE },   /* a level's graphics */
+  { 0x0E935C, G_JSR, 0x0EE231 },
+  { 0x0E939A, G_JSR, 0x0EBCF1 },
+  { 0x0E93A6, G_JSR, 0x0E93AA },   /* the pause */
+  { 0x0EBF7D, G_JSR, 0x0EBD56 },   /* a new object */
+  { 0x0EC001, G_JSR, 0x0EC005 },   /* a sound command */
+  { 0x0EEEE9, G_JSR, 0x0EE4D8 },   /* a scene */
+  { 0x0EFCF0, G_JSR, 0x0EFCF4 },
+  { 0x04BD63, G_RTL, 0 }, { 0x04BF58, G_RTL, 0 }, { 0x0DEAED, G_RTL, 0 }, { 0x0E935F, G_RTL, 0 },
+  { 0x0E939D, G_RTL, 0 }, { 0x0E93A9, G_RTL, 0 }, { 0x0EBF80, G_RTL, 0 }, { 0x0EC004, G_RTL, 0 },
+  { 0x0EEEEC, G_RTL, 0 }, { 0x0EFCF3, G_RTL, 0 },
+  /* level loading: the decompressors to VRAM wait for frames */
+  { 0x0DE3E1, G_JSR, 0x0DF70D }, { 0x0DE428, G_JSR, 0x0DF70D }, { 0x0DEB35, G_JSR, 0x0DF70D },
+  { 0x0DE447, G_JSR, 0x0DF781 }, { 0x0DEB0A, G_JSR, 0x0DF781 }, { 0x0DEB1C, G_JSR, 0x0DF781 },
+  { 0x0DE44A, G_RTL, 0 },
+  { 0x0DF70D, G_PHP, 0x0DF70E }, { 0x0DF781, G_PHP, 0x0DF782 },   /* (their php; the rest is native) */
+  { 0x0DF765, G_PLP_RTS, 0 },
+  /* jsl X, going on at a native after it */
+  { 0x04BE37, G_JSL, 0x0E9302 },   /* a unit action (the mouse) */
+  { 0x04C4A6, G_JSL, 0x0E9302 },   /* a unit action (the joypad) */
+  { 0x04C352, G_JSL, 0x0E93A6 },   /* the pause */
+  { 0x0DEC2E, G_JSL, 0x0DEAEA },   /* the text screen's graphics */
+  { 0x0EE927, G_JSL, 0x0DF12E },   /* the menus: texts, */
+  { 0x0EE92B, G_JSL, 0x04C111 },   /* then the input mode (the menu loop) */
+  { 0x0E8170, G_JSL, 0x04B3F5 },   /* the main flow, the last level won: the end screen, */
+  { 0x0E8174, G_JSL, 0x01FE97 },   /* the level, */
+  { 0x0E8178, G_JSL, 0x0DE1B9 },
+  { 0x0E817C, G_JMP, 0x0E8081 },   /* (and on) */
+  /* jsl X : rts */
+  { 0x0EDA19, G_JSL, 0x0DF7F0 }, { 0x0EDC96, G_JSL, 0x0DF8F7 }, { 0x0EE078, G_JSL, 0x0DF9AB },
+  { 0x0EDA1D, G_RTS, 0 }, { 0x0EDC9A, G_RTS, 0 }, { 0x0EE07C, G_RTS, 0 },
+  /* jumps */
+  { 0x0E8F7D, G_JMP, 0x0E8F9E }, { 0x0EC1BD, G_JMP, 0x0EC22E }, { 0x0EC1F9, G_JMP, 0x0EC22E },
+  { 0x0ED2B8, G_JMP, 0x0EB309 },   /* (turning at an edge) */
+  { 0x0EE971, G_JMP, 0x0EE92B },   /* bra: the menu loop */
+  { 0x0E93F1, G_JMP, 0x0E93DF },   /* bra: the pause's fade-in */
+  { 0x04C248, G_JMP, 0x04C24D },   /* bra */
+  { 0x04BE3B, G_JMP, 0x04BE4A },   /* bra */
+  { 0x0EE087, G_JMP, 0x0E877D }, { 0x0EEFE4, G_JMP, 0x0E877D }, { 0x0EF00B, G_JMP, 0x0E877D },   /* the object loop */
+  /* returns */
+  { 0x04BF35, G_RTS, 0 }, { 0x04C3C2, G_RTS, 0 }, { 0x04C48C, G_RTS, 0 }, { 0x0E8F9E, G_RTS, 0 },
+  { 0x0E9272, G_RTS, 0 }, { 0x0E93F3, G_RTS, 0 }, { 0x0EC22E, G_RTS, 0 }, { 0x0ECDB4, G_RTS, 0 },
+  { 0x0EE593, G_RTS, 0 }, { 0x04B4CA, G_RTS, 0 },
+  { 0x04BE70, G_RTL, 0 }, { 0x0E9331, G_RTL, 0 }, { 0x0EE973, G_RTL, 0 },
+  { 0x0EC105, G_PLP_RTS, 0 }, { 0x04C24D, G_PLP_RTL, 0 },
+};
+enum { NGLUE = sizeof glue / sizeof glue[0] };
+
+static void plp(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p = nat_pull8(s);
+  if (c->p & FLAG_X) { c->x &= 0xFF; c->y &= 0xFF; }
+}
+
+static void glue_run(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint32_t at = ((uint32_t)c->pb << 16) | c->pc;
+  const Glue *g = NULL;
+  for (int i = 0; i < NGLUE; i++) if (glue[i].at == at) { g = &glue[i]; break; }
+  if (!g) return;
+  switch (g->kind) {
+  case G_JSR: {
+    uint16_t ret = (uint16_t)(c->pc + 2);
+    nat_push8(s, (uint8_t)(ret >> 8)); nat_push8(s, (uint8_t)ret);
+    jump_to(s, g->to);
+    break;
+  }
+  case G_JSL: {
+    uint16_t ret = (uint16_t)(c->pc + 3);
+    nat_push8(s, c->pb); nat_push8(s, (uint8_t)(ret >> 8)); nat_push8(s, (uint8_t)ret);
+    jump_to(s, g->to);
+    break;
+  }
+  case G_JMP: jump_to(s, g->to); break;
+  case G_RTS: nat_rts(s); break;
+  case G_RTL: nat_rtl(s); break;
+  case G_PLP_RTS: plp(s); nat_rts(s); break;
+  case G_PLP_RTL: plp(s); nat_rtl(s); break;
+  case G_PHP: nat_push8(s, c->p); jump_to(s, g->to); break;
+  }
+}
+
+/* ---- small pieces with a test or two ---- */
+
+/* 0E:923A: bit 0 of 7F:6559 clear: the rts at 0E:9272, else 0E:9243 */
+static void flag_6559(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = (uint16_t)(nat_r16(s, 0x7F6559) & 1); nat_nz16(s, c->a);
+  jump_to(s, c->a ? 0x0E9243 : 0x0E9272);
+}
+/* 0E:E254: no free entry: A = $FFFF, rts */
+static void none_ffff(Snes *s) { s->cpu.a = 0xFFFF; nat_nz16(s, 0xFFFF); nat_rts(s); }
+/* 0E:E26F: X = 0, then the free group search (0E:E272) */
+static void group_alloc_x0(Snes *s) { s->cpu.x = 0; nat_nz16(s, 0); jump_to(s, 0x0EE272); }
+/* 0E:E07D (an object state): count $1E down; under 0, 0E:E081: the object
+ * freed (0E:8FF9 with Y = 01:0114, a jsr handed over) and the object loop */
+static void countdown_free(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t a = (uint16_t)(c->d + 0x1E + c->x);
+  uint16_t v = (uint16_t)(nat_r16(s, a) - 1);
+  nat_w16(s, a, v); nat_nz16(s, v);
+  jump_to(s, (v & 0x8000) ? 0x0EE081 : 0x0EE087);
+}
+static void countdown_free_call(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->y = nat_r16(s, ((uint32_t)c->db << 16) | 0x0114); nat_nz16(s, c->y);
+  nat_push8(s, 0xE0); nat_push8(s, 0x86);
+  jump_to(s, 0x0E8FF9);
+}
+/* 0E:EFCF, 0E:EFFC (the original Sounds screen's entries): the music one
+ * up (7F:65ED, 0..13) / surround on or off (7F:65E7 ^ 1), then the texts
+ * again (0D:F12E, handed over) and the object loop (0E:EFE4 / F00B) */
+static void sounds_music(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = (uint16_t)(nat_r16(s, 0x7F65ED) + 1);
+  nat_setp(s, FLAG_C, c->a >= 0x0E); nat_nz16(s, (uint16_t)(c->a - 0x0E));
+  if (c->a == 0x0E) { c->a = 0; nat_nz16(s, 0); }
+  nat_w16(s, 0x7F65ED, c->a);
+  nat_push8(s, 0x0E); nat_push8(s, 0xEF); nat_push8(s, 0xE3);
+  jump_to(s, 0x0DF12E);
+}
+static void sounds_surround(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = (uint16_t)(nat_r16(s, 0x7F65E7) ^ 1); nat_nz16(s, c->a);
+  nat_w16(s, 0x7F65E7, c->a);
+  nat_push8(s, 0x0E); nat_push8(s, 0xF0); nat_push8(s, 0x0A);
+  jump_to(s, 0x0DF12E);
+}
+/* 0E:E940 (the menu loop, leaving): the fade out (04:B331, handed over),
+ * then 0E:E947: HDMA off, on to the next screen: jmp (7F:6603) through dp
+ * $08 (verified by instruction count, 4) */
+static void menu_leave(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = 0; nat_nz16(s, 0);
+  nat_push8(s, 0x0E); nat_push8(s, 0xE9); nat_push8(s, 0x46);
+  jump_to(s, 0x04B331);
+}
+static void menu_next_screen(Snes *s) {
+  Cpu *c = &s->cpu;
+  nat_w8(s, ((uint32_t)c->db << 16) | 0x420C, 0);
+  c->a = nat_r16(s, 0x7F6603); nat_nz16(s, c->a);
+  dp_set(s, 0x08, c->a);
+  c->pc = c->a;
+}
+/* 0E:EA8A: jmp ($0008) (verified by instruction count, 1) */
+static void jmp_dp08(Snes *s) { s->cpu.pc = dp_get(s, 0x08); }
+/* 0E:EA8D (the menu script, from 0E:EF9A): 7F:65F5 = 0, the script
+ * position from 7F:6601, then 0E:EA9C */
+static void menu_script_start(Snes *s) {
+  Cpu *c = &s->cpu;
+  nat_w16(s, 0x7F65F5, 0);
+  c->a = nat_r16(s, 0x7F6601); nat_nz16(s, c->a);
+  nat_w16(s, 0x7F6575, c->a);
+  jump_to(s, 0x0EEA9C);
+}
+/* 04:BE4A (the mouse, after a unit action): bit 1 of 00:1FBB set goes on
+ * at 04:BE55, else the rtl (04:BE70) */
+static void mouse_after_action(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = (uint16_t)(nat_r16(s, ((uint32_t)c->db << 16) | 0x1FBB) & 2); nat_nz16(s, c->a);
+  jump_to(s, c->a ? 0x04BE55 : 0x04BE70);
+}
+/* 0D:E407 (the level's map decompressed; kaw-headless and the saves hook
+ * here): the level's graphics (0D:EAEE, a jsr handed over) */
+static void load_gfx(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  nat_push8(s, 0xE4); nat_push8(s, 0x0B);
+  jump_to(s, 0x0DEAEE);
+}
+/* 0D:E467: the VBlank count cleared, then the wait (0D:E469) */
+static void fade_wait(Snes *s) { dp_set(s, DP_VBLANK_COUNT, 0); jump_to(s, 0x0DE469); }
+/* 04:B4B7 (jsr): the frame script $0762 (04:B517, a jsr handed over; the
+ * rts after it, 04:B4CA, is glue) */
+static void frame_script_0762(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  nat_w16(s, 0x7F6575, 0x0762);
+  c->a = 0; nat_nz16(s, 0);
+  nat_w16(s, 0x7F6577, 0);
+  nat_push8(s, 0xB4); nat_push8(s, 0xC9);
+  jump_to(s, 0x04B517);
+}
+
+void kaw_glue_install(Snes *s) {
+  for (int i = 0; i < NGLUE; i++) {
+    const Glue *g = &glue[i];
+    switch (g->kind) {
+    case G_RTS: snes_set_native(s, g->at, glue_run, "glue_rts", SNES_NATIVE_RTS); break;
+    case G_RTL: snes_set_native(s, g->at, glue_run, "glue_rtl", SNES_NATIVE_RTL); break;
+    case G_PLP_RTS: snes_set_native(s, g->at, glue_run, "glue_plp_rts", SNES_NATIVE_RTS); snes_set_native_frame(s, g->at, 1); break;
+    case G_PLP_RTL: snes_set_native(s, g->at, glue_run, "glue_plp_rtl", SNES_NATIVE_RTL); snes_set_native_frame(s, g->at, 1); break;
+    default: {
+      static const char *names[] = { "glue_jsr", "glue_jsl", "glue_jmp", "", "", "", "", "glue_php" };
+      static const int frames[] = { -2, -3, 0, 0, 0, 0, 0, -1 };
+      snes_set_native_jump(s, g->at, glue_run, names[g->kind], 0, &g->to, 1);
+      if (frames[g->kind]) snes_set_native_frame(s, g->at, frames[g->kind]);
+    }
+    }
+  }
+  static const uint32_t f6559[] = { 0x0E9243, 0x0E9272 }, to_e272[] = { 0x0EE272 },
+                        cd[] = { 0x0EE081, 0x0EE087 }, to_8ff9[] = { 0x0E8FF9 }, to_df12e[] = { 0x0DF12E },
+                        to_b331[] = { 0x04B331 }, to_ea9c[] = { 0x0EEA9C }, mouse[] = { 0x04BE55, 0x04BE70 },
+                        to_eaee[] = { 0x0DEAEE }, to_e469[] = { 0x0DE469 }, to_b517[] = { 0x04B517 };
+  snes_set_native_jump(s, 0x0E923A, flag_6559, "flag_6559", 0, f6559, 2);
+  snes_set_native(s, 0x0EE254, none_ffff, "none_ffff", SNES_NATIVE_RTS);
+  snes_set_native_jump(s, 0x0EE26F, group_alloc_x0, "group_alloc_x0", 0, to_e272, 1);
+  snes_set_native_jump(s, 0x0EE07D, countdown_free, "countdown_free", 0, cd, 2);
+  snes_set_native_jump(s, 0x0EE081, countdown_free_call, "countdown_free_call", 0, to_8ff9, 1);
+  snes_set_native_frame(s, 0x0EE081, -2);
+  snes_set_native_jump(s, 0x0EEFCF, sounds_music, "sounds_music", 0, to_df12e, 1);
+  snes_set_native_frame(s, 0x0EEFCF, -3);
+  snes_set_native_jump(s, 0x0EEFFC, sounds_surround, "sounds_surround", 0, to_df12e, 1);
+  snes_set_native_frame(s, 0x0EEFFC, -3);
+  snes_set_native_jump(s, 0x0EE940, menu_leave, "menu_leave", 0, to_b331, 1);
+  snes_set_native_frame(s, 0x0EE940, -3);
+  snes_set_native_steps(s, 0x0EE947, menu_next_screen, "menu_next_screen", 0, 4);
+  snes_set_native_steps(s, 0x0EEA8A, jmp_dp08, "jmp_dp08", 0, 1);
+  snes_set_native_jump(s, 0x0EEA8D, menu_script_start, "menu_script_start", 0, to_ea9c, 1);
+  snes_set_native_jump(s, 0x04BE4A, mouse_after_action, "mouse_after_action", 0, mouse, 2);
+  snes_set_native_jump(s, 0x0DE407, load_gfx, "load_gfx", 0, to_eaee, 1);
+  snes_set_native_frame(s, 0x0DE407, -2);
+  snes_set_native_jump(s, 0x0DE467, fade_wait, "fade_wait", 0, to_e469, 1);
+  snes_set_native_jump(s, 0x04B4B7, frame_script_0762, "frame_script_0762", 0, to_b517, 1);
+  snes_set_native_frame(s, 0x04B4B7, -2);
+}

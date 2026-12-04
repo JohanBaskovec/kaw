@@ -82,7 +82,10 @@ void snes_set_native(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, 
   struct NativeTable *t = table(s);
   addr &= 0xFFFFFF;
   for (int i = 0; i < t->nnat; i++) {
-    if (t->nat[i].addr == addr) { t->nat[i].fn = fn; t->nat[i].name = name; t->nat[i].flags = flags; return; }
+    if (t->nat[i].addr == addr) {   /* (a native registered again: its exits and frame go too) */
+      t->nat[i].fn = fn; t->nat[i].name = name; t->nat[i].flags = flags; t->nat[i].nexits = 0; t->nat[i].frame = 0;
+      return;
+    }
   }
   if (t->nnat == t->capnat) {
     t->capnat = t->capnat ? t->capnat * 2 : 64;

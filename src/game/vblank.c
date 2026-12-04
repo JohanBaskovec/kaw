@@ -397,3 +397,28 @@ void kaw_vblank_level_start(Snes *s) {
   w8(s, 0x2112, 0); w8(s, 0x2112, 0);
   s->cpu.pc = 0x8074;
 }
+
+/* 00:8030, 00:805A (the NMI handler): `lda $4212 : and #1 : bne *`, the
+ * wait for the joypad auto-read. Like the frame waits (mainloop.c): each pass
+ * lets the original's time pass, the busy flag read at the cycle the
+ * original reads it (30 master cycles into the pass), up to the end of the
+ * scanline; then it leaves at the loop, or past it once the read is done.
+ * Under verify one pass, and only the last is verified (the guard). */
+enum { JOY_READ_AT = 30, JOY_PASS = 82, JOY_LAST = 76 };      /* master cycles: slow ROM, fast I/O */
+void kaw_joy_wait(Snes *s) {
+  Cpu *c = &s->cpu;
+  bool once = s->native_mode == SNES_NATIVE_VERIFY;
+  uint64_t deadline = s->line_start + MASTER_PER_LINE;
+  for (;;) {
+    nat_charge(s, JOY_READ_AT);
+    bool busy = s->master < s->autojoy_busy_until;
+    nat_charge(s, (busy ? JOY_PASS : JOY_LAST) - JOY_READ_AT);
+    c->a = busy; nat_nz16(s, c->a);
+    s->mdr = 0xF8;                                           /* (the last byte fetched: bne's operand) */
+    if (!busy) { c->pc = (uint16_t)(c->pc + 8); return; }
+    if (once || s->master >= deadline) return;
+  }
+}
+bool kaw_joy_wait_last(Snes *s) {
+  return s->native_mode != SNES_NATIVE_VERIFY || s->master + JOY_READ_AT >= s->autojoy_busy_until;
+}

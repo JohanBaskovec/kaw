@@ -57,8 +57,8 @@ if [ "$mode" != "--quick" ]; then
   for level in 1 14; do run busy_menus_$level 600 -O -l $level -n 7000 -R $((level + 100)) $start; done
 fi
 # 2. verify through the menus: the joypad (Sounds and Army screens, buttons
-# pressed) and the mouse
-menu_pad="-i 1160:S -i 1164:- -i 1360:D -i 1440:- -i 1450:U -i 1470:- -i 1480:D -i 1500:R -i 1520:- -i 1540:A -i 1546:- -i 1800:R -i 1830:- -i 1850:A -i 1856:- -i 1900:D -i 1930:- -i 1940:A -i 1946:- -i 2000:D -i 2100:- -i 2110:A -i 2116:- -i 2400:D -i 2420:R -i 2440:- -i 2450:A -i 2456:- -i 2500:A -i 2504:- -i 2600:L -i 2650:D -i 2700:- -i 2710:A -i 2716:-"
+# pressed, the music one up) and the mouse
+menu_pad="-i 1160:S -i 1164:- -i 1360:D -i 1440:- -i 1450:U -i 1470:- -i 1480:D -i 1500:R -i 1520:- -i 1540:A -i 1546:- -i 1800:R -i 1830:- -i 1850:A -i 1856:- -i 1900:D -i 1930:- -i 1940:A -i 1946:- -i 2000:D -i 2100:- -i 2110:A -i 2116:- -i 2400:D -i 2420:R -i 2440:- -i 2450:A -i 2456:- -i 2500:A -i 2504:- -i 2600:L -i 2650:D -i 2700:- -i 2710:A -i 2716:- -i 2720:D -i 2745:L -i 2757:- -i 2800:A -i 2806:-"
 menu_mouse="-m -i 1160:A -i 1164:- -i 1360:D -i 1380:- -i 1400:R -i 1420:- -i 1430:L -i 1436:U -i 1450:- -i 1460:D -i 1500:- -i 1510:A -i 1516:- -i 1700:R -i 1760:U -i 1800:- -i 1810:A -i 1816:- -i 1900:L -i 1950:D -i 2000:- -i 2010:A -i 2016:- -i 2200:D -i 2300:R -i 2350:- -i 2360:A -i 2366:-"
 menu_click="-m -i 1160:A -i 1164:- -i 1360:DR -i 1380:- -i 1400:A -i 1406:-"
 run verify_menus_1 900 -N verify -n 3200 $menu_pad

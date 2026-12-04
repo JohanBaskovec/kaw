@@ -387,7 +387,8 @@ void kaw_install_natives(Snes *s) {
   snes_set_native_jump(s, 0x0E8294, kaw_gameplay_fade_out, "gameplay_fade_out", 0, fade_out_next, 2);
   snes_set_native(s, 0x0E82C4, kaw_gameplay_end, "gameplay_end", SNES_NATIVE_RTL);
   kaw_frame_waits_install(s);
-  kaw_boot_install(s);                              /* every `lda $aa` wait loop (mainloop.c) */
+  kaw_boot_install(s);
+  kaw_glue_install(s);                              /* calls, jumps and returns between natives (glue.c) */                              /* every `lda $aa` wait loop (mainloop.c) */
   static const uint32_t menu_wait[] = { 0x0EE953, 0x0EE940 }, menu_next[] = { 0x0EE92B, 0x0EE96F };
   snes_set_native_jump(s, 0x0EE92F, kaw_menu_frame, "menu_frame", 0, menu_wait, 2);
   snes_set_native_jump(s, 0x0EE957, kaw_menu_after_vblank, "menu_after_vblank", 0, menu_next, 2);
@@ -608,6 +609,11 @@ void kaw_install_natives(Snes *s) {
   snes_set_native_jump(s, 0x0082D0, kaw_vblank_stream, "vblank_stream", SNES_NATIVE_AXY_DEAD, vblank_next, 1);
   snes_set_native_jump(s, 0x0083A9, kaw_vblank_hud, "vblank_hud", SNES_NATIVE_AXY_DEAD, vblank_end, 1);
   static const uint32_t to_805a[] = { 0x00805A }, to_802e[] = { 0x00802E }, to_8074[] = { 0x008074 };
+  static const uint32_t joy1[] = { 0x008030, 0x008038 }, joy2[] = { 0x00805A, 0x008062 };
+  snes_set_native_jump(s, 0x008030, kaw_joy_wait, "joy_wait", 0, joy1, 2);
+  snes_set_native_guard(s, 0x008030, kaw_joy_wait_last);
+  snes_set_native_jump(s, 0x00805A, kaw_joy_wait, "joy_wait", 0, joy2, 2);
+  snes_set_native_guard(s, 0x00805A, kaw_joy_wait_last);
   snes_set_native_jump(s, 0x008051, kaw_vblank_plain, "vblank_plain", 0, to_805a, 1);
   snes_set_native_jump(s, 0x008062, kaw_vblank_plain_end, "vblank_plain_end", 0, to_802e, 1);
   snes_set_native_jump(s, 0x00806A, kaw_vblank_level_start, "vblank_level_start", 0, to_8074, 1);

@@ -667,6 +667,9 @@ void kaw_vblank_plain(Snes *s);       /* 00:8051 */
 void kaw_vblank_plain_end(Snes *s);   /* 00:8062 */
 void kaw_vblank_level_start(Snes *s); /* 00:806A */
 void kaw_reset(Snes *s);              /* 00:8000 */
+void kaw_glue_install(Snes *s);       /* glue.c */
+void kaw_joy_wait(Snes *s);           /* 00:8030, 00:805A */
+bool kaw_joy_wait_last(Snes *s);
 void kaw_reset_game(Snes *s);         /* 00:8016 */
 void kaw_boot_sound(Snes *s);         /* 0E:8000 */
 void kaw_fade_out2_start(Snes *s);    /* 0D:EC64 */
