@@ -1727,10 +1727,14 @@ void kaw_sound_upload(Snes *s) {
 /* The guard on the waits: the native only when the echo has already come
  * (else the original's poll, one cmp / bne). The echo stays until the next
  * write, so the original sees it too; verify then checks the steps, not the
- * hundreds of thousands of polls in between. In normal play, once in, the
+ * hundreds of thousands of polls in between (and only one byte in 16 of
+ * them: an unguarded run verified every step). In normal play, once in, the
  * native goes on polling itself until the scanline's end. */
 bool kaw_sound_upload_ready(Snes *s) {
   Cpu *c = &s->cpu;
   if (c->pc == 0xC0AD) return nat_r16(s, 0x002140) == c->a;
+  /* under verify, one byte in 16 (each verified step snapshots the whole
+   * machine, and every verify run boots) */
+  if (c->pc == 0xC0C5 && s->native_mode == SNES_NATIVE_VERIFY && (c->y & 15)) return false;
   return nat_r8(s, 0x002140) == (uint8_t)c->a;
 }
