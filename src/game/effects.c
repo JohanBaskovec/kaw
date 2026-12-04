@@ -1132,15 +1132,21 @@ void kaw_fire(Snes *s) {
       nat_push8(s, (uint8_t)(y >> 8)); nat_push8(s, (uint8_t)y);   /* phy */
       c->a = tile_attr(s, tile) & 0x1000;
       nat_nz16(s, c->a);
-      if (!c->a) { c->pc = 0x8C16; return; }               /* (never seen: original) */
-      uint16_t burnt = wram_get(s, (uint32_t)(0xE900 + c->y));
-      dp_set(s, 0x0C, burnt);
-      nat_pull8(s); nat_pull8(s);                          /* ply */
-      c->y = y;
-      uint16_t keep = (burnt & 0x1C00) ? 0xC000 : 0xDC00;
-      c->a = (uint16_t)((map_word(s, y) & keep) | burnt);
-      nat_w16(s, ((uint32_t)c->db << 16) | y, c->a);
-      wram_set(s, (W_MAP_COPY + at) & 0x1FFFF, c->a);
+      if (!c->a) {                                         /* 0E:8C16: the copy's word back */
+        nat_pull8(s); nat_pull8(s);                        /* ply */
+        c->y = y;
+        c->a = dp_get(s, 0x0C);
+        nat_w16(s, ((uint32_t)c->db << 16) | y, c->a);
+      } else {
+        uint16_t burnt = wram_get(s, (uint32_t)(0xE900 + c->y));
+        dp_set(s, 0x0C, burnt);
+        nat_pull8(s); nat_pull8(s);                        /* ply */
+        c->y = y;
+        uint16_t keep = (burnt & 0x1C00) ? 0xC000 : 0xDC00;
+        c->a = (uint16_t)((map_word(s, y) & keep) | burnt);
+        nat_w16(s, ((uint32_t)c->db << 16) | y, c->a);
+        wram_set(s, (W_MAP_COPY + at) & 0x1FFFF, c->a);
+      }
       c->a = tile_attr(s, map_word(s, y)) & 0x0800;        /* 0E:8C1E */
       nat_nz16(s, c->a);
       if (c->a) { c->pc = 0x8C2E; return; }                /* (never seen: original) */
@@ -1863,4 +1869,37 @@ void kaw_new_1438(Snes *s) {
   jsr_keep(r, 0xBD56);
   op_lda(r, 0x1F40); wr_f(r, r->x, 0x00, r->a); wr_f(r, r->x, 0x04, r->a);
   regs_leave(r); nat_rtl(s);
+}
+
+/* 0E:A0D1 (jsr): an object of kind $12B8 (0E:BD56) at dp $08, $0A (none
+ * without a free slot); X kept */
+void kaw_new_12b8(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_push16(r, r->x);                                        /* phx */
+  op_ldx(r, 0x12B8);
+  jsr_keep(r, 0xBD56);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (!f_z(r)) {
+    op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x00, r->a);
+    op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x04, r->a);
+  }
+  op_ldx(r, op_pull16(r));                                   /* plx */
+  regs_leave(r); nat_rts(s);
+}
+
+/* 0E:C857 (jsr, A = count - 1, X = the object): pieces (kind $0CF8) at
+ * its position flying off at random; X kept. Only seen with no free slot
+ * (none made): a piece made is left to the original (0E:C86D). */
+void kaw_pieces_c857(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_push16(r, r->x);                                        /* phx */
+  wr_dp(r, 0x0E, r->a);
+  op_lda(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); wr_dp(r, 0x0A, r->a);
+  op_ldx(r, 0x0CF8);
+  jsr_keep(r, 0xBD56);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xC86D; return; }   /* (never seen: original) */
+  op_ldx(r, op_pull16(r));                                   /* plx */
+  regs_leave(r); nat_rts(s);
 }

@@ -1494,3 +1494,68 @@ void kaw_burst_to_8cba(Snes *s) {
   op_lda(r, 0x8CBA); wr_f(r, r->x, 0x24, r->a);
   next_object(r);
 }
+
+/* ---- batch 5: small handlers and unit-type starts ---- */
+
+/* an animation from 0: parts, drawing flags, step and period; handler */
+static void anim_start(Regs *r, uint16_t parts, uint16_t draw, uint16_t handler, uint16_t step, uint16_t period) {
+  op_lda(r, parts); wr_f(r, r->x, 0x2E, r->a);
+  if (draw) { op_lda(r, draw); wr_f(r, r->x, 0x32, r->a); } else wr_f(r, r->x, 0x32, 0);
+  op_lda(r, handler); wr_f(r, r->x, 0x24, r->a);
+  op_lda(r, step); wr_f(r, r->x, 0x2A, r->a);
+  op_lda(r, period); wr_f(r, r->x, 0x2C, r->a);
+  wr_f(r, r->x, 0x28, 0);
+}
+
+/* 0E:D32C / 0E:D41C (jsr, unit-type starts): knocked-over animations
+ * ($23C2 step $20 period $C0; $2A4C step 3 period 10), handler 0E:9E04 */
+void kaw_start_23c2(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  anim_start(r, 0x23C2, 0, 0x9E04, 0x0020, 0x00C0);
+  regs_leave(r); nat_rts(s);
+}
+void kaw_start_2a4c(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  anim_start(r, 0x2A4C, 0, 0x9E04, 0x0003, 0x000A);
+  regs_leave(r); nat_rts(s);
+}
+
+/* 0E:B2F0 (state handler): counts $1E down; past 0, animation $0E8B
+ * (drawing $20) and handler 0E:B199. Next object. */
+void kaw_count_to_b199(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  uint16_t t = (uint16_t)(rd_f(r, r->x, 0x1E) - 1);
+  wr_f(r, r->x, 0x1E, t); nat_nz16(s, t);
+  if (f_n(r)) {
+    op_lda(r, 0x0E8B); wr_f(r, r->x, 0x2E, r->a);
+    op_lda(r, 0x0020); wr_f(r, r->x, 0x32, r->a);
+    op_lda(r, 0xB199); wr_f(r, r->x, 0x24, r->a);
+  }
+  next_object(r);
+}
+
+/* 0E:B0A9 (jsr, a pair: dp $79 / $7B): unless $79's handler is 0E:B070,
+ * 0E:C24A first; with dp $7D set, $7B killed (0E:9D32); else 0E:B0C4:
+ * $7B's $36 less $79's $3A while it stays above 0 (at or below 0: never
+ * seen, original) */
+static void pair_b0c4(Regs *r) {
+  op_ldx(r, rd_dp(r, 0x79));
+  op_lda(r, rd_f(r, r->x, 0x3A)); wr_dp(r, 0x0A, r->a);
+  op_ldx(r, rd_dp(r, 0x7B));
+  op_lda(r, rd_f(r, r->x, 0x36)); op_sec(r); op_sbc(r, rd_dp(r, 0x0A));
+  if (f_z(r) || f_n(r)) { regs_leave(r); r->s->cpu.pc = 0xB0DA; return; }   /* (never seen: original) */
+  wr_f(r, r->x, 0x36, r->a);
+  regs_leave(r); nat_rts(r->s);
+}
+void kaw_pair_b0c4(Snes *s) { Regs rr = regs_enter(s); pair_b0c4(&rr); }
+void kaw_pair_b0a9(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_ldx(r, rd_dp(r, 0x79));
+  op_lda(r, rd_f(r, r->x, 0x24)); op_cmp(r, 0xB070);
+  if (!f_z(r)) jsr_keep(r, 0xC24A);
+  op_ldx(r, rd_dp(r, 0x79));
+  if (op_lda(r, rd_dp(r, 0x7D)) == 0) { pair_b0c4(r); return; }
+  op_ldx(r, rd_dp(r, 0x7B));
+  jsr_keep(r, 0x9D32);
+  regs_leave(r); nat_rts(s);
+}

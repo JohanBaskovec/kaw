@@ -673,7 +673,7 @@ void kaw_fall(Snes *s) {
     if (!f_z(r)) sta_f(r, OBJ_VY);
   }
   lda_f(r, OBJ_MOVE); op_and(r, 0x0400);                           /* 8940 */
-  if (!f_z(r)) { to = 0x8947; goto out; }
+  if (!f_z(r)) { to = 0x877D; goto out; }                     /* (8947: jmp $877d) */
   wr_abs(r, 0x1C7D, 0, 0);
   lda_f(r, OBJ_Y); op_lsr(r); op_lsr(r); op_and(r, 0x00FE); wr_abs(r, 0x1C7E, 0, r->a);
   lda_f(r, OBJ_X); op_lsr(r); op_lsr(r); op_and(r, 0x01FE); op_ora(r, rd_abs(r, 0x1C7D, 0));
@@ -716,13 +716,13 @@ void kaw_fall(Snes *s) {
   lda_f(r, OBJ_MOVE); op_and(r, 0x0010);                           /* 89CB */
   if (!f_z(r)) { to = NEXT_VIA_1C; goto out; }
   lda_f(r, OBJ_VX);
-  if (f_z(r)) { to = 0x8A1B; goto out; }
+  if (f_z(r)) { op_lda(r, 0x00E5); sta_f(r, OBJ_TILE); to = NEXT_VIA_1C; goto out; }   /* 8A1B */
   lda_f(r, OBJ_VY); op_clc(r); op_adc(r, 0x0001); op_cmp(r, 0x0002);
-  if (!f_c(r)) { to = 0x89E4; goto out; }
+  if (!f_c(r)) { op_lda(r, 0x00E2); sta_f(r, OBJ_TILE); to = NEXT_VIA_1C; goto out; }  /* 89E4 */
   lda_f(r, OBJ_VY);                                              /* 89EC */
   if (!f_n(r)) { to = 0x8A06; goto out; }
   op_clc(r); op_adc(r, 0x0002);
-  if (!f_n(r)) { to = 0x89FE; goto out; }
+  if (!f_n(r)) { op_lda(r, 0x00E1); sta_f(r, OBJ_TILE); to = NEXT_VIA_1C; goto out; }  /* 89FE */
   op_lda(r, 0x00E0); sta_f(r, OBJ_TILE);
   to = NEXT_VIA_1C;
 out:

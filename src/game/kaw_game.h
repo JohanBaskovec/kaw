@@ -535,6 +535,32 @@ void kaw_script_up(Snes *s);           /* 0E:E78A */
 void kaw_script_down(Snes *s);         /* 0E:E7A8 */
 void kaw_script_call(Snes *s);         /* 0E:E7C3 */
 void kaw_script_return(Snes *s);       /* 0E:E7F0 */
+void kaw_joypad_up(Snes *s);        /* 04:C005 */
+void kaw_joypad_down(Snes *s);      /* 04:C017 */
+void kaw_jl_left(Snes *s);          /* 04:BFD9 */
+void kaw_jl_right(Snes *s);         /* 04:BFDD */
+void kaw_jl_up(Snes *s);            /* 04:BFE1 */
+void kaw_jl_down(Snes *s);          /* 04:BFE5 */
+void kaw_jl_up_left(Snes *s);       /* 04:BFE9 */
+void kaw_jl_down_left(Snes *s);     /* 04:BFF7 */
+void kaw_jl_down_right(Snes *s);    /* 04:BFFE */
+void kaw_leader_stop(Snes *s);      /* 04:BFC1 */
+void kaw_joypad_new(Snes *s);       /* 04:C33F */
+bool kaw_joypad_new_guard(Snes *s);
+void kaw_clear_move_bit7(Snes *s);  /* 0D:F65A */
+void kaw_menu_pointer_place(Snes *s); /* 0E:EF68 */
+void kaw_sound_cmd4_once(Snes *s);  /* 04:D5E5 */
+void kaw_screen_step(Snes *s);      /* 04:B646 */
+bool kaw_screen_step_checkable(Snes *s);
+void kaw_screen_end(Snes *s);       /* 04:B675 */
+void kaw_screen_return(Snes *s);    /* 04:B7F2 */
+void kaw_start_23c2(Snes *s);       /* 0E:D32C */
+void kaw_start_2a4c(Snes *s);       /* 0E:D41C */
+void kaw_count_to_b199(Snes *s);    /* 0E:B2F0 */
+void kaw_pair_b0a9(Snes *s);        /* 0E:B0A9 */
+void kaw_pair_b0c4(Snes *s);        /* 0E:B0C4 */
+void kaw_new_12b8(Snes *s);         /* 0E:A0D1 */
+void kaw_pieces_c857(Snes *s);      /* 0E:C857 */
 void kaw_leave_troop(Snes *s);      /* 0E:A4F6 */
 void kaw_mouse_panel_click(Snes *s); /* 04:BF8D */
 void kaw_burst_to_8cba(Snes *s);    /* 0E:BBDD */

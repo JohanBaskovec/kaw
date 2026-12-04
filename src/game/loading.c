@@ -994,7 +994,8 @@ void kaw_screen_vram_address(Snes *s) {
 
 /* 04:B6EB / 04:B70C (jsr, screen script steps): a byte / a word (0B:D9F0 +
  * X) written to the 24-bit address at 0B:D9EC + X (dp $08..$0A); next step
- * (+8). Flags restored. */
+ * (+8). Flags restored. A write to $4200 is the original's (an NMI it
+ * enables in VBlank comes right after the store). */
 static void screen_poke(Snes *s, bool word) {
   Cpu *c = &s->cpu;
   uint8_t p = c->p;
@@ -1002,6 +1003,13 @@ static void screen_poke(Snes *s, bool word) {
   dp_set(s, 0x0A, nat_r16(s, 0x0BD9EE + c->x));
   uint16_t v = nat_r16(s, 0x0BD9F0 + c->x);
   uint32_t dst = ((uint32_t)nat_r8(s, (uint16_t)(c->d + 0x0A)) << 16) | dp_get(s, 0x08);
+  if ((dst & 0x40FFFF) == 0x004200) {                        /* NMITIMEN: enabling the NMI in */
+    nat_push8(s, p);                                         /* VBlank takes it at once (after */
+    c->p &= (uint8_t)~(FLAG_M | FLAG_X);                     /* the store): the original's */
+    c->a = v; nat_nz16(s, v);                                /* store from 04:B6FE / B71F */
+    c->pc = word ? 0xB71F : 0xB6FE;
+    return;
+  }
   if (word) nat_w16(s, dst, v); else nat_w8(s, dst, (uint8_t)v);
   c->a = v;
   script_skip(s, 8);
@@ -1133,6 +1141,60 @@ bool kaw_screen_jsl_checkable(Snes *s) {
   return true;
 }
 
+/* 04:B646 (jsr, in 04:B633's loop): the screen script's next step: its
+ * type (0B:D9EA + the cursor) picks the routine (0B:E386 table), entered
+ * by jmp with X = the cursor (and the routine's rts returns to the loop).
+ * The original's time is charged (334 master cycles), as the script runs
+ * the level loads. Under verify, steps that call routines which wait for
+ * frames are left to the original (04:B729, and 04:B75A's waiting ones). */
+void kaw_screen_step(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t cur = wram_get(s, W_SCRIPT_CURSOR);
+  uint16_t type = (uint16_t)(nat_r16(s, 0x0BD9EA + cur) - 1);
+  nat_setp(s, FLAG_C, type & 0x8000);                        /* (asl) */
+  uint16_t to = nat_r16(s, 0x0BE386 + (uint16_t)(type << 1));
+  dp_set(s, 0x08, to);
+  c->a = cur; c->x = cur; nat_nz16(s, cur);
+  nat_charge(s, 334);
+  c->pc = to;                                                /* jmp ($0008) */
+}
+bool kaw_screen_step_checkable(Snes *s) {
+  if (s->native_mode != SNES_NATIVE_VERIFY) return true;
+  uint16_t cur = wram_get(s, W_SCRIPT_CURSOR);
+  uint16_t to = nat_r16(s, 0x0BE386 + (uint16_t)((nat_r16(s, 0x0BD9EA + cur) - 1) << 1));
+  if (to == 0xB729) return false;
+  if (to != 0xB75A) return true;
+  uint16_t x = s->cpu.x; s->cpu.x = cur;
+  bool ok = kaw_screen_jsl_checkable(s);
+  s->cpu.x = x;
+  return ok;
+}
+
+/* 04:B675 (jsr, a screen script step): the end (7F:6577 = 1) */
+void kaw_screen_end(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = 1; nat_nz16(s, 1);
+  wram_set(s, W7F(0x6577), 1);
+  nat_charge(s, 114);
+  nat_rts(s);
+}
+
+/* 04:B7F2 (jsr, a screen script step): return from a call: the cursor
+ * from the top of the script's return stack (7F:657D, 7F:657F). Flags
+ * restored. */
+void kaw_screen_return(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint8_t p = c->p;
+  uint16_t sp = (uint16_t)(wram_get(s, W7F(0x657D)) - 2);
+  wram_set(s, W7F(0x657D), sp);
+  c->x = sp;
+  c->a = nat_r16(s, 0x7F657F + sp);
+  wram_set(s, W_SCRIPT_CURSOR, c->a);
+  c->p = p;
+  nat_charge(s, 348);
+  nat_rts(s);
+}
+
 /* The level load's timing is kept: these natives charge the original's
  * time (master cycles: 8 a ROM or WRAM access, 6 an internal cycle), as a
  * level started from a scripted run must be at the same frame. */
@@ -1200,5 +1262,25 @@ void kaw_level_title(Snes *s) {
   op_lda(r, 0x0002); wr_dp(r, 0x08, r->a); wr_dp(r, 0x0A, r->a);
   jsl_keep(r, 0x0EE839);
   regs_leave(r);
+  nat_rtl(s);
+}
+
+/* 0E:EF68 (jsl, a menu item): the object in 7F:65F7 at 7F:65F1 - 12,
+ * 7F:65F3 + 4 (the menu pointer beside the item) */
+void kaw_menu_pointer_place(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_ldx(r, wram_get(s, W7F(0x65F7)));
+  op_lda(r, wram_get(s, W7F(0x65F1))); op_sec(r); op_sbc(r, 0x000C); wr_f(r, r->x, 0x00, r->a);
+  op_lda(r, wram_get(s, W7F(0x65F3))); op_clc(r); op_adc(r, 0x0004); wr_f(r, r->x, 0x04, r->a);
+  regs_leave(r); nat_rtl(s);
+}
+
+/* 04:D5E5 (jsl): when 7F:65EB is set, command 4 to the sound
+ * CPU (port 0); then 7F:65EB = 1 */
+void kaw_sound_cmd4_once(Snes *s) {
+  Cpu *c = &s->cpu;
+  if (wram_get(s, W7F(0x65EB))) nat_w8(s, 0x002140, 0x04);
+  c->a = 1; nat_nz16(s, 1);
+  wram_set(s, W7F(0x65EB), 1);
   nat_rtl(s);
 }

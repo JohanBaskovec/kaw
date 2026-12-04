@@ -67,6 +67,26 @@ bool kaw_joypad_guard(Snes *s) {
 
 static void push16(Snes *s, uint16_t v) { nat_push8(s, (uint8_t)(v >> 8)); nat_push8(s, (uint8_t)v); }
 
+/* 04:C33F (jsr, each gameplay frame): dp $F6 keeps only the newly pressed
+ * buttons (those held already, dp $F8, taken out; $F8 keeps those still
+ * held); Start calls the pause (0E:93A6 at 04:C352, original: it runs over
+ * many frames); then 04:C356 (kaw_joypad). Under verify, frames with Start
+ * or B newly pressed run as original (their calls wait for frames). */
+void kaw_joypad_new(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t held = (uint16_t)(dp_get(s, DP_JOY_HELD) & dp_get(s, DP_JOY));
+  dp_set(s, DP_JOY_HELD, held);
+  uint16_t now = (uint16_t)(dp_get(s, DP_JOY) ^ held);
+  dp_set(s, DP_JOY, now);
+  c->a = nz(s, now & SNES_PAD_START);
+  c->pc = c->a ? 0xC352 : 0xC356;
+}
+bool kaw_joypad_new_guard(Snes *s) {
+  if (snes_native_mode(s) != SNES_NATIVE_VERIFY) return true;
+  uint16_t now = (uint16_t)(dp_get(s, DP_JOY) & ~dp_get(s, DP_JOY_HELD));
+  return !(now & (SNES_PAD_START | SNES_PAD_B));
+}
+
 /* 04:C356: the joypad, in a level (the rest of 04:C33F, jsr, each frame).
  * 04:C33F itself (original) first keeps only newly pressed buttons in dp $F6
  * (taking out those already held, dp $F8) and on Start calls the pause

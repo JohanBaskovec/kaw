@@ -406,6 +406,51 @@ static void joypad_turn(Regs *r, bool left) {
 void kaw_joypad_right(Snes *s) { Regs rr = regs_enter(s), *r = &rr; joypad_turn(r, false); regs_leave(r); nat_rts(s); }
 void kaw_joypad_left(Snes *s) { Regs rr = regs_enter(s), *r = &rr; joypad_turn(r, true); regs_leave(r); nat_rts(s); }
 
+/* 04:C005 / 04:C017 (up / down, X = the leader): unless bit 11 of $0E is
+ * set, its climbing intent (bits 15 / 14 of $0E) becomes up ($4000) /
+ * down ($8000) */
+static void joypad_intent(Regs *r, uint16_t bit) {
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0800);
+  if (!f_z(r)) return;
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x3FFF); op_ora(r, bit); wr_f(r, r->x, 0x0E, r->a);
+}
+void kaw_joypad_up(Snes *s) { Regs rr = regs_enter(s), *r = &rr; joypad_intent(r, 0x4000); regs_leave(r); nat_rts(s); }
+void kaw_joypad_down(Snes *s) { Regs rr = regs_enter(s), *r = &rr; joypad_intent(r, 0x8000); regs_leave(r); nat_rts(s); }
+
+/* 04:BFD9 .. 04:C004 (jsl): the same from other banks: one or two of them
+ * (C005 up, C017 down, C029 right, C034 left), then rtl. 04:BFC1 (jsl):
+ * unless bit 7 or 11 of the leader's $0E, it stops (bit 5 of $10, bit 1
+ * of $0E). */
+static void joypad_call(Regs *r, uint16_t to, uint16_t ret) {
+  op_push16(r, ret);                                         /* (the jsr's return address) */
+  if (to == 0xC005 || to == 0xC017) joypad_intent(r, to == 0xC005 ? 0x4000 : 0x8000);
+  else joypad_turn(r, to == 0xC034);
+  r->s->cpu.s += 2;                                          /* (its rts) */
+}
+static void joypad_pair(Snes *s, uint16_t at, uint16_t a, uint16_t b) {
+  Regs rr = regs_enter(s), *r = &rr;
+  joypad_call(r, a, (uint16_t)(at + 2));
+  if (b) joypad_call(r, b, (uint16_t)(at + 5));
+  regs_leave(r); nat_rtl(s);
+}
+void kaw_jl_left(Snes *s) { joypad_pair(s, 0xBFD9, 0xC034, 0); }
+void kaw_jl_right(Snes *s) { joypad_pair(s, 0xBFDD, 0xC029, 0); }
+void kaw_jl_up(Snes *s) { joypad_pair(s, 0xBFE1, 0xC005, 0); }
+void kaw_jl_down(Snes *s) { joypad_pair(s, 0xBFE5, 0xC017, 0); }
+void kaw_jl_up_left(Snes *s) { joypad_pair(s, 0xBFE9, 0xC005, 0xC034); }
+void kaw_jl_down_left(Snes *s) { joypad_pair(s, 0xBFF7, 0xC017, 0xC034); }
+void kaw_jl_down_right(Snes *s) { joypad_pair(s, 0xBFFE, 0xC017, 0xC029); }
+void kaw_leader_stop(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_ldx(r, rd_dp(r, 0xFC));
+  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0880);
+  if (f_z(r)) {
+    op_lda(r, rd_f(r, r->x, 0x10)); op_ora(r, 0x0020); wr_f(r, r->x, 0x10, r->a);
+    op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0002); wr_f(r, r->x, 0x0E, r->a);
+  }
+  regs_leave(r); nat_rtl(s);
+}
+
 /* 0E:BCF1 (jsr, once per level, from 0E:939A): King Arthur. Unit type 10
  * (dp $D4) gets its slot (0E:E272 from X = 6), then the unit (object
  * template $0304) 22 pixels right of dp $E6, at dp $E8, flags $26; its
@@ -900,4 +945,14 @@ void kaw_troop_new(Snes *s) {
   op_lda(r, 0x0004); wr_abs(r, 0x0110, 0, r->a);
   op_lda(r, 0x0000);
   regs_leave(r); nat_rts(s);
+}
+
+/* 0D:F65A (jsl, X = a unit): unless it's leaving ($08 = $8000) or free
+ * ($FFFF), bit 7 of its $0E cleared */
+void kaw_clear_move_bit7(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, rd_f(r, r->x, 0x08)); op_cmp(r, 0x8000);
+  if (!f_z(r)) op_cmp(r, 0xFFFF);
+  if (!f_z(r)) { op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0xFF7F); wr_f(r, r->x, 0x0E, r->a); }
+  regs_leave(r); nat_rtl(s);
 }
