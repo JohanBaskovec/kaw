@@ -87,6 +87,7 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x04B646, kaw_screen_step, "screen_step", SNES_NATIVE_RTS);
   snes_set_native_guard(s, 0x04B646, kaw_screen_step_checkable);
   snes_set_native(s, 0x04B675, kaw_screen_end, "screen_end", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x04B660, kaw_script_skip_a, "script_skip_a", SNES_NATIVE_RTS);
   snes_set_native(s, 0x04B7F2, kaw_screen_return, "screen_return", SNES_NATIVE_RTS);
   snes_set_native(s, 0x04B6EB, kaw_screen_poke8, "screen_poke8", SNES_NATIVE_RTS);
   snes_set_native(s, 0x04B70C, kaw_screen_poke16, "screen_poke16", SNES_NATIVE_RTS);
@@ -325,6 +326,7 @@ void kaw_install_natives(Snes *s) {
     static const uint32_t menu_loop[] = { 0x0EEA9C };
     snes_set_native_jump(s, 0x0EEAEB, kaw_menu_text, "menu_text", 0, menu_loop, 1);
     snes_set_native_jump(s, 0x0EEAFB, kaw_menu_button, "menu_button", 0, menu_loop, 1);
+    snes_set_native(s, 0x0EEA9C, kaw_menu_loop, "menu_loop", SNES_NATIVE_RTS);
   }
   snes_set_native(s, 0x0EBE11, kaw_hud_objects, "hud_objects", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0EBEE0, kaw_pointer_objects, "pointer_objects", SNES_NATIVE_RTL);

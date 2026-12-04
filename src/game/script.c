@@ -145,6 +145,25 @@ RTS_NATIVE(kaw_menu_operands, operands(r, 0x01F974))
 
 static void menu_loop(Regs *r) { regs_leave(r); jump_to(r->s, 0x0EEA9C); }
 
+/* 0E:EA9C (jsr): the menu script's loop: the opcode at 01:F972 + the
+ * position; 0 ends it (rts), else its handler (01:F622, 2 bytes an opcode
+ * from 1) entered with X = the position (jmp ($0008)); the handlers jump
+ * back here. Charges the original's time (master cycles). */
+void kaw_menu_loop(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, nat_r16(s, 0x7F6575)); op_tax(r);
+  op_lda(r, rd_long(r, 0x01F972, r->x));
+  if (f_z(r)) { nat_charge(s, 174); regs_leave(r); nat_rts(s); return; }
+  op_lda(r, (uint16_t)(r->a - 1));
+  op_asl(r); op_tax(r);
+  op_lda(r, rd_long(r, 0x01F622, r->x)); wr_dp(r, 0x08, r->a);
+  uint16_t to = r->a;
+  op_lda(r, nat_r16(s, 0x7F6575)); op_tax(r);
+  nat_charge(s, 350);
+  regs_leave(r);
+  s->cpu.pc = to;
+}
+
 /* 0E:EAEB: text (0E:E839) with the operands; next (+10) */
 void kaw_menu_text(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;

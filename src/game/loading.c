@@ -1170,6 +1170,18 @@ bool kaw_screen_step_checkable(Snes *s) {
   return ok;
 }
 
+/* 04:B660 (jsr): the screen script's position + the low byte of A (dp
+ * $08 = it); A = the new position. Flags restored (plp). Charges the
+ * original's time. */
+void kaw_script_skip_a(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint8_t p = c->p;
+  script_skip(s, (uint16_t)(c->a & 0xFF));
+  c->p = p;
+  nat_charge(s, 312);
+  nat_rts(s);
+}
+
 /* 04:B675 (jsr, a screen script step): the end (7F:6577 = 1) */
 void kaw_screen_end(Snes *s) {
   Cpu *c = &s->cpu;

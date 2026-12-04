@@ -553,6 +553,8 @@ void kaw_sound_cmd4_once(Snes *s);  /* 04:D5E5 */
 void kaw_screen_step(Snes *s);      /* 04:B646 */
 bool kaw_screen_step_checkable(Snes *s);
 void kaw_screen_end(Snes *s);       /* 04:B675 */
+void kaw_script_skip_a(Snes *s);   /* 04:B660 */
+void kaw_menu_loop(Snes *s);       /* 0E:EA9C */
 void kaw_screen_return(Snes *s);    /* 04:B7F2 */
 void kaw_start_23c2(Snes *s);       /* 0E:D32C */
 void kaw_start_2a4c(Snes *s);       /* 0E:D41C */
