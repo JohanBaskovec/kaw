@@ -63,7 +63,7 @@ static void op_text(Regs *r) {
 }
 RTS_NATIVE(kaw_script_text, op_text(r))
 
-/* 0E:E75B: jsr $e75f ; rtl */
+/* 0E:E75B and 0E:EF96: jsr $e75f ; rtl */
 void kaw_clear_text_long(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   jsr_keep(r, 0xE75F);

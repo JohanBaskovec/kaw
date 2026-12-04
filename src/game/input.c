@@ -224,8 +224,8 @@ void kaw_joypad_actions(Snes *s) {
 
 /* 04:C5C7 (jsr, camera mode 2, while the panel is in state 7, 8 or 10;
  * guarded like the joypad routine): X leaves the mode (W_CAMERA_MODE = 1,
- * panel state 0). B (pick), Left / Right (step the unit type) weren't seen
- * in testing and hand over to the original. A and flags as the original. */
+ * panel state 0). B assigns the unit type (04:C636), then Left / Right
+ * step it. A and flags as the original. */
 void kaw_camera_pick(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t st = dp_get(s, DP_PANEL_STATE);
@@ -242,11 +242,31 @@ void kaw_camera_pick(Snes *s) {
     return;
   }
   c->a = nz(s, joy & SNES_PAD_B);
-  if (c->a) { c->pc = 0xC5E9; return; }                    /* (pick: original) */
+  if (c->a) {                                              /* B: the unit type picked */
+    nat_call_near(s, 0xC636);                              /* (04:C636) */
+    joy = dp_get(s, DP_JOY);
+  }
+  /* left / right: the unit type selected (7E:011A, 0..6) one down / up,
+   * wrapping */
   c->a = nz(s, joy & SNES_PAD_LEFT);
-  if (c->a) { c->pc = 0xC5F3; return; }                    /* (not seen in testing: original) */
+  if (c->a) {
+    c->a = (uint16_t)(dp_get(s, DP_JOY_HELD) | SNES_PAD_LEFT); dp_set(s, DP_JOY_HELD, c->a); nz(s, c->a);
+    uint16_t v = (uint16_t)(nat_r16(s, 0x00011A) - 1);
+    nat_w16(s, 0x00011A, v); nz(s, v);
+    if (v & 0x8000) { c->a = nz(s, 6); nat_w16(s, 0x00011A, 6); }
+    nat_rts(s);
+    return;
+  }
   c->a = nz(s, joy & SNES_PAD_RIGHT);
-  if (c->a) { c->pc = 0xC620; return; }                    /* (not seen in testing: original) */
+  if (c->a) {
+    c->a = (uint16_t)(dp_get(s, DP_JOY_HELD) | SNES_PAD_RIGHT); dp_set(s, DP_JOY_HELD, c->a); nz(s, c->a);
+    c->a = (uint16_t)(nat_r16(s, 0x00011A) + 1);
+    nat_w16(s, 0x00011A, c->a);
+    cmp_imm(s, c->a, 0x0007);
+    if (c->a == 7) nat_w16(s, 0x00011A, 0);
+    nat_rts(s);
+    return;
+  }
   nat_rts(s);
 }
 

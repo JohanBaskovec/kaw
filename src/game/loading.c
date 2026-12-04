@@ -992,6 +992,25 @@ void kaw_screen_vram_address(Snes *s) {
   nat_rts(s);
 }
 
+/* 04:B6EB / 04:B70C (jsr, screen script steps): a byte / a word (0B:D9F0 +
+ * X) written to the 24-bit address at 0B:D9EC + X (dp $08..$0A); next step
+ * (+8). Flags restored. */
+static void screen_poke(Snes *s, bool word) {
+  Cpu *c = &s->cpu;
+  uint8_t p = c->p;
+  dp_set(s, 0x08, nat_r16(s, 0x0BD9EC + c->x));
+  dp_set(s, 0x0A, nat_r16(s, 0x0BD9EE + c->x));
+  uint16_t v = nat_r16(s, 0x0BD9F0 + c->x);
+  uint32_t dst = ((uint32_t)nat_r8(s, (uint16_t)(c->d + 0x0A)) << 16) | dp_get(s, 0x08);
+  if (word) nat_w16(s, dst, v); else nat_w8(s, dst, (uint8_t)v);
+  c->a = v;
+  script_skip(s, 8);
+  c->p = p;
+  nat_rts(s);
+}
+void kaw_screen_poke8(Snes *s) { screen_poke(s, false); }
+void kaw_screen_poke16(Snes *s) { screen_poke(s, true); }
+
 /* 04:B798 (jsr, a screen script step): a call: the step after this one
  * pushed on the script's return stack (7F:657F, 7F:657D its top, 20
  * entries), the cursor to the operand (0B:D9EC + X). A full stack (never
@@ -1112,4 +1131,74 @@ bool kaw_screen_jsl_checkable(Snes *s) {
   for (size_t i = 0; i < sizeof screen_jsl_waits / sizeof screen_jsl_waits[0]; i++)
     if (screen_jsl_waits[i] == to) return false;
   return true;
+}
+
+/* The level load's timing is kept: these natives charge the original's
+ * time (master cycles: 8 a ROM or WRAM access, 6 an internal cycle), as a
+ * level started from a scripted run must be at the same frame. */
+/* 0D:F6EB (jsl): the level's 20 bytes (10 words) from 0B:A742 + the
+ * level's offset (03:F81E + 2 x (level - 1)) to 7F:FF21 */
+enum { FF21_START = 160, FF21_PASS = 278, FF21_LAST = 272, FF21_RTL = 44 };
+void kaw_level_words_ff21(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, rd_dp(r, 0xFE)); r->a = (uint16_t)((r->a - 1) << 1); op_tax(r);
+  op_lda(r, rd_long(r, 0x03F81E, r->x)); op_tax(r);
+  op_ldy(r, 0);
+  do {
+    op_lda(r, rd_long(r, 0x0BA742, r->x));
+    op_push16(r, r->x);                                      /* phx : tyx */
+    nat_set_wram16(s, 0x1FF21u + r->y, r->a);
+    op_pull16(r);                                            /* plx */
+    r->x = (uint16_t)(r->x + 2); r->y = (uint16_t)(r->y + 2);
+    op_cmp_v(r, r->y, 0x0014);
+    nat_charge(s, f_z(r) ? FF21_LAST : FF21_PASS);
+  } while (!f_z(r));
+  nat_charge(s, FF21_START + FF21_RTL);
+  regs_leave(r);
+  nat_rtl(s);
+}
+
+/* 0D:F767 (jsr): copies $45 bytes (in words) from [$08] to [$0C]. An odd
+ * count would never end: left to the original. Time charged (a pass 302,
+ * the last 296; php, rep, ldy, ldx 92; plp, rts 70). */
+enum { COPY45_START = 92, COPY45_PASS = 302, COPY45_LAST = 296, COPY45_END = 70 };
+void kaw_copy_long_45(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  nat_push8(s, s->cpu.p);                                    /* php */
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
+  uint16_t n = rd_dp(r, 0x45);
+  if (n & 1) { s->cpu.pc = 0xF76A; return; }                 /* (original) */
+  uint32_t src = rd_dp(r, 0x08) | (uint32_t)(rd_dp(r, 0x0A) & 0xFF) << 16;
+  uint32_t dst = rd_dp(r, 0x0C) | (uint32_t)(rd_dp(r, 0x0E) & 0xFF) << 16;
+  r->x = 0; r->y = 0;
+  do {
+    r->a = nat_r16(s, (src + r->y) & 0xFFFFFF);
+    op_push16(r, r->y);                                      /* phy : txy */
+    nat_w16(s, (dst + r->x) & 0xFFFFFF, r->a);
+    op_pull16(r);                                            /* ply */
+    r->x = (uint16_t)(r->x + 2); r->y = (uint16_t)(r->y + 2);
+    nat_charge(s, r->x != n ? COPY45_PASS : COPY45_LAST);
+  } while (r->x != n);
+  nat_charge(s, COPY45_START + COPY45_END);
+  regs_leave(r);
+  s->cpu.p = nat_pull8(s);                                   /* plp */
+  nat_rts(s);
+}
+
+/* 0D:F636 (jsl, entered with m set): the level's title text: clears the
+ * text (0E:E75B), then draws the text whose pointer is 0B:81FA + 4 x
+ * (level - 1) at 2, 2 (0E:E839) */
+void kaw_level_title(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
+  jsl_keep(r, 0x0EE75B);
+  op_lda(r, rd_dp(r, 0xFE)); r->a = (uint16_t)(r->a - 1);
+  nat_setp(s, FLAG_C, r->a & 0x4000);                        /* (asl : asl) */
+  r->a = (uint16_t)(r->a << 2); op_tax(r);
+  wr_dp(r, 0x0C, op_lda(r, rd_long(r, 0x0B81FA, r->x)));
+  wr_dp(r, 0x0E, op_lda(r, rd_long(r, 0x0B81FC, r->x)));
+  op_lda(r, 0x0002); wr_dp(r, 0x08, r->a); wr_dp(r, 0x0A, r->a);
+  jsl_keep(r, 0x0EE839);
+  regs_leave(r);
+  nat_rtl(s);
 }

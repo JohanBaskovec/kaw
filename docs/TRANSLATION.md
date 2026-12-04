@@ -255,6 +255,11 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `04:B75A` | `kaw_screen_jsl` (`loading.c`) | ~50-190 a run | the screen script's call step: the operand's routine entered as by `jsl` with its return (`04:B784`, original) and the saved cursor and state pushed by hand. Some of the routines it calls wait for frames (level load start, fades, the text screen, the gameplay start, the level display), so verify could not see them return and spun to its bound; a guard (`kaw_screen_jsl_checkable`) leaves those calls to the original under verify only |
 | `00:8074`, `00:827D` | `kaw_vblank_level_first`, `kaw_vblank_sprites` (`vblank.c`) | each level's first frames | the VBlank handler's first frame in a level (2 KB from `7E:F368` to VRAM `$7800`, then the level handler `$80DB`), and the sprite upload it jumps to (the level handler's tail, now shared) |
 | `0E:F1A6`, `0E:F625`, `0E:A02D` | `kaw_boss_go_left`, `kaw_boss4_puff` (`bosses.c`), `kaw_burst_pieces` (`effects.c`) | levels 3, 4, 11, ... | the boss head moving left (the mirror of `F1DB`); the puff and spark when level 4's boss eats; a burst and three pieces, then the object done. `kaw_unit_blocks_init` now does level 8's variant (`$240` bytes from `04:8706`) too |
+| `04:C7DE`, `0E:8D44`, `0E:E231`, `0E:8F74` | `kaw_unit_step`, `kaw_leader_handover`, `kaw_troop_new` (`units.c`), `kaw_piece` (`effects.c`) | levels 1, 4, 6, 11, 12, 14 | the nearest free unit in a direction (the four tests `C824`/`C838`/`C84D`/`C863`, picked by dp); handing the leader over; a new troop (hands over at `E254` when it has to merge); a piece flying off at a random speed. `kaw_status_icons` now does the dead and health-1 icons, `kaw_camera_pick` left, right and B |
+| `0D:F6EB`, `0D:F767`, `0D:F636`, `0E:BC1C`, `0E:EF96` | `kaw_level_words_ff21`, `kaw_copy_long_45`, `kaw_level_title` (`loading.c`), `kaw_panel_start` (`mainloop.c`), `kaw_clear_text_long` | each level's load | the level's 10 words to `7F:FF21`; a copy of `$45` bytes from `[$08]` to `[$0C]` (an odd count: original) (these two charge the original's time: without it a level loaded about half a frame sooner, and the mouse & keyboard tests, which click at fixed frames, failed); the level's title text; the gameplay's panel and VBlank handler set up; `EF96` is another `jsr $e75f : rtl` |
+| `04:B6EB`, `04:B70C` | `kaw_screen_poke8`, `kaw_screen_poke16` (`loading.c`) | ~2,000-11,000 a run | screen script steps: a byte / a word written to a 24-bit address |
+| `0E:D2BB`, `0E:D2E0`, `0E:E38A`, `0E:93F4`, `0E:BBDD` | `kaw_count_to_d2e0`, `kaw_anim_to_a1f0`, `kaw_count_to_a1f0`, `kaw_copy_speed_0771`, `kaw_burst_to_8cba` (`combat.c`) | levels 1, 12, 13, 21, 26 ... | state handlers: count down then an animation; wait for the animation then walk (facing right never seen: original); count down then walk (a free unit becomes the followed one); copy the speeds of the object in `7E:0771`; a sound, a burst and three pieces |
+| `0E:9417`, `0E:C2BE`, `0E:F2F3`, `0E:F7F0`, `0E:A4F6`, `04:BF8D` | `kaw_new_1438` (`effects.c`), `kaw_shooter_start` (`combat.c`), `kaw_puff_near`, `kaw_new_0444` (`bosses.c`), `kaw_leave_troop` (`actions.c`), `kaw_mouse_panel_click` (`units.c`) | all levels / 1, 4, 11 / mouse runs | a new object at `$1F40`; a shooter's start; a puff near an object; level 11's object `$0444`; a builder leaving its troop (a new leader when it was in none of its places); a right click while the panel changes. Paths now translated in natives that handed them over: `kaw_unit_knocked` (`9E35`), `kaw_unit_pause_chance` (`9E50`), `kaw_climb` off the ladder (`889C`), `kaw_leader_panel` new layout (`8392`), `kaw_status_counts_setup` level 8's box (`D165`) |
 | `0E:94B1` | `kaw_near_special` (`effects.c`) | ~70,000 | is an object near the special object (dp `$E4`) |
 | `0E:9843` | `kaw_maybe_sparkle` (`effects.c`) | ~80,000 | one time in 16, a sparkle near an object |
 | `04:C111` | `kaw_input_mode` (`input.c`) | ~35,000 (incl. mouse runs) | SNES Mouse detection (5 frames of the signature) |
@@ -387,10 +392,10 @@ there, which is dominated by a few hot routines. *Coverage by code* is
 different: `tools/analysis/coverage.py` compares profiles with natives off
 and on (same inputs) and counts the instructions the game runs that still
 run as original code. From boot through the title, menus and all 26 levels
-with random play (plus three mouse sessions): **about 92% of the
+with random play (plus three mouse sessions): **about 95% of the
 instructions used are translated** (December 2026: 18,529 instructions used,
-1,410 still original; 64% earlier in the month, 70.9% before the bosses'
-batches, 74%, 77.4% and 81% after them, 86.4% after the waits, 87.9% and 91.3% with
+911 still original; 64% earlier in the month, 70.9% before the bosses'
+batches, 74%, 77.4% and 81% after them, 86.4% after the waits, 87.9%, 91.3% and 92.4% with
 the long tail). The waits are resume points now (the menu
 loop, level loading and streaming, the text screen, the pause, the sound
 CPU upload), and the frame waits' own loops are natives too, as are the
@@ -399,7 +404,7 @@ tail of small blocks (each 1-2% of the remaining instructions: the mouse
 code's rarer paths, object handlers, cutscene pieces), code that waits
 inside a call (`0E:E808` runs the screen script, whose commands wait for
 frames), and the code that runs only in faithful mode or hands over on
-paths never seen. About 425 routines have natives,
+paths never seen. About 450 routines have natives,
 of roughly 500 entry points the analyser knows (286 functions, 221
 jump-table targets; it only knows code that ran in traces).
 

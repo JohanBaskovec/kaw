@@ -258,6 +258,25 @@ static bool next_place(Regs *r) {                            /* inc $08 ; inc $0
 }
 static void restore_xy(Regs *r, uint16_t x, uint16_t y) { op_ldy(r, y); op_ldx(r, x); }
 
+/* 0E:A4F6 (jsr, a builder leaving its troop): when the object in dp $59
+ * isn't the one in any of its troop's 6 places, a new leader is picked
+ * (04:D255); X = dp $59 */
+void kaw_leave_troop(Snes *s) {
+  Regs r = regs_enter(s);
+  wr_dp(&r, 0x08, 0);
+  for (;;) {
+    troop_unit(&r);
+    if (!f_n(&r)) {
+      op_tax(&r);
+      LDA_F(0x08); op_cmp(&r, rd_dp(&r, 0x59));
+      if (f_z(&r)) break;
+    }
+    if (!next_place(&r)) { jsl_keep(&r, 0x04D255); break; }
+  }
+  op_ldx(&r, rd_dp(&r, 0x59));
+  regs_leave(&r); nat_rts(s);
+}
+
 /* 0E:E16B (jsl): builders in X's troop that can work: not working a
  * catapult (handler2 0E:D6C7), not leaving ($08 = $8000); A = how many */
 void kaw_troop_workers(Snes *s) {

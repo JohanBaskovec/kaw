@@ -219,8 +219,11 @@ if [ "$mode" != "--quick" ]; then
   run trap_bridge 300 -O -l 24 -G -K 1600 -k 1600:128:90:- -e 1790:noenemies -e 1790:move:091D:1896:400 -e 1792:walk:091D:0 -e 1800:order:091D:1790:400 -e 1900:peek:91D:1 -n 2400
   # saves (docs/MENUS.md): the machine's portable state, saved in level 1 and loaded in a level 2
   # session, plays on exactly as level 1 does (same WRAM 700 frames later)
-  run state_save 300 -O -l 1 -G -e 1700:statesave:"$out/state.bin" -n 2400 -S
-  run state_load 300 -O -l 2 -G -e 1700:stateload:"$out/state.bin" -n 2400 -S
+  # (one after the other: the load reads the file the save writes)
+  rm -f "$out/state.bin"
+  ( timeout 300 "$bin" "$rom" -O -l 1 -G -e 1700:statesave:"$out/state.bin" -n 2400 -S > "$out/state_save.out" 2>&1
+    timeout 300 "$bin" "$rom" -O -l 2 -G -e 1700:stateload:"$out/state.bin" -n 2400 -S > "$out/state_load.out" 2>&1 ) &
+  while [ "$(jobs -r | wc -l)" -ge "$jobs" ]; do wait -n || true; done
   # the pause menu (clicks): Save, slot 1 (the king moved to 1900 first), Back; the autosave is
   # written as the level starts. Then in new runs, from the main menu: Load slot 1, Load the
   # autosave; and in the first run's place: Load slot 1 from the pause menu

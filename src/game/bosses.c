@@ -640,6 +640,35 @@ void kaw_spark(Snes *s) {
   regs_leave(r); nat_rts(s);
 }
 
+/* 0E:F2F3 (jsr): a puff (0E:B92A) at the object's position + (dp $08,
+ * $0A), not moving; X kept */
+void kaw_puff_near(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_push16(r, r->x);                                        /* phx */
+  op_lda(r, rd_dp(r, 0x08)); op_clc(r); op_adc(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_dp(r, 0x0A)); op_clc(r); op_adc(r, rd_f(r, r->x, 0x04)); wr_dp(r, 0x0A, r->a);
+  wr_dp(r, 0x0C, 0); wr_dp(r, 0x0E, 0);
+  jsr_keep(r, 0xB92A);
+  op_ldx(r, op_pull16(r));                                   /* plx */
+  regs_leave(r); nat_rts(s);
+}
+
+/* 0E:F7F0 (jsr, level 11): an object from template $0444 (0E:B7E5) at dp
+ * $08, $0A, not moving (none when there's no free slot) */
+void kaw_new_0444(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_ldx(r, 0x0444);
+  jsr_keep(r, 0xB7E5);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (!f_z(r)) {
+    op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x00, r->a);
+    op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x04, r->a);
+    wr_f(r, r->x, 0x18, 0); wr_f(r, r->x, 0x1A, 0);
+    wr_f(r, r->x, 0x14, 0); wr_f(r, r->x, 0x16, 0);
+  }
+  regs_leave(r); nat_rts(s);
+}
+
 /* 0E:F625 (jsr, X = the eating part): a puff (0E:F2F3 at 10, 4) and a
  * spark (0E:FB47) at its position + (8, 10), moving (3, 2); X kept */
 void kaw_boss4_puff(Snes *s) {

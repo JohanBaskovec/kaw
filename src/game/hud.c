@@ -150,14 +150,21 @@ void kaw_status_counts_setup(Snes *s) {
       for (uint16_t x = 4; x < 0x0E; x += 2) wram_set(s, W_UNIT_COUNTS + x, 0xFFFF);
       wram_set(s, W_UNIT_COUNTS + 0x0C, 0xFFFE);
       c->x = 0x000E;
-      if (wram_get(s, W7F(0x6559)) & 0x000F) {          /* (never seen: original) */
+      uint16_t got = wram_get(s, W7F(0x6559));
+      if (got & 0x0007) {                               /* (never seen: original) */
         c->a = 0xFFFE;
         continue_original(s, 0xD12C);
         return;
       }
+      nat_setp(s, FLAG_C, true);
+      if (got & 0x0008) {                               /* (level 8) box 4 empty */
+        c->a = 0xFFFE; wram_set(s, W_UNIT_COUNTS + 0x0A, 0xFFFE);
+        nat_setp(s, FLAG_Z, false); nat_setp(s, FLAG_N, true);
+        nat_rtl(s);
+        return;
+      }
       c->a = 0;                                         /* and #$0008 */
       nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);
-      nat_setp(s, FLAG_C, true);
       nat_rtl(s);
       return;
     }
@@ -199,20 +206,18 @@ void kaw_status_counts_setup(Snes *s) {
 void kaw_status_icons(Snes *s) {
   Cpu *c = &s->cpu;
   c->p &= (uint8_t)~(FLAG_M | FLAG_X);                  /* rep #$30 */
-  if (dp_get(s, 0x90) == 0x802E) dp_set(s, 0x90, 0x83A9);
+  uint16_t v90 = dp_get(s, 0x90);
+  nat_setp(s, FLAG_C, v90 >= 0x802E);                   /* cmp #$802e (the carry the paths below keep) */
+  if (v90 == 0x802E) dp_set(s, 0x90, 0x83A9);
   uint16_t lead = dp_get(s, DP_LEADER);
   uint16_t full = wram_get(s, (uint32_t)(0xF2F0 + (obj_get(s, lead, OBJ_UNIT) & 0x00FF)) & 0x1FFFF);
   dp_set(s, 0x08, full);
   c->x = lead;
   uint16_t h = obj_get(s, lead, OBJ_COUNTDOWN);
-  if (h == 0 || (h & 0x8000)) { c->a = h; nat_nz16(s, h); continue_original(s, 0xCF11); return; }
-  if (h < 2) {                                          /* (never seen: original) */
-    c->a = h; nat_setp(s, FLAG_C, false); nat_nz16(s, (uint16_t)(h - 2));
-    continue_original(s, 0xCF1F);
-    return;
-  }
   uint16_t icon = 8;
-  if (h < 5) { nat_setp(s, FLAG_C, false); nat_setp(s, FLAG_V, false); }        /* clc ; adc #8 */
+  if (h == 0 || (h & 0x8000)) icon = 0x28;              /* (04:CF11: dead) */
+  else if (h < 2) { icon = 0x10; nat_setp(s, FLAG_C, false); nat_setp(s, FLAG_V, false); }   /* (04:CF1F) clc ; adc #$10 */
+  else if (h < 5) { nat_setp(s, FLAG_C, false); nat_setp(s, FLAG_V, false); }   /* clc ; adc #8 */
   else if (h == full) { icon = 0; nat_setp(s, FLAG_C, true); }                    /* cmp $08 */
   else { nat_setp(s, FLAG_C, false); nat_setp(s, FLAG_V, false); }
   dp_set(s, 0x39, icon);

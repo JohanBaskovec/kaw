@@ -221,10 +221,14 @@ void kaw_leader_panel(Snes *s) {
     /* fall through - same graphics: check the layout */
   case 0x837F:
     if (nat_r16(s, 0x03F7C6 + leader_type(s)) == dp_get(s, 0x1B)) break;
-    c->x = leader_type(s);                                /* (never seen: original) */
-    c->a = nat_r16(s, 0x03F7C6 + c->x);
-    c->pc = 0x8392;
-    return;
+    {                                                     /* 0E:8392: a new layout */
+      uint16_t t = leader_type(s);
+      dp_set(s, 0x1B, nat_r16(s, 0x03F7C6 + t));
+      dp_set(s, 0x41, nat_r16(s, 0x03F7CE + t));
+      obj_set(s, db16(s, 0x0104), OBJ_PARTS, nat_r16(s, 0x03F7D6 + t));
+      if (job_free) dp_set(s, DP_VBLANK_JOB, 0x83A9);     /* (00:83A9 draws it) */
+    }
+    break;
   case 0x8342:
     panel_change(s);
     break;
@@ -802,4 +806,19 @@ void kaw_boot_install(Snes *s) {
   snes_set_native_jump(s, 0x0E803C, kaw_boot_delay, "boot_delay", 0, delay_ex, 2);
   snes_set_native_guard(s, 0x0E803C, boot_delay_last);
   snes_set_native(s, 0x0DF039, kaw_flags_641b_init, "flags_641b_init", SNES_NATIVE_RTL);
+}
+
+/* 0E:BC1C (jsl, starting a level's gameplay): the panel graphics from
+ * 7F:E70B queued for VBlank (00:8377), the level VBlank handler ($8045),
+ * and 0E:830B's panel state $0B with its timer at $16 */
+void kaw_panel_start(Snes *s) {
+  Cpu *c = &s->cpu;
+  dp_set(s, 0x19, 0x007F);
+  dp_set(s, DP_PANEL_SRC, 0xE70B);
+  dp_set(s, DP_VBLANK_JOB, 0x8377);
+  dp_set(s, DP_VBLANK, 0x8045);
+  dp_set(s, DP_PANEL_STATE, 0x000B);
+  dp_set(s, DP_PANEL_TIMER, 0x0016);
+  c->a = 0x0016; nat_nz16(s, c->a);
+  nat_rtl(s);
 }

@@ -768,3 +768,136 @@ void kaw_mouse_pick(Snes *s) {
   if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xBF1F; return; }     /* (never seen: original) */
   regs_leave(r); nat_rts(s);
 }
+
+/* 04:BF8D (jsr, the mouse code at 04:BE3D): while the panel is changing
+ * (0E:830B's state 7, 8 or $0A), a right click (bit 1 of 7E:1FBB) makes
+ * it the follow camera (7F:646F = 1) and ends the change ($21 = 0); a left
+ * button held (bit 0 of 7E:1FBA; never seen: original) picks a unit. */
+void kaw_mouse_panel_click(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, rd_dp(r, 0x21));
+  op_cmp(r, 0x0007);
+  if (!f_z(r)) op_cmp(r, 0x0008);
+  if (!f_z(r)) op_cmp(r, 0x000A);
+  if (f_z(r)) {
+    op_lda(r, rd_abs(r, 0x1FBB, 0)); op_and(r, 0x0002);
+    if (!f_z(r)) {
+      op_lda(r, 0x0001); nat_w16(s, 0x7F646F, r->a);       /* 04:BFB7 */
+      wr_dp(r, 0x21, 0);
+    } else {
+      op_lda(r, rd_abs(r, 0x1FBA, 0)); op_and(r, 0x0001);
+      if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xBFB2; return; }   /* (never seen: original) */
+    }
+  }
+  regs_leave(r); nat_rts(s);
+}
+
+/* the direction tests of 04:C7DE (entered by its jmp ($000e), back to its
+ * loop at 04:C816): the distance along the direction (dp $47 - x or dp $2F
+ * - y, negated for right / down) kept in dp $45 with the unit in dp $08 when
+ * it's the nearest so far; left takes 0 and ties, up and down neither, right
+ * ties not. False for a test address not known. */
+static void unit_step_take(Regs *r) { wr_dp(r, 0x45, r->a); wr_dp(r, 0x08, r->x); }
+static bool unit_step_test(Regs *r) {
+  switch (rd_dp(r, 0x0E)) {
+    case 0xC824:                                             /* left */
+      op_lda(r, rd_dp(r, 0x47)); op_sec(r); op_sbc(r, rd_f(r, r->x, 0x00));
+      if (f_n(r)) return true;
+      op_cmp(r, rd_dp(r, 0x45));
+      if (f_z(r) || !carry(r)) unit_step_take(r);
+      return true;
+    case 0xC838:                                             /* right */
+      op_lda(r, rd_dp(r, 0x47)); op_sec(r); op_sbc(r, rd_f(r, r->x, 0x00));
+      if (!f_n(r)) return true;
+      op_lda(r, r->a ^ 0xFFFF); op_cmp(r, rd_dp(r, 0x45));
+      if (!carry(r)) unit_step_take(r);
+      return true;
+    case 0xC84D:                                             /* up */
+      op_lda(r, rd_dp(r, 0x2F)); op_sec(r); op_sbc(r, rd_f(r, r->x, 0x04));
+      if (f_z(r) || f_n(r)) return true;
+      op_cmp(r, rd_dp(r, 0x45));
+      if (!f_z(r) && !carry(r)) unit_step_take(r);
+      return true;
+    case 0xC863:                                             /* down */
+      op_lda(r, rd_dp(r, 0x2F)); op_sec(r); op_sbc(r, rd_f(r, r->x, 0x04));
+      if (!f_n(r)) return true;
+      op_lda(r, r->a ^ 0xFFFF); op_cmp(r, rd_dp(r, 0x45));
+      if (!f_z(r) && !carry(r)) unit_step_take(r);
+      return true;
+  }
+  return false;
+}
+
+/* 04:C7DE (jsl, from the joypad's unit stepping): the unit nearest the
+ * leader in a direction: dp $47 / $2F = the leader's position, dp $08 / $45
+ * = -1, then over the unit slots (7E:0739, 24) each free unit ($08 0, $FEFE
+ * or $FFFF) other than the leader and not bit 11 of $0E goes to the
+ * direction's test (jmp ($000e): 04:C824 left, C838, C84D up, C863 down),
+ * the nearest becoming the leader. */
+void kaw_unit_step(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_ldx(r, rd_dp(r, 0xFC));
+  op_lda(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x47, r->a);
+  op_lda(r, rd_f(r, r->x, 0x04)); wr_dp(r, 0x2F, r->a);
+  op_lda(r, 0xFFFF); wr_dp(r, 0x08, r->a); wr_dp(r, 0x45, r->a);
+  op_ldy(r, 0x002E);
+  do {
+    op_lda(r, rd_abs(r, 0x0739, r->y));
+    if (!f_n(r)) {
+      op_tax(r);
+      op_lda(r, rd_f(r, r->x, 0x08));
+      bool free_unit = f_z(r);
+      if (!free_unit) { op_cmp(r, 0xFEFE); free_unit = f_z(r); }
+      if (!free_unit) { op_cmp(r, 0xFFFF); free_unit = f_z(r); }
+      if (free_unit) {
+        op_cmp_v(r, r->x, rd_dp(r, 0xFC));
+        if (!f_z(r)) {
+          op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0800);
+          if (f_z(r) && !unit_step_test(r)) { regs_leave(r); s->cpu.pc = 0xC813; return; }   /* (another test: original) */
+        }
+      }
+    }
+    r->y = (uint16_t)(r->y - 2); nat_nz16(s, r->y);
+  } while (!f_n(r));
+  op_ldx(r, rd_dp(r, 0x08)); op_cmp_v(r, r->x, 0xFFFF);
+  if (!f_z(r)) wr_dp(r, 0xFC, r->x);
+  regs_leave(r); nat_rtl(s);
+}
+
+/* 0E:8D44 (jsr, X = a unit going): when it was the leader, the leader
+ * passes to dp $0C (its replacement), or with none (or the unit's $08
+ * $8000) to the nearest unit (04:D255); X = dp $59 on the first way out */
+void kaw_leader_handover(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, rd_f(r, r->x, 0x08)); op_cmp(r, 0x8000);
+  bool none = f_z(r);
+  if (!none) { op_lda(r, rd_dp(r, 0x0C)); none = f_z(r); }
+  if (none) {
+    op_lda(r, rd_dp(r, 0xFC)); op_cmp(r, rd_dp(r, 0x59));
+    if (f_z(r)) jsl_keep(r, 0x04D255);
+    regs_leave(r); nat_rts(s); return;
+  }
+  op_lda(r, rd_dp(r, 0x59)); op_cmp(r, rd_dp(r, 0xFC));
+  if (f_z(r)) { op_lda(r, rd_dp(r, 0x0C)); wr_dp(r, 0xFC, r->a); }
+  op_ldx(r, rd_dp(r, 0x59));
+  regs_leave(r); nat_rts(s);
+}
+
+/* 0E:E231 (jsr, from the troop actions): a new group (0E:E26F) for the
+ * unit type in dp $D4, and the troop state: dp $D0 = 2, $CE = $CC = 0, $D2
+ * = 1, the frame timer (7E:0110) 4; A = 0. Already a troop (dp $D2) or no
+ * free group (never seen: original from 0E:E254, A = -1). */
+void kaw_troop_new(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
+  op_lda(r, rd_dp(r, 0xD2));
+  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xE254; return; }   /* (never seen: original) */
+  jsr_keep(r, 0xE26F);
+  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xE254; return; }   /* (never seen: original) */
+  op_lda(r, 0x0002); wr_dp(r, 0xD0, r->a);
+  wr_dp(r, 0xCE, 0); wr_dp(r, 0xCC, 0);
+  op_lda(r, 0x0001); wr_dp(r, 0xD2, r->a);
+  op_lda(r, 0x0004); wr_abs(r, 0x0110, 0, r->a);
+  op_lda(r, 0x0000);
+  regs_leave(r); nat_rts(s);
+}

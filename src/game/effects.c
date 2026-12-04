@@ -390,20 +390,31 @@ void kaw_unit_recover(Snes *s) {
 }
 
 /* 0E:9E42 (secondary handler): one time in 64 (random & 63 = $1E) the unit
- * stops for a while (original); else nothing. Next object. */
+ * stops for a while (animation $0F91, a count of 23, handler 0E:9E73).
+ * Next object. */
 void kaw_unit_pause_chance(Snes *s) {
   Cpu *c = &s->cpu;
   nat_call_near(s, CODE_RANDOM & 0xFFFF);
   c->a &= 0x003F;
   nat_setp(s, FLAG_C, c->a >= 0x1E); nat_nz16(s, (uint16_t)(c->a - 0x1E));
-  if (c->a == 0x1E) { c->pc = 0x9E50; return; }
+  if (c->a == 0x1E) {                                      /* 0E:9E50 */
+    uint16_t o = c->x;
+    obj_set(s, o, OBJ_PARTS, 0x0F91);
+    obj_set(s, o, OBJ_DRAW, 0x0020);
+    obj_set(s, o, OBJ_ANIM_STEP, 0x0002);
+    obj_set(s, o, OBJ_ANIM_PERIOD, 0x0001);
+    obj_set(s, o, OBJ_ANIM_TIME, 0);
+    obj_set(s, o, OBJ_COUNTER, 0x0017);
+    obj_set(s, o, OBJ_HANDLER, 0x9E73);
+    c->a = 0x9E73; nat_nz16(s, c->a);
+  }
   jump_to(s, 0x0E877D);
 }
 
 /* 0E:9E14 (jsr, X = a unit): knocked over: part list $1C11, drawing and
  * collision off, animation 5 / 17 from 0, handler 0E:9E04; for a unit not
- * yet counted (OBJ_STATE bit 0 clear, type not negative; never seen in play)
- * the original goes on. */
+ * yet counted (OBJ_STATE bit 0 clear) with $20 not negative, 0E:86BD (dp
+ * $59 = it, Y = 7E:0114). */
 void kaw_unit_knocked(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t o = c->x;
@@ -416,7 +427,16 @@ void kaw_unit_knocked(Snes *s) {
   obj_set(s, o, OBJ_HANDLER, 0x9E04);
   c->a = obj_get(s, o, OBJ_STATE) & 1;
   nat_nz16(s, c->a);
-  if (!c->a) { c->pc = 0x9E35; return; }                  /* (never seen: original) */
+  if (!c->a) {                                             /* 0E:9E35 */
+    Regs rr = regs_enter(s), *r = &rr;
+    op_lda(r, rd_f(r, r->x, 0x20));
+    if (!f_n(r)) {
+      wr_dp(r, 0x59, r->x);
+      op_ldy(r, rd_abs(r, 0x0114, 0));
+      jsr_keep(r, 0x86BD);
+    }
+    regs_leave(r);
+  }
   nat_rts(s);
 }
 
@@ -976,8 +996,9 @@ void kaw_random_spot(Snes *s) {
  * 15 / 14 set the climbing direction (OBJ_VY 1 down / -1 up). The map tiles
  * around it (0E:E213's address: dp $BE, $C0, $C2, the row below in $BC);
  * while a ladder tile (attribute bit 6) is under (climbing down) or at / under
- * it (climbing up) it climbs (y += velocity, 16.16). Leaving the ladder
- * (0E:889C) hands over to the original. */
+ * it (climbing up) it climbs (y += velocity, 16.16). Off the ladder
+ * (0E:889C) it stops climbing (one pixel lower going up) and walks again
+ * (handler 0E:A1F0). */
 void kaw_climb(Snes *s) {
   Cpu *c = &s->cpu;
   uint32_t db = (uint32_t)c->db << 16;
@@ -1000,7 +1021,17 @@ void kaw_climb(Snes *s) {
   else ladder = LADDER(nat_r16(s, db | at)) || LADDER(dp_get(s, 0xBC));
   #undef LADDER
   nat_nz16(s, c->a);
-  if (!ladder) { c->pc = 0x889C; return; }                 /* off the ladder: original */
+  if (!ladder) {                                           /* 0E:889C: off the ladder */
+    if (obj_get(s, o, OBJ_VY) == 0xFFFF) obj_set(s, o, OBJ_Y, (uint16_t)(obj_get(s, o, OBJ_Y) + 1));
+    obj_set(s, o, OBJ_HANDLER, 0xA1F0);
+    obj_set(s, o, OBJ_PARTS, 0);
+    c->a = obj_get(s, o, OBJ_MOVE) & 0x3FFF;
+    obj_set(s, o, OBJ_MOVE, c->a);
+    obj_set(s, o, OBJ_VY, 0);
+    obj_set(s, o, OBJ_VY_FRAC, 0);
+    jump_to(s, 0x0E877D);
+    return;
+  }
   uint32_t v = ((uint32_t)obj_get(s, o, OBJ_Y) << 16 | obj_get(s, o, OBJ_Y_FRAC)) +
                ((uint32_t)obj_get(s, o, OBJ_VY) << 16 | obj_get(s, o, OBJ_VY_FRAC));
   obj_set(s, o, OBJ_Y_FRAC, (uint16_t)v);
@@ -1806,4 +1837,30 @@ void kaw_random_near(Snes *s) {
   op_lda(r, rd_f(r, r->x, 0x04)); op_clc(r); op_adc(r, rd_dp(r, 0x0A)); wr_dp(r, 0x0A, r->a);
   jsr_keep(r, 0xA0D1);
   regs_leave(r); nat_rts(s);
+}
+
+/* 0E:8F74 (jsr, A = the object kind): a piece (0E:BD56) at dp $0A, $0C
+ * thrown at a random speed: up 3..0 ((0E:9379 & 3) - 3), across -3..4
+ * ((& 7) - 3), sbc with the carry as it is. No free slot (never seen):
+ * original. */
+void kaw_piece(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_tax(r);
+  jsr_keep(r, 0xBD56);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (f_z(r)) { regs_leave(r); s->cpu.pc = 0x8F7D; return; }   /* (never seen: original) */
+  jsr_keep(r, 0x9379); op_and(r, 0x0003); op_sbc(r, 0x0003); wr_f(r, r->x, 0x18, r->a);
+  jsr_keep(r, 0x9379); op_and(r, 0x0007); op_sbc(r, 0x0003); wr_f(r, r->x, 0x14, r->a);
+  op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x00, r->a);
+  op_lda(r, rd_dp(r, 0x0C)); wr_f(r, r->x, 0x04, r->a);
+  regs_leave(r); nat_rts(s);
+}
+
+/* 0E:9417 (jsl): a new object of type $1438 (0E:BD56) at $1F40, $1F40 */
+void kaw_new_1438(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_ldx(r, 0x1438);
+  jsr_keep(r, 0xBD56);
+  op_lda(r, 0x1F40); wr_f(r, r->x, 0x00, r->a); wr_f(r, r->x, 0x04, r->a);
+  regs_leave(r); nat_rtl(s);
 }

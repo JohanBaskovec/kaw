@@ -766,6 +766,22 @@ void kaw_recover(Snes *s) {
   next_object(r);
 }
 
+/* 0E:C2BE (jsr, a unit type's start): the object in dp $7B becomes a
+ * shooter (animation $1017, $32 = $20, timer 1, handler 0E:C2E1). When
+ * its $26 isn't $11 it's 0E:C24A first (never seen: original). */
+void kaw_shooter_start(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_ldx(r, rd_dp(r, 0x7B));
+  op_lda(r, rd_f(r, r->x, 0x26)); op_cmp(r, 0x0011);
+  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xC2C7; return; }
+  op_ldx(r, rd_dp(r, 0x7B));
+  op_lda(r, 0x1017); wr_f(r, r->x, 0x2E, r->a);
+  op_lda(r, 0x0020); wr_f(r, r->x, 0x32, r->a);
+  op_lda(r, 0x0001); wr_f(r, r->x, 0x1E, r->a);
+  op_lda(r, 0xC2E1); wr_f(r, r->x, 0x24, r->a);
+  regs_leave(r); nat_rts(s);
+}
+
 /* 0E:C2E1: an object that shoots while its timer ($1E) runs: each frame a
  * shot (object template $0644) 3 pixels above it and in front of it (16
  * to the right, or 9 to the left when bit 14 of $22 is set), moving that
@@ -1394,3 +1410,87 @@ static void spawn_offset(Regs *r) {
   op_lda(r, 0x0000);
 }
 void kaw_spawn_offset(Snes *s) { Regs rr = regs_enter(s), *r = &rr; spawn_offset(r); regs_leave(r); nat_rts(s); }
+
+/* 0E:D2BB (state handler): counts $0C down; when it goes negative, the
+ * animation $2409 (frames 1, every 5, frame 0), $32 = 0, and handler
+ * 0E:D2E0. Next object. */
+void kaw_count_to_d2e0(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  uint16_t t = (uint16_t)(rd_f(r, r->x, 0x0C) - 1);
+  wr_f(r, r->x, 0x0C, t); nat_nz16(s, t);
+  if (f_n(r)) {
+    op_lda(r, 0x2409); wr_f(r, r->x, 0x2E, r->a);
+    op_lda(r, 0x0001); wr_f(r, r->x, 0x2A, r->a);
+    op_lda(r, 0x0005); wr_f(r, r->x, 0x2C, r->a);
+    wr_f(r, r->x, 0x28, 0);
+    op_lda(r, 0x0000); wr_f(r, r->x, 0x32, r->a);
+    op_lda(r, 0xD2E0); wr_f(r, r->x, 0x24, r->a);
+  }
+  next_object(r);
+}
+
+/* 0E:D2E0 (state handler): once the animation is over ($2E = 0), handler
+ * 0E:A1F0, $38 = 20, $12 = 1, and VX = -$B716 (-0.7, fixed point $14:$16)
+ * facing left. Facing right (never seen) is left to the original. Next
+ * object. */
+void kaw_anim_to_a1f0(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  if (op_lda(r, rd_f(r, r->x, 0x2E)) == 0) {
+    op_lda(r, 0xA1F0); wr_f(r, r->x, 0x24, r->a);
+    op_lda(r, 0x0014); wr_f(r, r->x, 0x38, r->a);
+    op_lda(r, 0x0001); wr_f(r, r->x, 0x12, r->a);
+    op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0x4000);
+    if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xD2FD; return; }
+    op_lda(r, 0xB716); wr_f(r, r->x, 0x16, r->a);
+    op_lda(r, 0xFFFF); wr_f(r, r->x, 0x14, r->a);
+  }
+  next_object(r);
+}
+
+/* 0E:E38A (state handler): counts $1E down; when it goes negative, a free
+ * unit ($08 = 0) becomes the followed one ($FC), and it's handler 0E:A1F0
+ * with $38 = 1, no animation. Next object. */
+void kaw_count_to_a1f0(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  uint16_t t = (uint16_t)(rd_f(r, r->x, 0x1E) - 1);
+  wr_f(r, r->x, 0x1E, t); nat_nz16(s, t);
+  if (f_n(r)) {
+    if (op_lda(r, rd_f(r, r->x, 0x08)) == 0) wr_dp(r, 0xFC, r->x);
+    op_lda(r, 0x0001); wr_f(r, r->x, 0x38, r->a);
+    op_lda(r, 0xA1F0); wr_f(r, r->x, 0x24, r->a);
+    wr_f(r, r->x, 0x2E, 0);
+    wr_f(r, r->x, 0x32, 0);
+  }
+  next_object(r);
+}
+
+/* 0E:93F4 (state handler, level 21): $26 = 5, $3A = 0, and the object's
+ * speeds ($14, $18) copied from the object in 7E:0771. Next object. */
+void kaw_copy_speed_0771(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, 0x0005); wr_f(r, r->x, 0x26, r->a);
+  wr_f(r, r->x, 0x3A, 0);
+  op_push16(r, r->x);                                        /* phx */
+  op_ldx(r, rd_abs(r, 0x0771, 0));
+  wr_dp(r, 0x08, op_lda(r, rd_f(r, r->x, 0x14)));
+  wr_dp(r, 0x0A, op_lda(r, rd_f(r, r->x, 0x18)));
+  op_ldx(r, op_pull16(r));                                   /* plx */
+  wr_f(r, r->x, 0x14, op_lda(r, rd_dp(r, 0x08)));
+  wr_f(r, r->x, 0x18, op_lda(r, rd_dp(r, 0x0A)));
+  next_object(r);
+}
+
+/* 0E:BBDD (state handler, level 26): a sound ($9C, 0E:C005), a burst
+ * (0E:95F3) at 31, 31, three pieces (0E:8EDF), then handler 0E:8CBA. Next
+ * object. */
+void kaw_burst_to_8cba(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_push16(r, r->x);                                        /* phx */
+  op_lda(r, 0x009C); jsr_keep(r, 0xC005);
+  op_lda(r, 0x001F); wr_dp(r, 0x08, r->a); wr_dp(r, 0x0A, r->a);
+  jsr_keep(r, 0x95F3);
+  jsr_keep(r, 0x8EDF); jsr_keep(r, 0x8EDF); jsr_keep(r, 0x8EDF);
+  op_ldx(r, op_pull16(r));                                   /* plx */
+  op_lda(r, 0x8CBA); wr_f(r, r->x, 0x24, r->a);
+  next_object(r);
+}
