@@ -571,3 +571,65 @@ void kaw_menu_after_vblank(Snes *s) {
   nat_setp(s, FLAG_C, b >= 0x0F); nat_nz16(s, (uint16_t)(b - 0x0F));   /* cmp #$000f */
   jump_to(s, b == 0x0F ? 0x0EE92B : 0x0EE96F);
 }
+
+/* 0E:E8AF: a menu screen's setup after its screen script ($0852, run by
+ * 04:B633 from 0E:E8A4, original: its commands wait for frames), up to the
+ * menu loop's top (0E:E92B, where the menus layer hooks in): the VBlank
+ * handler $806A, then by the screen (7F:6601): $0148 also runs 0E:ED74;
+ * brightness 0 and the script words 7F:6575 / 6577 cleared. Screens $0356,
+ * $02CC and $0380 (never seen) hand over at their branches */
+void kaw_menu_setup(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  c->a = 0x806A; dp_set(s, DP_VBLANK, c->a);
+  c->a = nat_r16(s, 0x7F6601);
+  static const uint16_t other[] = { 0x0356, 0x02CC, 0x0380 };
+  static const uint16_t to[] = { 0xE8E3, 0xE927, 0xE921 };
+  for (int i = 0; i < 3; i++) {
+    nat_setp(s, FLAG_C, c->a >= other[i]); nat_nz16(s, (uint16_t)(c->a - other[i]));
+    if (c->a == other[i]) { jump_to(s, 0x0E0000u | to[i]); return; }   /* (never seen: original) */
+  }
+  nat_setp(s, FLAG_C, c->a >= 0x0148); nat_nz16(s, (uint16_t)(c->a - 0x0148));
+  if (c->a == 0x0148) nat_call_near(s, 0xED74);
+  dp_set(s, DP_BRIGHTNESS, 0);
+  c->a = 0; nat_w16(s, 0x7F6575, 0); nat_w16(s, 0x7F6577, 0);
+  nat_nz16(s, 0);
+  jump_to(s, 0x0EE92B);
+}
+
+/* 0E:93AA: the original pause, split at its waits (each `lda $aa : cmp #2 :
+ * bcc`, two frames, stays original): dims the screen from 15 to 8, one step
+ * per wait; reads the input (04:C111, 04:C15C) and 0E:E974 until it says
+ * to go on (dp $08); then brightens back to 15 (the step 0E:93EF is the
+ * menus layer's, menus.c). Not at full brightness: nothing */
+void kaw_pause_start(Snes *s) {                              /* 0E:93AA */
+  Cpu *c = &s->cpu;
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  c->a = dp_get(s, DP_BRIGHTNESS);
+  nat_setp(s, FLAG_C, c->a >= 0x000F); nat_nz16(s, (uint16_t)(c->a - 0x000F));
+  jump_to(s, c->a == 0x000F ? 0x0E93B5 : 0x0E93F3);
+}
+void kaw_pause_dim(Snes *s) {                                /* 0E:93BC (after a wait) */
+  Cpu *c = &s->cpu;
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  c->a = (uint16_t)(dp_get(s, DP_BRIGHTNESS) - 1); dp_set(s, DP_BRIGHTNESS, c->a);
+  nat_setp(s, FLAG_C, c->a >= 0x0008); nat_nz16(s, (uint16_t)(c->a - 0x0008));
+  jump_to(s, c->a == 0x0008 ? 0x0E93C7 : 0x0E93B5);
+}
+void kaw_pause_input(Snes *s) {                              /* 0E:93CE (after a wait) */
+  Cpu *c = &s->cpu;
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  nat_call_long(s, 0x04C111);
+  nat_call_long(s, 0x04C15C);
+  nat_call_near(s, 0xE974);
+  c->a = dp_get(s, 0x08); nat_nz16(s, c->a);
+  jump_to(s, c->a ? 0x0E93DF : 0x0E93C7);
+}
+void kaw_pause_brighten(Snes *s) {                           /* 0E:93E6 (after a wait) */
+  Cpu *c = &s->cpu;
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  c->a = dp_get(s, DP_BRIGHTNESS);
+  nat_setp(s, FLAG_C, c->a >= 0x000F); nat_nz16(s, (uint16_t)(c->a - 0x000F));
+  jump_to(s, c->a == 0x000F ? 0x0E93F3 : 0x0E93EF);
+}

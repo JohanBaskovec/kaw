@@ -263,6 +263,14 @@ void kaw_install_natives(Snes *s) {
   static const uint32_t menu_wait[] = { 0x0EE953, 0x0EE940 }, menu_next[] = { 0x0EE92B, 0x0EE96F };
   snes_set_native_jump(s, 0x0EE92F, kaw_menu_frame, "menu_frame", 0, menu_wait, 2);
   snes_set_native_jump(s, 0x0EE957, kaw_menu_after_vblank, "menu_after_vblank", 0, menu_next, 2);
+  static const uint32_t menu_setup[] = { 0x0EE92B, 0x0EE8E3, 0x0EE927, 0x0EE921 };
+  snes_set_native_jump(s, 0x0EE8AF, kaw_menu_setup, "menu_setup", 0, menu_setup, 4);
+  static const uint32_t pause_start[] = { 0x0E93B5, 0x0E93F3 }, pause_dim[] = { 0x0E93B5, 0x0E93C7 },
+                        pause_input[] = { 0x0E93C7, 0x0E93DF }, pause_up[] = { 0x0E93EF, 0x0E93F3 };
+  snes_set_native_jump(s, 0x0E93AA, kaw_pause_start, "pause_start", 0, pause_start, 2);
+  snes_set_native_jump(s, 0x0E93BC, kaw_pause_dim, "pause_dim", 0, pause_dim, 2);
+  snes_set_native_jump(s, 0x0E93CE, kaw_pause_input, "pause_input", 0, pause_input, 2);
+  snes_set_native_jump(s, 0x0E93E6, kaw_pause_brighten, "pause_brighten", 0, pause_up, 2);
   static const uint32_t scene_push[] = { 0x0EE4F7 }, scene_wait1[] = { 0x0EE50D }, scene_pull[] = { 0x0EE530 },
                         scene_wait2[] = { 0x0EE577, 0x0EE593 };
   snes_set_native_jump(s, 0x0EE4F0, kaw_scene_frame_start, "scene_frame_start", 0, scene_push, 1);

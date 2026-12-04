@@ -62,6 +62,8 @@ menu_click="-m -i 1160:A -i 1164:- -i 1360:DR -i 1380:- -i 1400:A -i 1406:-"
 run verify_menus_1 900 -N verify -n 3200 $menu_pad
 run verify_menus_2 900 -N verify -n 3200 $menu_mouse
 run verify_menus_3 900 -N verify -n 3200 $menu_click
+# the original pause (Start in a level, menus layer off): dims, waits for Start, brightens
+run verify_pause 900 -N verify -l 1 -n 2500 -i 900:S -i 904:- -i 1400:S -i 1404:- -i 1900:S -i 1904:- -i 2200:S -i 2204:-
 # 2. verify on every level (level order: docs/ROM_ANALYSIS.md)
 for level in $levels; do run verify_$level 900 -N verify -l $level -n 1700 $start; done
 # 2. verify the units' actions (src/game/actions.c), with the joypad (verify
