@@ -1112,8 +1112,43 @@ void kaw_flags_641b_init(Snes *s) {
   nat_rtl(s);
 }
 
+/* 00:8000 (the reset vector): interrupts off, native mode, D = 0, the stack
+ * at 01FF, 8-bit registers, DB = 0, interrupts on, then the boot setup
+ * (jsl $02dd24, pushed and handed over). Verified by instruction count (13):
+ * the stack pointer it starts with is whatever power-on left. */
+void kaw_reset(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p |= FLAG_I;                                            /* sei */
+  nat_setp(s, FLAG_C, c->e); c->e = false;                   /* clc : xce */
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  c->a = 0; c->d = 0;                                        /* lda #0 : tcd */
+  c->x = 0x01FF; c->s = 0x01FF;                              /* ldx : txs */
+  c->p |= FLAG_M | FLAG_X; c->x &= 0xFF; c->y &= 0xFF;       /* sep #$30 */
+  nat_push8(s, 0); c->db = nat_pull8(s); nat_nz8(s, 0);      /* pha : plb */
+  c->p &= (uint8_t)~FLAG_I;                                  /* cli */
+  nat_push8(s, 0x00); nat_push8(s, 0x80); nat_push8(s, 0x15);   /* jsl $02dd24 */
+  c->pb = 0x02; c->pc = 0xDD24;
+}
+/* 00:8016: jsl $0e8000 (the game; it never returns) */
+void kaw_reset_game(Snes *s) {
+  Cpu *c = &s->cpu;
+  nat_push8(s, 0x00); nat_push8(s, 0x80); nat_push8(s, 0x19);
+  c->pb = 0x0E; c->pc = 0x8000;
+}
+/* 0E:8000: the sound driver's upload (0E:BF8F, pushed and handed over: it
+ * waits for the sound CPU), then 0E:8004 */
+void kaw_boot_sound(Snes *s) {
+  Cpu *c = &s->cpu;
+  nat_push8(s, 0x0E); nat_push8(s, 0x80); nat_push8(s, 0x03);
+  c->pc = 0xBF8F;
+}
+
 void kaw_boot_install(Snes *s) {
-  static const uint32_t setup_ex[] = { 0x0E803C }, delay_ex[] = { 0x0E803C, 0x0E804E };
+  static const uint32_t setup_ex[] = { 0x0E803C }, delay_ex[] = { 0x0E803C, 0x0E804E }, to_bf8f[] = { 0x0EBF8F };
+  snes_set_native_steps(s, 0x008000, kaw_reset, "reset", 0, 13);
+  snes_set_native_steps(s, 0x008016, kaw_reset_game, "reset_game", 0, 1);
+  snes_set_native_jump(s, 0x0E8000, kaw_boot_sound, "boot_sound", 0, to_bf8f, 1);
+  snes_set_native_frame(s, 0x0E8000, -3);
   snes_set_native_jump(s, 0x0E8004, kaw_boot_setup, "boot_setup", 0, setup_ex, 1);
   snes_set_native_jump(s, 0x0E803C, kaw_boot_delay, "boot_delay", 0, delay_ex, 2);
   snes_set_native_guard(s, 0x0E803C, boot_delay_last);
@@ -1133,4 +1168,159 @@ void kaw_panel_start(Snes *s) {
   dp_set(s, DP_PANEL_TIMER, 0x0016);
   c->a = 0x0016; nat_nz16(s, c->a);
   nat_rtl(s);
+}
+
+/* ---- The game's main flow (0E:804E..0E:8152) ----
+ *
+ * A chain of jsl's, each to a routine that waits for frames (the scene
+ * driver, level loading, the menus): every straight piece between two calls
+ * is a native that pushes the call's return address and hands it over (3
+ * bytes deeper), and the next piece starts at the return. */
+
+/* 0E:804E (a new game): the score words 7F:6569 / 7F:6567 cleared, then
+ * 0D:EAC1 */
+void kaw_main_new_game(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = 0; nat_nz16(s, 0);
+  nat_w16(s, 0x7F6569, 0); nat_w16(s, 0x7F6567, 0);
+  push_ret_long(s, 0x0E, 0x805C);
+  jump_to(s, 0x0DEAC1);
+}
+/* 0E:805D: the scene driver (0E:E446) */
+void kaw_main_title(Snes *s) { push_ret_long(s, 0x0E, 0x8060); jump_to(s, 0x0EE446); }
+/* 0E:8061: dp $FE = $18 (the first level), then 0E:8066: 01:FE97, the
+ * level (two natives: kaw-headless's level warp hooks 0E:8066) */
+void kaw_main_after_title(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = 0x0018; nat_nz16(s, c->a);
+  dp_set(s, 0xFE, 0x0018);
+  jump_to(s, 0x0E8066);
+}
+void kaw_main_play(Snes *s) { push_ret_long(s, 0x0E, 0x8069); jump_to(s, 0x01FE97); }
+/* 0E:806A: 7F:6601 and 00:0799 cleared, then the menu script (0E:E8A4) */
+void kaw_main_menu(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = 0; nat_nz16(s, 0);
+  nat_w16(s, 0x7F6601, 0); nat_w16(s, 0x000799, 0);
+  push_ret_long(s, 0x0E, 0x8078);
+  jump_to(s, 0x0EE8A4);
+}
+/* 0E:8079, 0E:807D: 0D:F0E3, then 0D:E1B9 */
+void kaw_main_call_f0e3(Snes *s) { push_ret_long(s, 0x0E, 0x807C); jump_to(s, 0x0DF0E3); }
+void kaw_main_call_e1b9(Snes *s) { push_ret_long(s, 0x0E, 0x8080); jump_to(s, 0x0DE1B9); }
+/* 0E:8081 (each level): 00:07AB = 00:0799 = 1, then 0E:80A1 (jsr, 2 bytes
+ * deeper) */
+void kaw_main_level(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  c->a = 1; nat_nz16(s, 1);
+  nat_w16(s, 0x0007AB, 1); nat_w16(s, 0x000799, 1);
+  push_ret(s, 0x8090);
+  jump_to(s, 0x0E80A1);
+}
+/* 0E:80A1: unless 00:07AB = 2, sound command 7 (port 2140); the level's
+ * screen script $0786 (04:B419, 3 bytes deeper; the rts, 0E:80BF, a native) */
+void kaw_main_level_screen(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = nat_r16(s, 0x0007AB);
+  nat_setp(s, FLAG_C, c->a >= 2); nat_nz16(s, (uint16_t)(c->a - 2));
+  if (c->a != 2) {
+    c->a = (uint16_t)((c->a & 0xFF00) | 0x07);               /* sep #$20 : lda #$07 */
+    nat_w8(s, 0x002140, 0x07);
+  }
+  c->a = 0x0786; nat_nz16(s, c->a);
+  nat_w16(s, 0x7F6575, 0x0786);
+  push_ret_long(s, 0x0E, 0x80BE);
+  jump_to(s, 0x04B419);
+}
+/* 0E:8091: on by the level's outcome (7F:6465): jmp (00:8572 + 2 * (it - 1))
+ * through dp $E0. Verified by instruction count (7). */
+void kaw_main_outcome(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t v = (uint16_t)(nat_r16(s, 0x7F6465) - 1);
+  nat_setp(s, FLAG_C, v & 0x8000);                           /* asl */
+  c->x = (uint16_t)(v << 1);
+  c->a = nat_r16(s, (uint32_t)(0x008572 + c->x)); nat_nz16(s, c->a);
+  dp_set(s, 0xE0, c->a);
+  c->pc = c->a;
+}
+/* 0E:8141 (outcome: a level won): dp $FE >= $16 goes on at 0E:8170 (never
+ * seen: original), else 0E:8148 */
+void kaw_main_won(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = dp_get(s, 0xFE);
+  nat_setp(s, FLAG_C, c->a >= 0x16); nat_nz16(s, (uint16_t)(c->a - 0x16));
+  jump_to(s, c->a >= 0x16 ? 0x0E8170 : 0x0E8148);
+}
+/* 0E:8148: the end screen by the score (04:B3AE, 3 bytes deeper) */
+void kaw_main_score(Snes *s) { push_ret_long(s, 0x0E, 0x814B); jump_to(s, 0x04B3AE); }
+/* 0E:814C: no score: a new game (0E:804E); else 0E:8155 (never seen with a
+ * score: original) */
+void kaw_main_after_score(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = nat_r16(s, 0x7F6569); nat_nz16(s, c->a);
+  jump_to(s, c->a ? 0x0E8155 : 0x0E804E);
+}
+
+/* 0E:EF9E (jsl): the three-frame wait below (jsr, 2 bytes deeper; the rtl,
+ * 0E:EFA1, a native) */
+void kaw_wait3_long(Snes *s) { push_ret(s, 0xEFA0); jump_to(s, 0x0EEF82); }
+/* 0E:EF82: the VBlank count cleared, then the wait (0E:EF84, a native) */
+void kaw_wait3_start(Snes *s) { dp_set(s, DP_VBLANK_COUNT, 0); jump_to(s, 0x0EEF84); }
+/* 0E:EF8B (after the wait): HDMA channels 1, 2, 4 on (420C = $16), rts */
+void kaw_wait3_end(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = (uint16_t)((c->a & 0xFF00) | 0x16); nat_nz8(s, 0x16);
+  nat_w8(s, 0x00420C, 0x16);
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  nat_rts(s);
+}
+
+/* 04:B633 (jsl): the screen script: 7F:6577 = 0, then a step (04:B646, jsr:
+ * 2 bytes deeper; its commands can wait for frames) until 7F:6577 is set */
+void kaw_screen_script(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  c->a = 0; nat_nz16(s, 0);
+  nat_w16(s, 0x7F6577, 0);
+  push_ret(s, 0xB63E);
+  jump_to(s, 0x04B646);
+}
+void kaw_screen_script_step(Snes *s) { push_ret(s, 0xB63E); jump_to(s, 0x04B646); }   /* 04:B63C */
+/* 04:B63F: 7F:6577 still 0: another step (04:B63C), else the rtl (04:B645) */
+void kaw_screen_script_more(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = nat_r16(s, 0x7F6577); nat_nz16(s, c->a);
+  jump_to(s, c->a ? 0x04B645 : 0x04B63C);
+}
+
+/* 0E:9302 (jsl, a unit action): unless the selected object (dp $FC) has bit
+ * $0800 of $0E set, 0E:930B: the action (0E:930F, jsr: 2 bytes deeper; it
+ * can wait for frames); the rtl, 0E:930E, a native */
+void kaw_unit_action_long(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->x = dp_get(s, 0xFC); nat_nz16(s, c->x);
+  c->a = (uint16_t)(nat_r16(s, (uint16_t)(c->d + 0x0E + c->x)) & 0x0800);   /* lda $0e,x (bank 00) */ nat_nz16(s, c->a);
+  jump_to(s, c->a ? 0x0E930E : 0x0E930B);
+}
+void kaw_unit_action_call(Snes *s) { push_ret(s, 0x930D); jump_to(s, 0x0E930F); }   /* 0E:930B */
+
+/* 0D:EB79: the screen script $0264 (04:B633, 3 bytes deeper; 0D:EB84 after
+ * it is a native) */
+void kaw_screen_0264(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = 0x0264; nat_nz16(s, c->a);
+  nat_w16(s, 0x7F6575, 0x0264);
+  push_ret_long(s, 0x0D, 0xEB83);
+  jump_to(s, 0x04B633);
+}
+/* 0D:E1AB (jsl): the screen script $0338 (04:B633, 3 bytes deeper; the rtl,
+ * 0D:E1B8, a native) */
+void kaw_screen_0338(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  c->a = 0x0338; nat_nz16(s, c->a);
+  nat_w16(s, 0x7F6575, 0x0338);
+  push_ret_long(s, 0x0D, 0xE1B7);
+  jump_to(s, 0x04B633);
 }

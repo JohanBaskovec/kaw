@@ -337,6 +337,9 @@ bool native_dispatch(Snes *s, uint32_t pc24) {
   if (!bit(t, pc24)) return false;
   for (int i = 0; i < t->nhooks; i++)
     if (t->hooks[i].addr == pc24) t->hooks[i].fn(s, t->hooks[i].user);
+  /* a hook that moved the PC: the native here isn't run, and the new PC is
+   * dispatched in its turn */
+  if ((((uint32_t)s->cpu.pb << 16) | s->cpu.pc) != pc24) return true;
   bool translations = s->native_mode != SNES_NATIVE_OFF && !s->in_shadow;
   for (int i = 0; i < t->nnat; i++) {
     Native *n = &t->nat[i];

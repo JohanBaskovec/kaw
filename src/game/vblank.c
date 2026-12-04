@@ -370,3 +370,30 @@ void kaw_vblank_text(Snes *s) {
   }
   jump_to(s, 0x00802E);
 }
+
+/* 00:8051 (the VBlank handler's second part on screens with nothing to
+ * upload): the brightness (dp $96), then the joypad auto-read wait (00:805A,
+ * original: it waits for emulated time) */
+void kaw_vblank_plain(Snes *s) {
+  Cpu *c = &s->cpu;
+  set_mx(s, true, (c->p & FLAG_X) != 0);                     /* sep #$20 */
+  uint8_t v = dp8(s, 0x96);
+  c->a = (uint16_t)((c->a & 0xFF00) | v); nat_nz8(s, v);
+  w8(s, 0x2100, v);
+  c->p &= (uint8_t)~FLAG_M;                                  /* rep #$20 */
+  c->pc = 0x805A;
+}
+/* 00:8062 (after the wait): joypad 1 to dp $F6, then the common end */
+void kaw_vblank_plain_end(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = nat_r16(s, ((uint32_t)c->db << 16) | 0x4218); nat_nz16(s, c->a);
+  dp_set(s, 0xF6, c->a);
+  c->pc = 0x802E;
+}
+/* 00:806A (the level's first VBlank): BG3's vertical scroll 0, then
+ * 00:8074 */
+void kaw_vblank_level_start(Snes *s) {
+  set_mx(s, true, false);                                    /* sep #$20 : rep #$10 */
+  w8(s, 0x2112, 0); w8(s, 0x2112, 0);
+  s->cpu.pc = 0x8074;
+}

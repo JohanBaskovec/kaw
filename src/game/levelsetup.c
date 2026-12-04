@@ -404,5 +404,15 @@ void kaw_cutscene_hdma(Snes *s) {
   r->a = 0x0002; nat_nz8(s, 0x02);                           /* (lda #$02: the last one) */
   s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
   regs_leave(r);
-  jump_to(s, 0x04B623);
+  dp_set(s, DP_VBLANK_COUNT, 0);                             /* 04:B623: stz $aa */
+  jump_to(s, 0x04B625);                                      /* the wait (a native) */
+}
+
+/* 04:B629 (after the wait): HDMA channels 1, 4, 5 on (420C = $32), rtl */
+void kaw_cutscene_hdma_on(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = (uint16_t)((c->a & 0xFF00) | 0x32); nat_nz8(s, 0x32);
+  nat_w8(s, ((uint32_t)c->db << 16) | 0x420C, 0x32);
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  nat_rtl(s);
 }

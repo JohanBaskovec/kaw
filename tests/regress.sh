@@ -76,13 +76,16 @@ for level in $levels; do run verify_$level 900 -N verify -l $level -n 1700 $star
 # tent (X, B), its box chosen (A + right steps it, from the ladder's), run (B);
 # the troop walks left from the tent. Frames from T, A first (out of a pause
 # -G may leave on); no enemies; each run's outcome is checked below.
+# -g: the frames are counted from where -G gets into the level (899 in verify
+# mode, 882 with -O: the frames these runs were made with), so translated code
+# that makes the way in a frame shorter doesn't move the inputs in the level.
 T=2300
 at() { echo $((T + $1)); }
-act_rec="-l 1 -G -i $(at -500):A -i $(at -490):- -e $(at -395):noenemies -i $(at -300):X -i $(at -296):- -i $(at -250):B -i $(at -246):-"
+act_rec="-l 1 -G -g 899 -i $(at -500):A -i $(at -490):- -e $(at -395):noenemies -i $(at -300):X -i $(at -296):- -i $(at -250):B -i $(at -246):-"
 act_box() { local n=$1 t=100 a=""; for ((i=0;i<n;i++)); do a="$a -i $(at $t):AR -i $(at $((t+4))):-"; t=$((t+10)); done; echo "$a -i $(at $t):B -i $(at $((t+4))):-"; }
 run verify_act_catapult 900 -N verify $act_rec $(act_box 3) -i $(at 300):U -i $(at 303):- -i $(at 320):U -i $(at 323):- -i $(at 400):D -i $(at 403):- -i $(at 500):B -i $(at 504):- -e $(at 1190):catapults -n $(at 1200)
 run verify_act_catapult_left 900 -N verify $act_rec $(act_box 3) -e $(at 700):catapults:leave -e $(at 1090):catapults -e $(at 1290):catapults -n $(at 1300)
-act_pick() { local n=$1 d=${2:-R} t=-250 a="-l 1 -G -i $(at -500):A -i $(at -490):- -e $(at -395):noenemies -e $(at -390):army:5,5,5,5,5,5,5 -i $(at -300):X -i $(at -296):-"; for ((i=0;i<n;i++)); do a="$a -i $(at $t):$d -i $(at $((t+4))):-"; t=$((t+20)); done; echo "$a -i $(at $((t+20))):B -i $(at $((t+24))):- -e $(at 90):peek:721:1"; }
+act_pick() { local n=$1 d=${2:-R} t=-250 a="-l 1 -G -g 899 -i $(at -500):A -i $(at -490):- -e $(at -395):noenemies -e $(at -390):army:5,5,5,5,5,5,5 -i $(at -300):X -i $(at -296):-"; for ((i=0;i<n;i++)); do a="$a -i $(at $t):$d -i $(at $((t+4))):-"; t=$((t+20)); done; echo "$a -i $(at $((t+20))):B -i $(at $((t+24))):- -e $(at 90):peek:721:1"; }
 # (spells: 5 of each in stock, 7F:FF21 + spell; a caster casts once and leaves: a run per spell; their box starts at 1)
 spells=""; for i in 0 2 4 6 8 10 12 14 16 18; do spells="$spells -e $(at -380):poke:$(printf '7FFF%02X' $((0x21 + i))):5"; done
 # (two enemy soldiers on screen when the spell is cast, for the spells on enemies: 0E:98EF, 0E:9989)
@@ -93,7 +96,7 @@ for i in 0 1 2 3 4; do run verify_act_spell6_$i 900 -N verify $(act_pick 5) $spe
 run verify_act_archers 900 -N verify $(act_pick 2) $(act_box 3) -i $(at 400):AR -i $(at 404):- -i $(at 420):B -i $(at 424):- -i $(at 700):AR -i $(at 704):- -i $(at 720):B -i $(at 724):- -n $(at 1000)
 run verify_act_class2 900 -N verify $(act_pick 1) $(act_box 3) -n $(at 600)
 run verify_act_class4 900 -N verify $(act_pick 3) $(act_box 3) -n $(at 900)
-run verify_act_king 900 -N verify -l 1 -G -i $(at -500):A -i $(at -490):- -e $(at -395):noenemies $(act_box 2) -i $(at 130):B -i $(at 134):- -n $(at 400)
+run verify_act_king 900 -N verify -l 1 -G -g 899 -i $(at -500):A -i $(at -490):- -e $(at -395):noenemies $(act_box 2) -i $(at 130):B -i $(at 134):- -n $(at 400)
 run verify_act_ladder 900 -N verify $act_rec $(act_box 0) -e $(at 990):tiles:1800:1990:312:343 -n $(at 1000)
 run verify_act_barrels 900 -N verify $act_rec $(act_box 6) -e $(at 3190):list -n $(at 3200)
 run verify_act_tent 900 -N verify $act_rec -e $(at -10):pole:1830:328 $(act_box 4) -e $(at 1590):peek:E6:1 -n $(at 1600)
@@ -108,19 +111,19 @@ if [ "$mode" != "--quick" ]; then
   # 5. in-game menus (pointer moves and presses as in docs/MENUS.md); -G
   # presses Start until a level runs
   run menu_option 300 -O -n 1900 -i 1160:S -i 1164:- -i 1360:D -i 1500:- -i 1505:U -i 1509:- -i 1560:A -i 1564:- -i 1800:A -i 1804:-
-  run menu_pause 300 -O -G -n 2120 -i 2000:S -i 2004:-
-  run menu_resume 300 -O -G -n 2400 -i 2000:S -i 2004:- -i 2150:A -i 2154:-
-  run menu_main 300 -O -G -n 2450 -i 2000:S -i 2004:- -i 2100:D -i 2200:- -i 2210:A -i 2214:-
-  run menu_new_game 300 -O -G -n 3000 -i 2000:S -i 2004:- -i 2100:D -i 2200:- -i 2210:A -i 2214:- -i 2500:S -i 2504:- -i 2700:S -i 2704:- -i 2740:S -i 2744:-
+  run menu_pause 300 -O -G -g 882 -n 2120 -i 2000:S -i 2004:-
+  run menu_resume 300 -O -G -g 882 -n 2400 -i 2000:S -i 2004:- -i 2150:A -i 2154:-
+  run menu_main 300 -O -G -g 882 -n 2450 -i 2000:S -i 2004:- -i 2100:D -i 2200:- -i 2210:A -i 2214:-
+  run menu_new_game 300 -O -G -g 882 -n 3000 -i 2000:S -i 2004:- -i 2100:D -i 2200:- -i 2210:A -i 2214:- -i 2500:S -i 2504:- -i 2700:S -i 2704:- -i 2740:S -i 2744:-
   # the mouse: a click on the status bar's last action box pauses; over the
   # zoomed view (-V) the pointer reaches the window's corners, beside the
   # status bar too (docs/MOUSE.md)
-  run mouse_pause 300 -O -l 1 -G -M 1600 -n 1900 -i 1610:DR -i 1720:- -i 1750:A -i 1752:-
-  run mouse_wide 300 -O -l 1 -G -W 64 -V 0.5 -M 1600 -n 2400 -i 1610:L -i 2000:D -i 2300:- -D 2400:"$out/mouse_wide.bin"
+  run mouse_pause 300 -O -l 1 -G -g 882 -M 1600 -n 1900 -i 1610:DR -i 1720:- -i 1750:A -i 1752:-
+  run mouse_wide 300 -O -l 1 -G -g 882 -W 64 -V 0.5 -M 1600 -n 2400 -i 1610:L -i 2000:D -i 2300:- -D 2400:"$out/mouse_wide.bin"
   # 6. level 1: the king at x 2014 by the tent (screen 222, 108), camera 1792
   # (the level's right end); the tent at screen 195, 100; the status bar's
   # fourth box (the troop type) at 128, 208
-  rts="-O -l 1 -G -K 1600 -k 1600:128:90:-"
+  rts="-O -l 1 -G -g 882 -K 1600 -k 1600:128:90:-"
   recruit="-k 1620:195:100:L -k 1624:195:100:- -k 1680:128:208:- -k 1700:128:208:L -k 1704:128:208:-"
   run rts_recruit 300 $rts $recruit -n 2000
   run rts_select 300 $rts $recruit -k 2000:230:122:- -k 2010:230:122:L -k 2014:230:122:- -n 2050
@@ -140,7 +143,7 @@ if [ "$mode" != "--quick" ]; then
   run pf_water 300 $pf -e 1620:move:091D:1620:296 -e 1640:order:091D:1530:340 -n 1800
   run pf_rock 300 $pf -e 1640:order:091D:1900:370 -n 1660
   # the zoomed view (zoom 0.6, widescreen) with the free camera stays put while the king walks
-  run zoom_still 300 -O -W 64 -l 1 -G -K 1600 -k 1600:192:90:- -e 1605:noenemies -e 1620:move:091D:1620:296 -k 1700:192:90:a -k 1704:192:90:- -e 1720:order:091D:1420:300 -Z 0.6:1730:$out/zoom_still1.png -Z 0.6:2000:$out/zoom_still2.png -n 2001
+  run zoom_still 300 -O -W 64 -l 1 -G -g 882 -K 1600 -k 1600:192:90:- -e 1605:noenemies -e 1620:move:091D:1620:296 -k 1700:192:90:a -k 1704:192:90:- -e 1720:order:091D:1420:300 -Z 0.6:1730:$out/zoom_still1.png -Z 0.6:2000:$out/zoom_still2.png -n 2001
   run pf_drop 300 $pf -e 1610:floor:1500:1699:312 -e 1610:floor:1700:1950:344 -e 1620:move:091D:1650:296 -e 1640:order:091D:1800:330 -n 2600
   run pf_fatal 300 $pf -e 1610:floor:1500:1699:312 -e 1610:floor:1700:1950:368 -e 1620:move:091D:1650:296 -e 1640:order:091D:1800:350 -n 1660
   run pf_turn 300 $pf $recruit -e 1990:order:1995:1960:330 -n 2500
@@ -201,7 +204,7 @@ if [ "$mode" != "--quick" ]; then
   # Training 1 ($FE 24): archers (fourth box) sent home while they're still coming out of the
   # tent (the click repeated until the bar takes it): the king is selected, never one of them
   t24home=""; for f in $(seq 1720 10 1800); do t24home="$t24home -k $f:32:208:L -k $((f+3)):32:208:- -e $((f+6)):peek:FC:1"; done
-  run home_tent 300 -O -l 24 -G -K 1600 -k 1600:128:90:- -k 1620:200:105:L -k 1624:200:105:- -k 1680:128:208:- -k 1700:128:208:L -k 1704:128:208:- $t24home -e 1900:peek:721:1 -n 2101
+  run home_tent 300 -O -l 24 -G -g 882 -K 1600 -k 1600:128:90:- -k 1620:200:105:L -k 1624:200:105:- -k 1680:128:208:- -k 1700:128:208:L -k 1704:128:208:- $t24home -e 1900:peek:721:1 -n 2101
   run pf_home 300 $pf $recruit_b -e 2012:order:1995:1700:320 $home -e 2150:order:1995:1700:320 -n 2250
   # archers (the status bar's fourth box) walking left get their attack (the
   # third box): they stop where they are and shoot again and again; a move
@@ -212,7 +215,7 @@ if [ "$mode" != "--quick" ]; then
   # a new troop walks out of the tent to the first free place to its left and stops there
   # (Training 1, before its trapdoor bridge): three troops of archers, each on its own place;
   # an order given meanwhile wins (the first troop's head, 1159, to x 2002)
-  t24="-O -l 24 -G -K 1600 -k 1600:128:90:- -e 1605:noenemies"
+  t24="-O -l 24 -G -g 882 -K 1600 -k 1600:128:90:- -e 1605:noenemies"
   trec="-k 1620:200:105:L -k 1624:200:105:- -k 1680:128:208:- -k 1700:128:208:L -k 1704:128:208:-"
   for t in 2400 3000; do trec="$trec -e $((t-10)):camera:1792:286 -k $t:225:80:L -k $((t+4)):225:80:- -k $((t+60)):128:208:- -k $((t+80)):128:208:L -k $((t+84)):128:208:-"; done
   run new_troops 300 $t24 $trec -e 3700:list -n 3701
@@ -220,13 +223,13 @@ if [ "$mode" != "--quick" ]; then
   # Training 1 ($FE 24): the bridge of three trapdoors left of the tent (x 1840-1887) is open; the
   # king at its edge is ordered across: accepted, he waits at the edge (x 1891 at frame 1900),
   # and crosses as it closes, piece by piece, to the point
-  run trap_bridge 300 -O -l 24 -G -K 1600 -k 1600:128:90:- -e 1790:noenemies -e 1790:move:091D:1896:400 -e 1792:walk:091D:0 -e 1800:order:091D:1790:400 -e 1900:peek:91D:1 -n 2400
+  run trap_bridge 300 -O -l 24 -G -g 882 -K 1600 -k 1600:128:90:- -e 1790:noenemies -e 1790:move:091D:1896:400 -e 1792:walk:091D:0 -e 1800:order:091D:1790:400 -e 1900:peek:91D:1 -n 2400
   # saves (docs/MENUS.md): the machine's portable state, saved in level 1 and loaded in a level 2
   # session, plays on exactly as level 1 does (same WRAM 700 frames later)
   # (one after the other: the load reads the file the save writes)
   rm -f "$out/state.bin"
-  ( timeout 300 "$bin" "$rom" -O -l 1 -G -e 1700:statesave:"$out/state.bin" -n 2400 -S > "$out/state_save.out" 2>&1
-    timeout 300 "$bin" "$rom" -O -l 2 -G -e 1700:stateload:"$out/state.bin" -n 2400 -S > "$out/state_load.out" 2>&1 ) &
+  ( timeout 300 "$bin" "$rom" -O -l 1 -G -g 882 -e 1700:statesave:"$out/state.bin" -n 2400 -S > "$out/state_save.out" 2>&1
+    timeout 300 "$bin" "$rom" -O -l 2 -G -g 882 -e 1700:stateload:"$out/state.bin" -n 2400 -S > "$out/state_load.out" 2>&1 ) &
   while [ "$(jobs -r | wc -l)" -ge "$jobs" ]; do wait -n || true; done
   # the pause menu (clicks): Save, slot 1 (the king moved to 1900 first), Back; the autosave is
   # written as the level starts. Then in new runs, from the main menu: Load slot 1, Load the
@@ -249,13 +252,13 @@ if [ "$mode" != "--quick" ]; then
   # blinking floor's handler 0E:9211 is a trapdoor) aren't walls; Cavern 1's
   # hook (0E:BA31 carries the king, handler 0E:BA38): an order from it lets
   # go (the down intent), drops to the ground and walks to the point
-  run pf_sheep 300 -O -l 4 -G -K 1600 -k 1600:128:90:- -e 1605:noenemies -e 1700:path:091D:300:300 -n 1701
-  run pf_hook 300 -O -l 5 -G -K 1600 -k 1600:128:90:- -e 1605:noenemies -e 1700:move:091D:1288:166 -e 1700:walk:091D:0 -e 1750:order:091D:1240:190 -n 2200
+  run pf_sheep 300 -O -l 4 -G -g 882 -K 1600 -k 1600:128:90:- -e 1605:noenemies -e 1700:path:091D:300:300 -n 1701
+  run pf_hook 300 -O -l 5 -G -g 882 -K 1600 -k 1600:128:90:- -e 1605:noenemies -e 1700:move:091D:1288:166 -e 1700:walk:091D:0 -e 1750:order:091D:1240:190 -n 2200
   # Cloud World 1's snake pipes: an order through one (the king walks into
   # the mouth at x 1136, comes out at 1056 232, walks on to the point); a unit
   # walking into one on its own is halted where it comes out
-  run pf_pipe 300 -O -l 12 -G -K 1600 -e 1605:noenemies -e 1620:move:091D:1150:408 -e 1640:path:091D:1100:225 -e 1640:order:091D:1100:225 -n 2600
-  run pf_pipe_exit 300 -O -l 12 -G -K 1600 -e 1605:noenemies -e 1620:move:091D:1150:408 -e 1640:walk:091D:-1 -n 2001
+  run pf_pipe 300 -O -l 12 -G -g 882 -K 1600 -e 1605:noenemies -e 1620:move:091D:1150:408 -e 1640:path:091D:1100:225 -e 1640:order:091D:1100:225 -n 2600
+  run pf_pipe_exit 300 -O -l 12 -G -g 882 -K 1600 -e 1605:noenemies -e 1620:move:091D:1150:408 -e 1640:walk:091D:-1 -n 2001
   # the left dome's drop (7 rows, deadly): five builders with the barrels
   # action ordered down it stack 2 barrels in the column past the edge (a
   # builder each), the other 3 drop onto them and walk to the point. The
@@ -266,7 +269,7 @@ if [ "$mode" != "--quick" ]; then
   # middle floor), left through the floor's gap at x 144, and right. The
   # same with touch: a drag chooses the barrels (no scrolling), a tap on
   # them places them
-  dome="-O -l 12 -G -K 1600 -k 1600:128:90:- -e 1605:noenemies -k 1620:208:100:L -k 1624:208:100:- -k 1680:64:208:- -k 1700:64:208:L -k 1704:64:208:- -e 1995:camera:0:90"
+  dome="-O -l 12 -G -g 882 -K 1600 -k 1600:128:90:- -e 1605:noenemies -k 1620:208:100:L -k 1624:208:100:- -k 1680:64:208:- -k 1700:64:208:L -k 1704:64:208:- -e 1995:camera:0:90"
   for u in 16AD:172 1403:166 1539:160 0FA7:162 09D7:164; do
     dome="$dome -e 1995:move:${u%%:*}:${u##*:}:176 -e 1996:walk:${u%%:*}:0"
   done
@@ -305,7 +308,7 @@ if [ "$mode" != "--quick" ]; then
   # walks straight at the door), level 6's at 800 from the left (the head
   # would halt on a slope, the game's ram doesn't start there: red)
   gdoor() {  # level, door x, door y, troop x, its step
-    echo "-O -l $1 -G -K 1600 -k 1600:128:90:- -e 1605:noenemies -k 1620:190:95:L -k 1624:190:95:- -k 1680:64:208:- -k 1700:64:208:L -k 1704:64:208:- -e 1790:movetroop:0:$4:$(($3-8)):$5 -e 1800:camera:$(($2-128)):$(($3-92)) -k 1995:128:208:- -k 2000:128:208:L -k 2004:128:208:- -k 2020:132:96:-"
+    echo "-O -l $1 -G -g 882 -K 1600 -k 1600:128:90:- -e 1605:noenemies -k 1620:190:95:L -k 1624:190:95:- -k 1680:64:208:- -k 1700:64:208:L -k 1704:64:208:- -e 1790:movetroop:0:$4:$(($3-8)):$5 -e 1800:camera:$(($2-128)):$(($3-92)) -k 1995:128:208:- -k 2000:128:208:L -k 2004:128:208:- -k 2020:132:96:-"
   }
   gplace="-k 2050:132:96:L -k 2054:132:96:- -k 2056:200:20:- -e 4400:doors -n 4401"
   run doors_l6_ghost 300 $(gdoor 6 288 192 300 3) -n 2031
@@ -326,17 +329,17 @@ if [ "$mode" != "--quick" ]; then
   run rts_drag 300 $rts -V 2 -k 1700:100:90:M -k 1710:200:90:M -k 1720:200:90:- -n 1730
   run rts_pause 300 $rts -k 1700:128:90:p -k 1704:128:90:- -n 1800
   # the debugging sandbox (docs/SANDBOX.md): the enemies die, a spawned soldier stands on new flat ground
-  run sandbox 300 -O -l 1 -G -n 2000 -e 1605:noenemies -e 1610:floor:1700:1900:336 -e 1620:spawn:0504:1880:300 -e 1990:list
+  run sandbox 300 -O -l 1 -G -g 882 -n 2000 -e 1605:noenemies -e 1610:floor:1700:1900:336 -e 1620:spawn:0504:1880:300 -e 1990:list
   # level files (docs/EDITOR.md), made with the sandbox (saved first, then played):
   # level 1 changed (flat ground for the house, a pole, a gold pile), and an empty
   # level 1 (ground under the tent only, a gold pile)
-  lv="-O -l 1 -G -e 1605:noenemies"
+  lv="-O -l 1 -G -g 882 -e 1605:noenemies"
   "$bin" "$rom" $lv -e 1610:floor:1600:1780:336 -e 1620:pole:1700:320 -e 1620:place:0D38:1650:320:5 \
     -e 1630:savelevel:"$out/changed.kawlevel" -n 1640 > "$out/level_save.out" 2>&1 || true
   "$bin" "$rom" $lv -e 1610:newlevel:1:empty -e 1611:floor:1700:2040:344 -e 1612:place:0D38:1800:328:5 \
     -e 1630:savelevel:"$out/empty.kawlevel" -n 1640 >> "$out/level_save.out" 2>&1 || true
-  run level_changed 300 -O -G -L "$out/changed.kawlevel" -e 1700:poles -e 1700:tiles:1600:1780:328:344 -e 1700:list -n 1701
-  run level_empty 300 -O -G -L "$out/empty.kawlevel" -e 1760:tiles:1600:1720:328:352 -e 1760:list -n 1761
+  run level_changed 300 -O -G -g 882 -L "$out/changed.kawlevel" -e 1700:poles -e 1700:tiles:1600:1780:328:344 -e 1700:list -n 1701
+  run level_empty 300 -O -G -g 882 -L "$out/empty.kawlevel" -e 1760:tiles:1600:1720:328:352 -e 1760:list -n 1761
   clicks=""; for f in $(seq 700 40 1100); do clicks="$clicks -k $f:128:112:L -k $((f+3)):128:112:-"; done
   run rts_menu 300 -O -K 2 $clicks -k 1150:80:148:- -k 1200:80:148:L -k 1206:80:148:- -n 1400
   # the level editor (docs/EDITOR.md), with clicks: main menu > Editor > New Real World;

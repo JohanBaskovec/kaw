@@ -403,16 +403,16 @@ there, which is dominated by a few hot routines. *Coverage by code* is
 different: `tools/analysis/coverage.py` compares profiles with natives off
 and on (same inputs) and counts the instructions the game runs that still
 run as original code. From boot through the title, menus and all 26 levels
-with random play (plus three mouse sessions): **about 98.5% of the
+with random play (plus three mouse sessions): **about 99.1% of the
 instructions used are translated** (December 2026: 18,529 instructions used,
-278 still original; 64% earlier in the month, 70.9% before the bosses'
-batches, 74%, 77.4% and 81% after them, 86.4% after the waits, 87.9%, 91.3%, 92.4%, 95.1%, 96.1%, 96.3%, 96.6%, 97.0% and 97.3% with
+172 still original; 64% earlier in the month, 70.9% before the bosses'
+batches, 74%, 77.4% and 81% after them, 86.4% after the waits, 87.9%, 91.3%, 92.4%, 95.1%, 96.1%, 96.3%, 96.6%, 97.0%, 97.3% and 98.5% with
 the long tail). (The profiles charge a native's own time, `nat_charge`, to its entry address, so the few natives that charge it, about 15, count as original there; about 0.1%.) The waits are resume points now (the menu
 loop, level loading and streaming, the text screen, the pause, the sound
 CPU upload), and the frame waits' own loops are natives too, as are the
 power-on delay and copies (which charge their time). What's left is a long
 tail of small blocks (each 1-2% of the remaining instructions: the mouse
-code's rarer paths, object handlers, cutscene pieces), the reset and main-flow glue in banks `00` and `0E`, and the code that runs only in faithful mode or hands over on
+code's rarer paths, object handlers, cutscene pieces), natives that charge the original's time (they count as original here), and the code that runs only in faithful mode or hands over on
 paths never seen. About 475 routines have natives,
 of roughly 500 entry points the analyser knows (286 functions, 221
 jump-table targets; it only knows code that ran in traces).
@@ -530,6 +530,18 @@ Lessons so far:
   return native how many bytes sit above its return address when it is
   entered (5 for `04:B784`, which ends a script command called with a
   pushed frame).
+- The game's main flow (`0E:804E`..`0E:8152`: new game, title, menus, each
+  level, its outcome) and the reset code (`00:8000`) are such chains of
+  hand-overs too. An exec hook that moves the PC (the status bar's action
+  hook at `0E:9302`) now keeps the native at the old address from running;
+  the new PC is dispatched in its turn.
+- Translated code can change *when* things happen in `on` mode (never what):
+  the main flow's and the screen script's natives made the way into a level
+  through the in-game menus a frame shorter (a lag frame gone), which moved
+  every input of the mouse & keyboard tests by a frame against the game and
+  picked other units. `kaw-headless -g FRAME` numbers the frames from where
+  `-G` gets into the level, and the regression's runs use it (882 with `-O`,
+  899 in verify mode), so their inputs keep their place in the level.
 - To see what original code does at some point, trace from there:
   `kaw-headless ... -N off -t trace.txt -T 200 -H 0EC75A`.
 - Routines that test or pass on flags need exact flags: the `op_*` helpers in

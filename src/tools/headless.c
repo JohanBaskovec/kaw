@@ -40,6 +40,10 @@
  *                        frames until a level runs with the screen fully
  *                        bright (A instead while the pause menu is up); -i
  *                        inputs take over after that
+ *     -g FRAME           with -G: the frame the level is reached is numbered
+ *                        FRAME, and the frames after it from there, so inputs
+ *                        keep their place in the level when translated code
+ *                        makes the way in a frame shorter or longer
  *     -D FRAME:PATH      dump memory after FRAME: WRAM (128 KB), VRAM (64 KB),
  *                        CGRAM (512 bytes), OAM (544 bytes), in that order
  *     -Z ZOOM:FRAME:PATH.png  save the zoomed view (as the front ends compose it,
@@ -193,7 +197,7 @@ int main(int argc, char **argv) {
   const char *save_dir = NULL;
   float mouse_view = 0;           /* -V */
   int dump_frame = 0; const char *dump_path = NULL;
-  int menus = 0, getin = 0;
+  int menus = 0, getin = 0, getin_at = 0;
   struct { float z; int frame; char path[256]; } zooms[16];
   int nzooms = 0;
   double speed = 1.0;
@@ -219,6 +223,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "-O")) menus = 1;
     else if (!strcmp(argv[i], "-Y") && i + 1 < argc) save_dir = argv[++i];
     else if (!strcmp(argv[i], "-G")) getin = 1;
+    else if (!strcmp(argv[i], "-g") && i + 1 < argc) getin_at = atoi(argv[++i]);
     else if (!strcmp(argv[i], "-D") && i + 1 < argc) {
       char *c = strchr(argv[++i], ':');
       if (c) { dump_frame = atoi(argv[i]); dump_path = c + 1; }
@@ -379,7 +384,10 @@ int main(int argc, char **argv) {
     }
     if (getin && fr >= 700) {
       bool paused = kaw_menu_screen(s) == KAW_SCREEN_PAUSE;
-      if (kaw_in_level(s) && !paused && snes_wram(s)[0x96] == 15) { getin = 0; buttons = 0; }
+      if (kaw_in_level(s) && !paused && snes_wram(s)[0x96] == 15) {
+        getin = 0; buttons = 0;
+        if (getin_at) fr = getin_at;      /* -g: the frames numbered from here */
+      }
       else buttons = (fr - 700) % 40 < 3 ? (paused ? SNES_PAD_A : SNES_PAD_START) : 0;
     }
     if (mouse_view > 0) {                 /* -V: as the front ends place the view */
