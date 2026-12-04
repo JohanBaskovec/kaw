@@ -199,7 +199,7 @@ void snes_set_native_report(Snes *s, SnesReportFn fn, void *user);
 /* escapes: times original code it called unwound past its frame (the native
  * was abandoned and the interpreter carried on; see native.c run_native) */
 typedef struct { uint32_t addr; const char *name; uint64_t calls, verified, mismatches, escapes; } SnesNativeStat;
-int snes_native_stats(Snes *s, SnesNativeStat *out, int max);
+int snes_native_stats(Snes *s, SnesNativeStat *out, int max);   /* out NULL: how many natives there are */
 
 /* Debug: call fn just before the instruction at addr executes (doesn't replace it). */
 typedef void (*SnesExecHook)(Snes *s, void *user);

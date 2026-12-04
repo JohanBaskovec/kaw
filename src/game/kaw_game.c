@@ -390,6 +390,7 @@ void kaw_install_natives(Snes *s) {
   snes_set_native_jump(s, 0x0EE533, kaw_scene_checks, "scene_checks", 0, scene_wait2, 2);
   snes_set_native_jump(s, 0x0EE57E, kaw_scene_next_frame, "scene_next_frame", 0, scene_push, 1);
   snes_set_native(s, 0x0E84F3, kaw_frame_counters, "frame_counters", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E84E4, kaw_pointer_to_box, "pointer_to_box", SNES_NATIVE_RTS);
   snes_set_native(s, 0x04C111, kaw_input_mode, "input_mode", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04C595, kaw_find_free_entry, "find_free_entry", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EE2B0, kaw_make_unit, "make_unit", SNES_NATIVE_RTS);

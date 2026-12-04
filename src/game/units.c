@@ -165,12 +165,7 @@ void kaw_spawn_units(Snes *s) {
 
   uint16_t wave = wram_get(s, W_WAVE_INDEX), left = wram_get(s, W_WAVE_LEFT + wave);
   c->x = wave;
-  if (!left) {                                            /* (never seen: original) */
-    c->a = 0; nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false); nat_setp(s, FLAG_C, true);
-    spawn_continue_original(s, p0, db0, 0x9136);
-    return;
-  }
-  {
+  if (left) {                                             /* (none left: only the index steps on, 9136) */
     wram_set(s, W_WAVE_LEFT + wave, (uint16_t)(left - 1));
     uint16_t t = wram_get(s, W_WAVE_TEMPLATE + wave);
     c->a = c->x = t;
@@ -196,6 +191,19 @@ void kaw_spawn_units(Snes *s) {
 out:
   c->db = db0;
   c->p = p0;
+  nat_rts(s);
+}
+
+/* 0E:84E4 (jsr): the pointer object (DB $0126) to the status bar box
+ * chosen (W_BOX): its x from the table at 00:F5A8. X = the pointer
+ * object, flags from it (ldx). */
+void kaw_pointer_to_box(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, rd_abs(r, W_BOX, 0)); op_asl(r); op_tax(r);
+  op_lda(r, rd_long(r, 0x00F5A8, r->x));
+  op_ldx(r, rd_abs(r, 0x0126, 0));
+  wr_dp(r, r->x, r->a);
+  regs_leave(r);
   nat_rts(s);
 }
 

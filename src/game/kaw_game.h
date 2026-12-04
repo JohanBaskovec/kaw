@@ -104,7 +104,6 @@ int kaw_rts_ghosts(void);                              /* how many are on their 
 int kaw_rts_order_unit(Snes *s, uint16_t unit, int wx, int wy);    /* (sandbox: a right click's order: 1, none 0, -1 RTS off) */
 bool kaw_rts_order_exact(Snes *s, uint16_t unit, int gc, int gr, int gx);  /* an order to node (gc, gr), the middle stopping at gx (build.c) */
 bool kaw_rts_order_goal(uint16_t unit, int *gx);                   /* the unit has an order: where its middle stops */
-bool kaw_rts_order_to(int gx, int gr);                             /* an order is going to that point */
 void kaw_rts_refuse_at(int x, int y);                              /* the red cross at a map point */
 /* unit info (info.c, enhanced): a minimap, health bars, troop sizes, drawn
  * by the front end over the picture */
@@ -692,6 +691,7 @@ void kaw_status_counts_setup(Snes *s); /* 04:D0C6 */
 void kaw_status_icons(Snes *s);       /* 04:CED4 */
 void kaw_find_free_entry(Snes *s);    /* 04:C595 */
 void kaw_make_unit(Snes *s);          /* 0E:E2B0 */
+void kaw_pointer_to_box(Snes *s);     /* 0E:84E4 */
 void kaw_spawn_units(Snes *s);        /* 0E:9014 */
 void kaw_level_map_copy(Snes *s);     /* 0E:BCB2 */
 void kaw_map_put(Snes *s);            /* 0E:DBD8 */

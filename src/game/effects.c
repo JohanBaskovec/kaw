@@ -581,7 +581,7 @@ void kaw_unit_throw(Snes *s) {
  * (OBJ_LAYER = 0) it notes the map offset 24 pixels below it (OBJ_GRID_CELL)
  * and the tile there (OBJ_GOAL_X). Then every 50 frames (OBJ_COUNTER), while
  * the tile is unchanged, a puff (0E:B92A) at its position; a changed tile
- * (never seen in play) is handed to the original. Next object after. */
+ * frees the object (0E:8FF9). Next object after. */
 void kaw_tile_watch(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t o = c->x;
@@ -608,7 +608,13 @@ void kaw_tile_watch(Snes *s) {
   c->a = wram_get(s, (uint32_t)(W_LEVEL_MAP + c->x) & 0x1FFFF);
   uint16_t want = dp_get(s, 0x08);
   nat_setp(s, FLAG_C, c->a >= want); nat_nz16(s, (uint16_t)(c->a - want));
-  if (c->a != want) { c->pc = 0x91D6; return; }            /* (never seen: original) */
+  if (c->a != want) {                                      /* 91D6: the tile changed: freed */
+    c->y = nat_r16(s, db | 0x0114);
+    c->x = dp_get(s, DP_CUR_OBJ);
+    nat_call_near(s, 0x8FF9);
+    jump_to(s, 0x0E877D);
+    return;
+  }
   c->x = o;
   obj_set(s, o, OBJ_COUNTER, 0x0032);
   dp_set(s, 0x08, obj_get(s, o, OBJ_X));

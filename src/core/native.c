@@ -135,6 +135,7 @@ void snes_set_native_report(Snes *s, SnesReportFn fn, void *user) {
 int snes_native_stats(Snes *s, SnesNativeStat *out, int max) {
   struct NativeTable *t = s->natives;
   if (!t) return 0;
+  if (!out) return t->nnat;   /* how many there are */
   int n = 0;
   for (int i = 0; i < t->nnat && n < max; i++, n++)
     out[n] = (SnesNativeStat){ t->nat[i].addr, t->nat[i].name, t->nat[i].calls, t->nat[i].verified, t->nat[i].mismatches, t->nat[i].escapes };

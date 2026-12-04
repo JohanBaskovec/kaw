@@ -540,8 +540,9 @@ int main(int argc, char **argv) {
     }
   }
   if (native == SNES_NATIVE_VERIFY) {
-    SnesNativeStat st[512];
-    int n = snes_native_stats(s, st, 512);
+    int n = snes_native_stats(s, NULL, 0);
+    SnesNativeStat *st = calloc(n ? n : 1, sizeof *st);
+    n = snes_native_stats(s, st, n);
     uint64_t calls = 0, bad = 0;
     for (int k = 0; k < n; k++) {
       fprintf(stderr, "verify %06X %-28s calls %6llu  verified %6llu  mismatches %llu\n", st[k].addr, st[k].name,
@@ -550,6 +551,7 @@ int main(int argc, char **argv) {
       calls += st[k].verified; bad += st[k].mismatches;
     }
     fprintf(stderr, "verify: %llu calls checked, %llu with differences\n", (unsigned long long)calls, (unsigned long long)bad);
+    free(st);
     if (bad) { snes_destroy(s); return 3; }
   }
   if (profile) {
