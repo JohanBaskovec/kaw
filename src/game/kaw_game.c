@@ -42,6 +42,10 @@ void kaw_install_natives(Snes *s) {
   snes_set_native_jump(s, 0x0DEB0D, kaw_level_gfx_2, "level_gfx_2", 0, gfx2, 1);
   snes_set_native_jump(s, 0x0DEB1F, kaw_level_gfx_3, "level_gfx_3", 0, gfx3, 1);
   snes_set_native(s, 0x0DEB38, kaw_level_gfx_4, "level_gfx_4", SNES_NATIVE_RTS);
+  static const uint32_t ts_wait[] = { 0x0DEC0B }, ts_fade[] = { 0x0DEC0B, 0x0DEC2E };
+  snes_set_native_jump(s, 0x0DEB84, kaw_text_screen, "text_screen", 0, ts_wait, 1);
+  snes_set_native_jump(s, 0x0DEC0F, kaw_text_screen_fade, "text_screen_fade", 0, ts_fade, 2);
+  snes_set_native(s, 0x0DEC32, kaw_text_screen_end, "text_screen_end", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0EEE7B, kaw_scene_setup, "scene_setup", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04C356, kaw_joypad, "joypad", SNES_NATIVE_RTS);
   snes_set_native_guard(s, 0x04C356, kaw_joypad_guard);

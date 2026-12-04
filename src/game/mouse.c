@@ -273,6 +273,123 @@ static uint16_t direction(Snes *s, uint16_t d) {
   return d >= 0x14 ? 0 : 1;
 }
 
+static void cmp16(Snes *s, uint16_t a, uint16_t b) {
+  nat_setp(s, FLAG_C, a >= b); nat_nz16(s, (uint16_t)(a - b));
+}
+static uint16_t abs16(Snes *s, uint16_t addr) {              /* lda abs (DB-relative) */
+  return nat_r16(s, (((uint32_t)s->cpu.db << 16) + addr) & 0xFFFFFF);
+}
+static void lda(Snes *s, uint16_t v) { s->cpu.a = v; nat_nz16(s, v); }
+
+/* 04:BCCD / 04:BE5C: a right click enters unit picking (camera mode 2,
+ * dp $21 = 5), unless dp $D2 */
+static bool pick_mode(Snes *s) {
+  lda(s, dp_get(s, 0xD2));
+  if (s->cpu.a) return false;
+  lda(s, 2); wram_set(s, W7F(0x646F), 2);
+  lda(s, 5); dp_set(s, 0x21, 5);
+  return true;
+}
+
+/* 04:BC6C: a click on the status bar's middle rows (the pointer a hand):
+ * the leader's type's box under the pointer (thresholds 00:8F57 by the
+ * leader's byte $20): a type with units (DB $0729) makes its nearest unit
+ * the leader (04:BF5B); an empty one toggles unit picking (camera mode
+ * 7F:646F: 2 -> 1 when dp $21 = 7; else 2, dp $21 = 5, unless dp $D2) */
+static void status_click(Snes *s, uint16_t leader) {
+  Cpu *c = &s->cpu;
+  uint16_t k = (uint16_t)((obj_get(s, leader, 0x20) & 0x00FF) << 2);
+  nat_setp(s, FLAG_C, false);                              /* (asl) */
+  c->x = k;
+  uint16_t x = m16(s, M_X), n = 6;
+  for (uint16_t i = 0; i < 3; i++) {
+    uint16_t t = nat_r16(s, 0x008F57u + k + 2 * i);
+    cmp16(s, x, t);
+    if (x < t) { n = (uint16_t)(2 * i); break; }
+  }
+  lda(s, n);
+  dp_set(s, 0x08, n);
+  c->x = n;
+  lda(s, abs16(s, (uint16_t)(0x0729 + n)));
+  if (c->a) {
+    c->x = leader;
+    c->a = n;
+    nat_call_near(s, 0xBF5B);
+    c->x = dp_get(s, 0x45);
+    cmp16(s, c->x, 0xFFFF);
+    if (c->x != 0xFFFF) dp_set(s, DP_LEADER, c->x);
+    nat_rtl(s);
+    return;
+  }
+  c->x = leader;
+  lda(s, wram_get(s, W7F(0x646F)));
+  cmp16(s, c->a, 0x0002);
+  if (c->a == 0x0002) {                                    /* 04:BCDB */
+    lda(s, dp_get(s, 0x21));
+    cmp16(s, c->a, 0x0007);
+    if (c->a == 0x0007) { lda(s, 1); wram_set(s, W7F(0x646F), 1); dp_set(s, 0x21, 0); }
+  } else pick_mode(s);
+  nat_rtl(s);
+}
+
+/* 04:BDA3: the pointer on the status bar's bottom row: a hand; the unit type
+ * under it (DB $011A, 0-6, boxes of $20 from x = $2D); in unit picking
+ * (camera mode 2) 04:BF8D, which doesn't return the usual way (handed
+ * over at its jsr, 04:BE3D); else a left click acts (04:C7DA while dp $21,
+ * else 0E:9302 on a leader that has bit 0 of $26: the action, which can
+ * leave by other ways than its rtl, so handed over at its jsl, 04:BE37) and a right click enters
+ * unit picking (pointer marker $0126's parts $0158) */
+static void bottom_row(Snes *s) {
+  Cpu *c = &s->cpu;
+  clamp(s);
+  c->x = m16(s, M_POINTER);
+  lda(s, 0x0065); obj_set(s, c->x, OBJ_PARTS, 0x0065);
+  uint16_t x = m16(s, M_X), n = 6;
+  for (uint16_t i = 0; i < 6; i++) {
+    uint16_t t = (uint16_t)(0x2D + 0x20 * i);
+    cmp16(s, x, t);
+    if (x < t) { n = i; break; }
+  }
+  lda(s, n); nat_w16(s, (((uint32_t)c->db << 16) + 0x011A) & 0xFFFFFF, n);
+  lda(s, wram_get(s, W7F(0x646F)));
+  cmp16(s, c->a, 0x0002);
+  if (c->a == 0x0002) { c->pc = 0xBE3D; return; }           /* (04:BF8D doesn't return the usual way: original) */
+  lda(s, m16(s, M_PRESSED) & 1);
+  if (c->a) {                                              /* 04:BE25 */
+    lda(s, dp_get(s, 0x21));
+    if (c->a) { nat_call_long(s, 0x04C7DA); nat_rtl(s); return; }
+    c->x = dp_get(s, DP_LEADER);
+    cmp16(s, c->x, 0xFFFF);
+    if (c->x != 0xFFFF) {
+      lda(s, obj_get(s, c->x, OBJ_KIND) & 1);
+      if (c->a) { c->pc = 0xBE37; return; }                 /* (0E:9302, the action, can leave by other ways: original) */
+    }
+  }
+  lda(s, m16(s, M_PRESSED) & 2);                           /* 04:BE4A */
+  if (c->a && pick_mode(s)) {
+    c->x = abs16(s, 0x0126);
+    lda(s, 0x0158); obj_set(s, c->x, OBJ_PARTS, 0x0158);
+  }
+  nat_rtl(s);
+}
+
+/* 04:BB46: the right button held over the play area: in camera mode 1, mode
+ * 6 and the screen's edges scroll (04:BB59, the menus layer's); else the
+ * pointer's parts $00C8 */
+static void right_held(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t mode = wram_get(s, W7F(0x646F));
+  c->a = mode; cmp16(s, mode, 0x0001);
+  if (mode == 0x0001) {
+    lda(s, 6); wram_set(s, W7F(0x646F), 6);
+    jump_to(s, 0x04BB59);
+    return;
+  }
+  clamp(s);
+  lda(s, 0x00C8); obj_set(s, c->x, OBJ_PARTS, 0x00C8);
+  nat_rtl(s);
+}
+
 /* 04:BB06 (jsl, each frame in a level in mouse mode): the pointer moves by
  * the mouse's motion; then, by the row the pointer was on:
  *   the play area: the pointer is an arrow pointing from the leader towards
@@ -282,10 +399,9 @@ static uint16_t direction(Snes *s, uint16_t d) {
  *   the status bar (y >= $A8): the pointer is a hand; on its bottom row (y >=
  *     $BF) it picks the unit type under it (DB $011A); clicks there act on
  *     the leader or enter unit picking (camera mode 2).
- * Frames with a click (the buttons changing), the right button held over the
- * play area, the pointer on the bottom row, or no leader weren't all seen
- * natively in testing: they hand over to the original after the pointer has
- * moved (at 04:BB27). */
+ * Frames with no leader where the original reads it (the arrow, a click on
+ * the middle rows) hand over to the original after the pointer has moved
+ * (at 04:BB27). */
 void kaw_mouse_level(Snes *s) {
   Cpu *c = &s->cpu;
   m16_set(s, 0x1FB6, 2);
@@ -311,13 +427,16 @@ void kaw_mouse_level(Snes *s) {
   nat_call_near(s, 0xC1D9);
   place_pointer(s);
   int row = (y_was & 0x8000) || y_was < 0x00A8 ? 0 : y_was < 0x00BF ? 1 : 2;
-  bool press = m8(s, M_PRESSED) != 0, right = m8(s, M_BUTTONS) & 2;
+  uint16_t pressed = m16(s, M_PRESSED);
+  bool right = m16(s, M_BUTTONS) & 2;
   uint16_t leader = dp_get(s, DP_LEADER);
-  if (press || row == 2 || (row == 0 && (right || leader == 0xFFFF))) {
-    c->pc = 0xBB27;                                        /* (the original goes on) */
+  if ((row == 0 && !right && leader == 0xFFFF) || (row == 1 && (pressed & 3) && leader == 0xFFFF)) {
+    c->pc = 0xBB27;                                        /* (no leader: the original goes on) */
     return;
   }
   if (!(y_was & 0x8000)) nat_setp(s, FLAG_C, row != 0);    /* (cmp #$bf, cmp #$a8) */
+  if (row == 2) { bottom_row(s); return; }
+  if (row == 0 && right) { right_held(s); return; }
   clamp(s);
   if (row == 0) {                                          /* 04:BBF4: the arrow */
     dp_set(s, 0x2B, obj_get(s, leader, OBJ_X));
@@ -333,8 +452,16 @@ void kaw_mouse_level(Snes *s) {
     dp_set(s, 0x08, nat_r16(s, 0x008F77 + k));
     c->x = p;
     obj_set(s, p, OBJ_PARTS, nat_r16(s, 0x008F75 + k));
+    uint16_t to = dp_get(s, 0x08);
+    if ((pressed & 1) && to) {                             /* 04:BC4D: a left click */
+      c->a = to; nat_nz16(s, to);
+      c->x = leader;
+      jump_to(s, 0x040000u | nat_r16(s, 0x000008));        /* jmp ($0008): the command */
+      return;
+    }
   } else {
     obj_set(s, c->x, OBJ_PARTS, 0x0065);                   /* the hand */
+    if (pressed & 3) { status_click(s, leader); return; }
   }
   c->a = 0;                                                /* (no click: and gives 0) */
   nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);

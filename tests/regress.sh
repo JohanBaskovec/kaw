@@ -52,6 +52,8 @@ run frames 300 -N off -n 2400 $start $shots
 # the runs, longest first
 if [ "$mode" != "--quick" ]; then
   for level in $levels; do run busy_on_$level 600 -N on -l $level -n 7000 -R $level $start; done
+  # the SNES Mouse in levels with random input (clicks on every row of the screen)
+  for level in 1 12; do run busy_mouse_$level 600 -N on -l $level -n 5000 -R $level $start -M 1600; done
   for level in 1 14; do run busy_menus_$level 600 -O -l $level -n 7000 -R $((level + 100)) $start; done
 fi
 # 2. verify through the menus: the joypad (Sounds and Army screens, buttons
@@ -62,6 +64,7 @@ menu_click="-m -i 1160:A -i 1164:- -i 1360:DR -i 1380:- -i 1400:A -i 1406:-"
 run verify_menus_1 900 -N verify -n 3200 $menu_pad
 run verify_menus_2 900 -N verify -n 3200 $menu_mouse
 run verify_menus_3 900 -N verify -n 3200 $menu_click
+[ "$mode" != "--quick" ] && run verify_mouse_12 900 -N verify -l 12 -n 5000 -R 12 $start -M 1600
 # the original pause (Start in a level, menus layer off): dims, waits for Start, brightens
 run verify_pause 900 -N verify -l 1 -n 2500 -i 900:S -i 904:- -i 1400:S -i 1404:- -i 1900:S -i 1904:- -i 2200:S -i 2204:-
 # 2. verify on every level (level order: docs/ROM_ANALYSIS.md)
@@ -367,6 +370,12 @@ if [ "$mode" != "--quick" ]; then
     if [ "$rc" != 0 ]; then echo "level $level: busy run (-N on) failed or hung (exit $rc)"; fail=1; fi
     if grep -q escapes "$out/busy_on_$level.out"; then echo "level $level: natives abandoned:"; grep escapes "$out/busy_on_$level.out"; fail=1; fi
   done
+  for level in 1 12; do
+    rc=$(rc_of busy_mouse_$level)
+    if [ "$rc" != 0 ]; then echo "level $level: busy mouse run (-N on) failed or hung (exit $rc)"; fail=1; fi
+    if grep -q escapes "$out/busy_mouse_$level.out"; then echo "level $level: natives abandoned in mouse mode"; fail=1; fi
+  done
+  [ "$(rc_of verify_mouse_12)" = 0 ] || { echo "mouse (level 12): translated code differs from the original (see $out/verify_mouse_12.out)"; fail=1; }
   [ $fail = 0 ] && echo "busy runs (-N on): OK"
   # 4.
   for level in 1 25; do

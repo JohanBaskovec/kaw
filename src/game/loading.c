@@ -832,3 +832,62 @@ void kaw_fade_out_step(Snes *s) {                            /* 0D:E46D (after t
   dp_set(s, DP_BRIGHTNESS, b); nat_nz16(s, b);
   jump_to(s, b ? 0x0DE469 : 0x0DE473);
 }
+
+/* 0D:EB79: a text screen's setup (screen script $0264 first, through
+ * 04:B633 from 0D:EB79, original: its commands wait for frames), split at
+ * its fade-in wait (0D:EC0B, original) and the streaming in 0D:EAEA:
+ * 0D:E1AB, VBlank handler $80A7, VRAM $7C00 cleared (1 K words), the
+ * palette (511 bytes from 08:8000), the text buffer cleared (0E:E75B), a
+ * text (01:F82F the first time, marked by $5422 in 00:012C, then 01:F8D4)
+ * written (0E:E839), uploaded (0D:EC3C), the screen registers (04:B588);
+ * after the fade in, 7E:A000 cleared ($4000 bytes) and the level's graphics
+ * (0D:EAEA, streamed); then 0F:F6E6 unpacked to 7E:2000 and the VBlank
+ * handler $8051 */
+void kaw_text_screen(Snes *s) {                              /* 0D:EB84 (after the script) */
+  Cpu *c = &s->cpu;
+  nat_call_long(s, 0x0DE1AB);
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  dp_set(s, 0x8C, 0);
+  dp_set(s, DP_VBLANK, 0x80A7);
+  nat_w16(s, 0x002116, 0x7C00);
+  for (uint16_t x = 0; x != 0x0800; x += 2) nat_w16(s, 0x002118, 0);
+  c->p |= FLAG_M;                                            /* sep #$20 */
+  nat_w8(s, 0x002121, 0);
+  nat_w8(s, 0x002121, 0);
+  uint8_t v = 0;
+  for (uint16_t x = 0; x != 0x01FF; x++) { v = nat_r8(s, 0x088000u + x); nat_w8(s, 0x002122, v); }
+  c->a = v;                                                  /* (B = 0 from lda #0) */
+  c->x = 0x01FF;
+  nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  nat_call_long(s, 0x0EE75B);
+  c->a = nat_r16(s, 0x00012C);
+  bool again = c->a == 0x5422;
+  nat_setp(s, FLAG_C, c->a >= 0x5422); nat_nz16(s, (uint16_t)(c->a - 0x5422));
+  dp_set(s, 0x0C, again ? 0xF8D4 : 0xF82F);
+  dp_set(s, 0x0E, 0x0001);
+  c->a = 0x0002; dp_set(s, 0x08, 2); dp_set(s, 0x0A, 2); nat_nz16(s, 2);
+  nat_call_long(s, 0x0EE839);
+  if (!again) { c->a = 0x5422; nat_w16(s, 0x00012C, c->a); nat_nz16(s, c->a); }
+  nat_call_long(s, 0x0DEC3C);
+  nat_call_long(s, 0x04B588);
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  jump_to(s, 0x0DEC0B);
+}
+void kaw_text_screen_fade(Snes *s) {                         /* 0D:EC0F (after the wait) */
+  Cpu *c = &s->cpu;
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  c->a = (uint16_t)(dp_get(s, DP_BRIGHTNESS) + 1); dp_set(s, DP_BRIGHTNESS, c->a);
+  nat_setp(s, FLAG_C, c->a >= 0x000F); nat_nz16(s, (uint16_t)(c->a - 0x000F));
+  if (c->a != 0x000F) { jump_to(s, 0x0DEC0B); return; }
+  c->a = 0;
+  for (uint32_t x = 0; x < 0x4000; x += 2) wram_set(s, 0xA000u + x, 0);
+  c->x = 0x4000;
+  nat_setp(s, FLAG_C, true); nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);
+  jump_to(s, 0x0DEC2E);                                      /* jsl $0deaea (streams) */
+}
+void kaw_text_screen_end(Snes *s) {                          /* 0D:EC32 (after the streaming) */
+  nat_call_long(s, 0x0DEB5C);
+  s->cpu.a = 0x8051; dp_set(s, DP_VBLANK, 0x8051); nat_nz16(s, 0x8051);
+  nat_rtl(s);
+}
