@@ -77,6 +77,45 @@ void kaw_mouse_read(Snes *s) {
   nat_rtl(s);
 }
 
+/* 04:C1D9 (jsr, from 04:C15C on the mouse's first frame): set the mouse's
+ * speed to $1FB6: while the mouse is there ($1FB3), up to 16 times: a read
+ * with the latch held (the mouse steps its speed), then a fresh latch, 10
+ * bits skipped and the 2 speed bits into $1FB7; done when they match. Not
+ * there, or no match: $1FB7 = $80. php / plp; sep #$30 leaves X and Y's high
+ * bytes 0. */
+void kaw_mouse_speed(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint8_t p0 = c->p;
+  c->p |= FLAG_M | FLAG_X;                                 /* sep #$30 */
+  c->x &= 0x00FF; c->y &= 0x00FF;
+  uint8_t a = m8(s, 0x1FB3);
+  bool done = false;
+  if (a) {
+    m8_set(s, 0x1FB2, 0x10);
+    do {
+      nat_w8(s, 0x004016, 0x01);                           /* C1E6 */
+      nat_r8(s, 0x004016);
+      nat_w8(s, 0x004016, 0x00);
+      nat_w8(s, 0x004016, 0x01);
+      nat_w8(s, 0x004016, 0x00);
+      m8_set(s, 0x1FB7, 0x00);
+      for (int i = 0; i < 10; i++) nat_r8(s, 0x004016);
+      c->y = 0;
+      for (int i = 0; i < 2; i++) {
+        bool carry = nat_r8(s, 0x004016) & 1;              /* lda $4016 ; lsr ; rol $1fb7 */
+        rol8(s, 0x1FB7, carry);
+      }
+      a = m8(s, 0x1FB7);
+      if (a == m8(s, 0x1FB6)) { done = true; break; }
+      m8_set(s, 0x1FB2, (uint8_t)(m8(s, 0x1FB2) - 1));
+    } while (m8(s, 0x1FB2));
+  }
+  if (!done) { a = 0x80; m8_set(s, 0x1FB7, 0x80); }
+  c->a = (uint16_t)((c->a & 0xFF00) | a);
+  c->p = p0;                                               /* plp */
+  nat_rts(s);
+}
+
 /* 04:BD64 (jsr): the motion counts as signed numbers: dp $08 = x, $0A = y */
 static void motion(Snes *s) {
   Cpu *c = &s->cpu;

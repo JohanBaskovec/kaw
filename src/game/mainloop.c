@@ -507,3 +507,35 @@ void kaw_boot_init(Snes *s) {
   c->p = (uint8_t)((c->p & ~(FLAG_M | FLAG_X | FLAG_N)) | FLAG_Z | FLAG_C);   /* rep #$30; cpx: C; inx: Z */
   nat_rtl(s);
 }
+
+/* 0E:81B4: the gameplay loop's start: the cutscene script's state, 7F:63B1,
+ * 00:0023, dp $AC / $AE / $B0 / $DC and 7F:6567 cleared; the status bar's
+ * unit type 1 ($011A, 00:0799); the leader's object (dp $E4) state 4, $3C =
+ * $F1; the level's music to the sound CPU ($2140: 0B:D9C0 + level - 1 when
+ * 7F:65E7 is set; else music 1, handed to the original: never seen);
+ * brightness 0; then the loop (0E:8219) */
+void kaw_gameplay_start(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
+  op_lda(r, 0x0000);
+  nat_w16(s, 0x7F65FB, 0); nat_w16(s, 0x7F6575, 0); nat_w16(s, 0x7F6577, 0);
+  nat_w16(s, 0x7F63B1, 0); nat_w16(s, 0x000023, 0);
+  wr_dp(r, 0xAC, 0); wr_dp(r, 0xAE, 0); wr_dp(r, 0xB0, 0); wr_dp(r, 0xDC, 0);
+  op_lda(r, 0x0000); nat_w16(s, 0x7F6567, 0);
+  op_lda(r, 0x0001); wr_abs(r, 0x011A, 0, r->a); nat_w16(s, 0x000799, r->a);
+  op_ldx(r, rd_dp(r, 0xE4));
+  op_lda(r, 0x0004); wr_f(r, r->x, OBJ_STATE, r->a);
+  op_lda(r, 0x00F1); wr_f(r, r->x, OBJ_LAYER, r->a);
+  op_lda(r, nat_r16(s, 0x7F65E7));
+  if (f_z(r)) { regs_leave(r); jump_to(s, 0x0E8209); return; }   /* (music 1: never seen, original) */
+  s->cpu.p |= FLAG_M;                                        /* sep #$20 ; rep #$10 */
+  op_ldx(r, (uint16_t)(rd_dp(r, DP_LEVEL) - 1));             /* ldx $fe ; dex */
+  uint8_t v = nat_r8(s, (0x0BD9C0u + r->x) & 0xFFFFFF);
+  r->a = (uint16_t)((r->a & 0xFF00) | v); nat_nz8(s, v);
+  nat_w8(s, 0x002140, (uint8_t)r->a);
+  s->cpu.p &= (uint8_t)~FLAG_M;                              /* rep #$20 */
+  wr_dp(r, DP_BRIGHTNESS, 0);
+  wr_dp(r, DP_VBLANK_COUNT, 0);
+  regs_leave(r);
+  jump_to(s, 0x0E8219);
+}

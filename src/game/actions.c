@@ -2180,3 +2180,97 @@ void kaw_spell_cloud_step(Snes *s) {
   regs_leave(r);
   jump_to(s, 0x0E877D);
 }
+
+/* the caster's states after a spell (state handlers, X = the caster; set by
+ * kaw_cast_start). 0E:957B: $1E counts down (from $3C); then it's put back
+ * at the tent, dp $E6 / $E8 (0E:B286 drops it there), $2E = $0E8B, $32 = $20, for $1E =
+ * $1E frames (0E:95B6), then $2E = 0 for $32 frames (0E:95CF), then it
+ * walks again (0E:A1F0, target $8000). An enemy caster (state bit 0) would
+ * be freed instead (0E:958B, never seen: original). */
+static bool count_down(Regs *r) {                            /* dec $1e,x: false while not below 0 */
+  uint16_t n = (uint16_t)(rd_f(r, r->x, OBJ_COUNTER) - 1);
+  wr_f(r, r->x, OBJ_COUNTER, n); nat_nz16(r->s, n);
+  return f_n(r);
+}
+void kaw_cast_after(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  count_down(r);
+  op_lda(r, rd_f(r, r->x, OBJ_COUNTER));
+  if (f_n(r)) {
+    op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0001);
+    if (!f_z(r)) { regs_leave(r); jump_to(s, 0x0E958B); return; }
+    op_lda(r, 0x0E8B); wr_f(r, r->x, 0x2E, r->a);            /* 9594 */
+    op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
+    op_lda(r, 0x95B6); wr_f(r, r->x, OBJ_HANDLER, r->a);
+    op_lda(r, 0x001E); wr_f(r, r->x, OBJ_COUNTER, r->a);
+    op_lda(r, rd_dp(r, 0xE6)); wr_f(r, r->x, OBJ_X, r->a);
+    op_lda(r, rd_dp(r, 0xE8)); wr_f(r, r->x, OBJ_Y, r->a);
+    call_near(r, 0xB286);
+  }
+  regs_leave(r);
+  jump_to(s, 0x0E877D);
+}
+void kaw_cast_appear(Snes *s) {                              /* 0E:95B6 */
+  Regs rr = regs_enter(s), *r = &rr;
+  if (count_down(r)) {
+    op_lda(r, 0x0000); wr_f(r, r->x, 0x2E, r->a);
+    op_lda(r, 0x0032); wr_f(r, r->x, OBJ_COUNTER, r->a);
+    op_lda(r, 0x95CF); wr_f(r, r->x, OBJ_HANDLER, r->a);
+  }
+  regs_leave(r);
+  jump_to(s, 0x0E877D);
+}
+void kaw_cast_resume(Snes *s) {                              /* 0E:95CF */
+  Regs rr = regs_enter(s), *r = &rr;
+  if (count_down(r)) {
+    op_lda(r, 0x8000); wr_f(r, r->x, OBJ_TARGET, r->a);
+    op_lda(r, 0xA1F0); wr_f(r, r->x, OBJ_HANDLER, r->a);
+  }
+  regs_leave(r);
+  jump_to(s, 0x0E877D);
+}
+
+/* 0E:D4E4 (an action in every class's table at 00:8694, X = the unit; also
+ * from 0E:DEA0): back to the tent (home.c). B held (dp $F8 bit 15). A unit
+ * being made (handler 0E:87F5) just gets $0E bit 7 and no target; one with
+ * no target ($FFFF) or $8000 is left as it is; otherwise its target and
+ * secondary handler go, $0A / $0C / $2E / $32 cleared, walking ($0E bit 1,
+ * $10 bit 5 cleared, $0E bit 7 set), facing and heading for dp $E6's x
+ * (the tent; x speed $91D5 right, -1 + $6E2B left, fractions), $1E = $7F.
+ * A builder on the ram (secondary handler 0E:DD7D / DE40): its troop's ram
+ * units go in (0E:D56E, kaw_ram_troop_home). */
+void kaw_action_home(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, rd_dp(r, DP_JOY_HELD)); op_ora(r, 0x8000); wr_dp(r, DP_JOY_HELD, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_HANDLER)); op_cmp(r, 0x87F5);
+  if (f_z(r)) {
+    op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_ora(r, 0x0080); wr_f(r, r->x, OBJ_MOVE, r->a);
+    op_lda(r, 0xFFFF); wr_f(r, r->x, OBJ_TARGET, r->a);
+    regs_leave(r); nat_rts(s); return;
+  }
+  op_lda(r, rd_f(r, r->x, OBJ_TARGET)); op_cmp(r, 0xFFFF);   /* D4FF */
+  if (f_z(r)) { regs_leave(r); nat_rts(s); return; }
+  op_cmp(r, 0x8000);
+  if (f_z(r)) { regs_leave(r); nat_rts(s); return; }
+  op_lda(r, rd_f(r, r->x, OBJ_HANDLER2)); op_cmp(r, 0xDD7D);
+  if (!f_z(r)) op_cmp(r, 0xDE40);
+  if (f_z(r)) { regs_leave(r); jump_to(s, 0x0ED56E); return; }
+  op_lda(r, 0xFFFF); wr_f(r, r->x, OBJ_TARGET, r->a);
+  op_lda(r, 0x877D); wr_f(r, r->x, OBJ_HANDLER2, r->a);
+  wr_f(r, r->x, 0x0A, 0); wr_f(r, r->x, 0x0C, 0); wr_f(r, r->x, 0x2E, 0); wr_f(r, r->x, OBJ_DRAW, 0);
+  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0xFFFD); op_ora(r, 0x0080); wr_f(r, r->x, OBJ_MOVE, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_TILE)); op_and(r, 0xFFDF); wr_f(r, r->x, OBJ_TILE, r->a);
+  op_lda(r, rd_dp(r, 0xE6)); op_cmp(r, rd_f(r, r->x, OBJ_X)); /* D540 */
+  if (!f_c(r)) {
+    op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xBFFF); wr_f(r, r->x, OBJ_ATTR, r->a);
+    op_lda(r, 0x6E2B); wr_f(r, r->x, OBJ_VX_FRAC, r->a);
+    op_lda(r, 0xFFFF); wr_f(r, r->x, OBJ_VX, r->a);
+  } else {
+    op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_ora(r, 0x4000); wr_f(r, r->x, OBJ_ATTR, r->a);
+    op_lda(r, 0x91D5); wr_f(r, r->x, OBJ_VX_FRAC, r->a);
+    wr_f(r, r->x, OBJ_VX, 0);
+  }
+  op_lda(r, 0x007F); wr_f(r, r->x, OBJ_COUNTER, r->a);
+  regs_leave(r);
+  nat_rts(s);
+}

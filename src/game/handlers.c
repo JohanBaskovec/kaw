@@ -451,8 +451,35 @@ static void ropes(Regs *r) {
   op_lda(r, rd_abs(r, 0x0000, r->y)); op_and(r, 0x03FF);
   op_cmp(r, 0x0294);
   if (!f_z(r)) { op_cmp(r, 0x0295); if (!f_z(r)) return; }
-  /* A66C: both tiles a rope -> grab it (never seen in play yet: original) */
-  jsr_keep(r, 0xA66C);
+  /* A66C: both tiles a rope (attribute bit 9) -> grab it, unless pushed
+   * back (secondary handler 8E15 / 8E43); facing as its target */
+  for (int i = 0; i < 2; i++) {
+    if (i) {
+      op_lda(r, rd_abs(r, 0x0002, r->y)); op_and(r, 0x03FF);
+      op_cmp(r, 0x0294);
+      if (!f_z(r)) { op_cmp(r, 0x0295); if (!f_z(r)) return; }
+    }
+    uint16_t y = r->y; op_asl(r); op_tay(r); op_lda(r, rd_abs(r, 0xE100, r->y)); op_ldy(r, y);
+    op_and(r, 0x0200);
+    if (f_z(r)) return;
+  }
+  lda_f(r, OBJ_HANDLER2); op_cmp(r, 0x8E15);                    /* A694 */
+  if (f_z(r)) return;
+  op_cmp(r, 0x8E43);
+  if (f_z(r)) return;
+  lda_f(r, OBJ_TARGET);
+  if (!f_z(r)) {
+    op_tax(r);
+    lda_f(r, OBJ_ATTR); op_and(r, 0x4000); wr_dp(r, 0x08, r->a);
+    ldx_obj(r);
+    lda_f(r, OBJ_ATTR); op_and(r, 0xBFFF); op_ora(r, rd_dp(r, 0x08)); sta_f(r, OBJ_ATTR);
+  }
+  ora_f(r, OBJ_MOVE, 0x0802);                                   /* A6B7 */
+  ora_f(r, OBJ_TILE, 0x0020);
+  op_lda(r, 0x0020); sta_f(r, 0x32);
+  op_lda(r, 0xA703); sta_f(r, OBJ_HANDLER2);
+  op_lda(r, 0x8778); sta_f(r, OBJ_HANDLER);
+  op_lda(r, 0x0120); sta_f(r, OBJ_COUNTER);
 }
 
 /* 0E:A1F0  Walking unit: animation, decisions, path following, movement,
@@ -856,4 +883,218 @@ void kaw_grid_walk(Snes *s) {
   move(r);                                                      /* F365 */
   regs_leave(r);
   nat_rtl(s);
+}
+
+/* 0E:A993 (secondary handler, X = the unit; set by start_push above): a
+ * unit at a snake pipe's mouth waits, halted, for its troop: when its unit
+ * type has one unit left (W $0729), or the troop's next unit stands at its
+ * place, walking (0E:AA1F: dp $0A = it), or its $1E runs out, it goes in
+ * (0E:AA7F); that next unit then waits the same way ($120 frames). */
+void kaw_pipe_wait(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  lda_f(r, OBJ_X); wr_dp(r, 0x45, r->a);
+  lda_f(r, OBJ_Y); wr_dp(r, 0x47, r->a);
+  ora_f(r, OBJ_MOVE, 0x0082);
+  ora_f(r, OBJ_TILE, 0x0020);
+  lda_f(r, OBJ_UNIT); op_and(r, 0x00FF); op_tay(r);
+  wr_dp(r, 0x0A, 0);
+  op_lda(r, rd_abs(r, W_TROOP_COUNT, r->y)); op_cmp(r, 0x0001);
+  bool go = f_z(r);
+  if (!go) {
+    lda_f(r, OBJ_UNIT); op_and(r, 0xFF00);
+    r->a = (uint16_t)((r->a >> 8) | (r->a << 8)); nat_nz8(s, (uint8_t)r->a);   /* xba */
+    wr_dp(r, 0x08, r->a);
+    call_near(r, 0xAA1F);
+    go = !f_z(r);
+    if (!go) {
+      uint16_t n = (uint16_t)(rd_f(r, r->x, OBJ_COUNTER) - 1);   /* dec $1e,x */
+      wr_f(r, r->x, OBJ_COUNTER, n); nat_nz16(s, n);
+      go = f_n(r);
+    }
+  }
+  if (go) {
+    op_lda(r, 0xAA7F); sta_f(r, OBJ_HANDLER2);               /* A9CA */
+    op_lda(r, rd_dp(r, 0x0A));
+    if (!f_z(r)) {
+      op_tax(r);
+      op_lda(r, 0xA993); sta_f(r, OBJ_HANDLER2);
+      ora_f(r, OBJ_MOVE, 0x0082);
+      stz_f(r, OBJ_COLLIDE);
+      ora_f(r, OBJ_TILE, 0x0020);
+      op_lda(r, 0x0120); sta_f(r, OBJ_COUNTER);
+    }
+    ldx_obj(r);
+  }
+  leave_to(r, 0x877D);
+}
+
+/* 0E:AA7F (secondary handler, X = the unit): into the pipe: the mouth at
+ * (x - 4, y) is looked up among the level's pipes (0E:AAA8: 7F:6609 / 6649
+ * the mouths, 7F:6689 / 66C9 where they lead, 7F:655B of them) and the unit
+ * is put at that end, x + 4, fractions cleared; then 0E:AADB */
+void kaw_pipe_enter(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  lda_f(r, OBJ_X); op_sec(r); op_sbc(r, 0x0004); wr_dp(r, 0x45, r->a);
+  lda_f(r, OBJ_Y); wr_dp(r, 0x47, r->a);
+  wr_dp(r, 0x08, 0);                                         /* AAA8 */
+  op_ldx(r, 0x0000);
+  for (;;) {
+    op_lda(r, rd_long(r, 0x7F6609, r->x)); op_cmp(r, rd_dp(r, 0x45));
+    if (f_z(r)) {
+      op_lda(r, rd_long(r, 0x7F6649, r->x)); op_cmp(r, rd_dp(r, 0x47));
+      if (f_z(r)) {
+        op_lda(r, rd_long(r, 0x7F6689, r->x)); wr_dp(r, 0x45, r->a);
+        op_lda(r, rd_long(r, 0x7F66C9, r->x)); wr_dp(r, 0x47, r->a);
+        break;
+      }
+    }
+    op_ldx(r, (uint16_t)(r->x + 2));
+    op_inc_dp(r, 0x08);
+    op_lda(r, rd_dp(r, 0x08)); op_cmp(r, nat_r16(s, 0x7F655B));
+    if (f_z(r)) break;
+  }
+  op_ldx(r, rd_dp(r, 0x59));
+  op_lda(r, rd_dp(r, 0x45)); op_clc(r); op_adc(r, 0x0004); sta_f(r, OBJ_X);
+  op_lda(r, nat_r16(s, 0x000047)); sta_f(r, OBJ_Y);
+  stz_f(r, OBJ_X + 2);
+  stz_f(r, OBJ_Y + 2);
+  op_lda(r, 0xAADB); sta_f(r, OBJ_HANDLER2);
+  leave_to(r, 0x877D);
+}
+
+/* 0E:AADB (secondary handler, X = the unit): out of the pipe: walking again
+ * (bits of $0E, $10 cleared), $38 = 1, no secondary handler */
+void kaw_pipe_leave(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  and_f(r, OBJ_MOVE, 0x3F7D);
+  and_f(r, OBJ_TILE, 0xFFDF);
+  op_lda(r, 0x0001); sta_f(r, OBJ_COLLIDE);
+  op_lda(r, 0x877D); sta_f(r, OBJ_HANDLER2);
+  leave_to(r, 0x877D);
+}
+
+/* 0E:A703 (secondary handler, X = the unit; set by ropes() above): a unit
+ * at a rope waits, halted, for its troop, as at a pipe (kaw_pipe_wait): then
+ * it climbs (state handler 0E:A786, x on the tile's edge, its direction
+ * from its facing, 0E:A8DB: $0A = 2 facing left, else 3) and the troop's
+ * next unit, if one stands at its place, waits the same way, facing as it */
+void kaw_rope_wait(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  lda_f(r, OBJ_X); wr_dp(r, 0x45, r->a);
+  lda_f(r, OBJ_Y); wr_dp(r, 0x47, r->a);
+  ora_f(r, OBJ_MOVE, 0x0802);
+  wr_dp(r, 0x0A, 0);
+  lda_f(r, OBJ_UNIT); op_and(r, 0x00FF); op_tay(r);
+  op_lda(r, rd_abs(r, W_TROOP_COUNT, r->y)); op_cmp(r, 0x0001);
+  bool go = f_z(r);
+  if (!go) {
+    lda_f(r, OBJ_UNIT); op_and(r, 0xFF00);
+    r->a = (uint16_t)((r->a >> 8) | (r->a << 8)); nat_nz8(s, (uint8_t)r->a);   /* xba */
+    wr_dp(r, 0x08, r->a);
+    call_near(r, 0xAA1F);
+    go = !f_z(r);
+    if (!go) {
+      uint16_t n = (uint16_t)(rd_f(r, r->x, OBJ_COUNTER) - 1);   /* dec $1e,x */
+      wr_f(r, r->x, OBJ_COUNTER, n); nat_nz16(s, n);
+      if (!f_n(r)) { leave_to(r, 0x877D); return; }
+    }
+  }
+  op_lda(r, 0xA786); sta_f(r, OBJ_HANDLER);                  /* A733 */
+  op_lda(r, 0x877D); sta_f(r, OBJ_HANDLER2);
+  lda_f(r, OBJ_X); op_and(r, 0xFFF8); sta_f(r, OBJ_X);
+  op_lda(r, 0x0E8B); sta_f(r, 0x2E);
+  op_lda(r, 0x0020); sta_f(r, OBJ_DRAW);
+  lda_f(r, OBJ_ATTR); op_and(r, 0x4000); wr_dp(r, 0x08, r->a);
+  lda_f(r, OBJ_ATTR); op_and(r, 0x4000);                     /* A8DB */
+  op_lda(r, f_z(r) ? 0x0003 : 0x0002); sta_f(r, 0x0A);
+  op_lda(r, rd_dp(r, 0x0A));
+  if (!f_z(r)) {
+    op_tax(r);
+    op_lda(r, 0xA703); sta_f(r, OBJ_HANDLER2);
+    op_lda(r, 0x8778); sta_f(r, OBJ_HANDLER);
+    op_lda(r, 0x0020); sta_f(r, OBJ_DRAW);
+    ora_f(r, OBJ_MOVE, 0x0802);
+    lda_f(r, OBJ_ATTR); op_and(r, 0xBFFF); op_ora(r, rd_dp(r, 0x08)); sta_f(r, OBJ_ATTR);
+    op_lda(r, 0x0120); sta_f(r, OBJ_COUNTER);
+  }
+  ldx_obj(r);
+  leave_to(r, 0x877D);
+}
+
+/* 0E:A82E (X = the unit, on a tile corner): a rope's corner tile under it
+ * ($2B8, $2BD to its right, $304 below, $307 below right) turns it: its new
+ * direction ($0A) from 0E:A889 by the corner and its old direction */
+static void rope_turn(Regs *r) {
+  jsr_keep(r, TILE_ADDR);
+  static const struct { uint16_t off, tile, idx; } c[4] = {
+    { 0x0000, 0x02B8, 0x00 }, { 0x0002, 0x02BD, 0x08 }, { 0x0200, 0x0304, 0x10 }, { 0x0202, 0x0307, 0x18 },
+  };
+  int i;
+  for (i = 0; i < 4; i++) {
+    op_lda(r, rd_abs(r, c[i].off, r->y)); op_and(r, 0x43FF); op_cmp(r, c[i].tile);
+    if (f_z(r)) break;
+  }
+  if (i == 4) return;
+  op_lda(r, c[i].idx);                                        /* A876 */
+  op_clc(r); op_adc(r, rd_f(r, r->x, 0x0A)); op_adc(r, rd_f(r, r->x, 0x0A));
+  op_tax(r);
+  op_lda(r, rd_long(r, 0x0EA889, r->x)); wr_dp(r, 0x08, r->a);
+  ldx_obj(r);
+  op_lda(r, rd_dp(r, 0x08)); sta_f(r, 0x0A);
+}
+
+/* 0E:A7A0: a rope's end: tiles $296 / $295 (with bits $4000) under it ->
+ * walking again (0E:A1F0) facing right, x speed -1 + $6E2B (fraction), not
+ * waiting, $32 = $30, no secondary handler, $0A and $2E cleared. Returns
+ * false where the other end's case (tiles $295 / $296: facing left, never
+ * seen in testing) is handed to the original (0E:A7EE), its jsr's return
+ * address pushed. */
+static bool rope_end(Regs *r) {
+  ldx_obj(r);
+  jsr_keep(r, TILE_ADDR);
+  op_lda(r, rd_abs(r, 0x0000, r->y)); op_and(r, 0x43FF); op_cmp(r, 0x4296);
+  if (f_z(r)) {
+    op_lda(r, rd_abs(r, 0x0002, r->y)); op_and(r, 0x43FF); op_cmp(r, 0x4295);
+  }
+  if (!f_z(r)) {
+    op_cmp(r, 0x0295);                                        /* A7EE (A as left by the test above) */
+    if (!f_z(r)) return true;
+    op_push16(r, 0xA79C);                                     /* (jsr $a7a0 from A79A) */
+    leave_to(r, 0xA7F3);
+    return false;
+  }
+  op_lda(r, 0xA1F0); sta_f(r, OBJ_HANDLER);
+  and_f(r, OBJ_ATTR, 0xBFFF);
+  and_f(r, OBJ_MOVE, 0xF7FD);
+  and_f(r, OBJ_TILE, 0xFFDF);
+  op_lda(r, 0x0030); sta_f(r, OBJ_DRAW);
+  op_lda(r, 0x877D); sta_f(r, OBJ_HANDLER2);
+  op_lda(r, 0x6E2B); sta_f(r, OBJ_VX_FRAC);
+  op_lda(r, 0xFFFF); sta_f(r, OBJ_VX);
+  stz_f(r, 0x0A);
+  stz_f(r, 0x2E);
+  return true;
+}
+
+/* 0E:A786 (state handler, X = the unit): climbing a rope: 4 pixels a frame
+ * in its direction ($0A, 0E:A8A9: up, down, right, left from 0E:A8CB); on a
+ * tile corner, the corner tiles turn it (rope_turn) and the rope's end
+ * lets it walk off (rope_end) */
+void kaw_rope_climb(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  lda_f(r, 0x0A); op_asl(r); op_asl(r); op_tax(r);           /* A8A9 */
+  op_lda(r, rd_long(r, 0x0EA8CB, r->x)); wr_dp(r, 0x45, r->a);
+  op_lda(r, rd_long(r, 0x0EA8CD, r->x)); wr_dp(r, 0x47, r->a);
+  ldx_obj(r);
+  lda_f(r, OBJ_X); op_clc(r); op_adc(r, rd_dp(r, 0x45)); sta_f(r, OBJ_X);
+  lda_f(r, OBJ_Y); op_clc(r); op_adc(r, rd_dp(r, 0x47)); sta_f(r, OBJ_Y);
+  lda_f(r, OBJ_X); op_and(r, 0x0007);
+  if (f_z(r)) {
+    lda_f(r, OBJ_Y); op_and(r, 0x0007);
+    if (f_z(r)) {
+      rope_turn(r);
+      if (!rope_end(r)) return;
+    }
+  }
+  leave_to(r, 0x877D);
 }

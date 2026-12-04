@@ -595,6 +595,41 @@ static bool pair_cfee(Regs *r) {
  * (the caller returns from 0E:C107: the handler's rts, then jmp $c22e ;
  * rts ; rtl, or plx ; rts ; rtl, leave the registers and flags alone); 2
  * when it handed over to the original (PC set). */
+/* 0E:C7A2: an object of type $1F ($79 after a swap) and another ($7B):
+ * standing still, it starts rolling the way the other faces (x speed 1 or
+ * -1, $1E = 0); rolling faster than 1, it costs the other 10 health
+ * (0E:AFE7, its hit animation 0E:85A8). The other protected (state bit 2:
+ * $79 bounces up) or dying (health 0 or less: 0E:C80B) hands over to the
+ * original (never seen). */
+static bool pair_roller(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x26)); op_cmp(r, 0x001F);
+  if (!f_z(r)) jsr_keep(r, 0xC24A);
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_ATTR)); wr_dp(r, 0x0A, r->a);
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_VX));
+  if (f_z(r)) {
+    op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0x4000);
+    op_lda(r, f_z(r) ? 0xFFFF : 0x0001); wr_dp(r, 0x08, r->a);
+    op_ldx(r, rd_dp(r, DP_COLL_A));
+    wr_f(r, r->x, OBJ_VX_FRAC, 0);
+    op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, OBJ_VX, r->a);
+    wr_f(r, r->x, OBJ_COUNTER, 0);
+    return true;
+  }
+  op_cmp(r, 0x0001);                                           /* C7DB */
+  if (f_z(r)) return true;
+  op_cmp(r, 0xFFFF);
+  if (f_z(r)) return true;
+  op_ldx(r, rd_dp(r, DP_COLL_B));
+  op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0004);
+  if (!f_z(r)) { regs_leave(r); r->s->cpu.pc = 0xC801; return false; }
+  op_lda(r, rd_f(r, r->x, OBJ_COUNTDOWN)); op_sec(r); op_sbc(r, 0x000A);
+  if (f_z(r) || f_n(r)) { regs_leave(r); r->s->cpu.pc = 0xC80B; return false; }
+  wr_f(r, r->x, OBJ_COUNTDOWN, r->a);
+  jsr_keep(r, 0xAFE7);
+  jsr_keep(r, 0x85A8);
+  return true;
+}
+
 int kaw_pair_run(Regs *r, uint16_t h) {
   bool done;
   switch (h) {
@@ -607,6 +642,7 @@ int kaw_pair_run(Regs *r, uint16_t h) {
     case 0xC5E7: done = pair_pick_up(r); break;
     case 0xC6C5: done = pair_hit3(r); break;
     case 0xC816: done = pair_treasure(r); break;
+    case 0xC7A2: done = pair_roller(r); break;
     case 0xCD7C: done = pair_cd7c(r); break;
     case 0xCE6F: done = pair_ce6f(r); break;
     case 0xCEC8: done = pair_cec8(r); break;
