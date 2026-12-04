@@ -364,3 +364,45 @@ void kaw_tile_addr_left(Snes *s) {
   regs_leave(r);
   nat_rtl(s);
 }
+
+/* 04:B407 (jsr, a cutscene script's step): clear the text buffer, 7E:F368
+ * (2 KB) */
+void kaw_text_buffer_clear(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, 0x0000); op_ldx(r, 0x0000);
+  do {
+    nat_w16(s, (0x7EF368u + r->x) & 0xFFFFFF, r->a);
+    op_ldx(r, (uint16_t)(r->x + 2));
+    op_cmp_v(r, r->x, 0x0800);                               /* (cpx) */
+  } while (!f_z(r));
+  regs_leave(r);
+  nat_rts(s);
+}
+
+/* 04:B5B7 (jsl, from 04:B43A: a cutscene screen's start): 7F:5268-526F
+ * cleared, NMI on, three indirect HDMA channels set up (1: brightness
+ * $2100 from 7F:65CF; 4: BG2 x scroll from 00:8D68; 5: BG2 y scroll from
+ * 00:0067, data in bank 02); then the VBlank wait (04:B623), after which
+ * the original turns channels 1, 4 and 5 on. */
+void kaw_cutscene_hdma(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
+  op_lda(r, 0x0000);
+  for (uint32_t a = 0x7F5268; a <= 0x7F526E; a += 2) nat_w16(s, a, r->a);
+  s->cpu.p |= FLAG_M;                                        /* sep #$20 */
+  static const struct { uint16_t reg; uint8_t v; } w[] = {
+    { 0x4200, 0x81 }, { 0x4310, 0x40 }, { 0x4311, 0x00 }, { 0x4314, 0x7F }, { 0x4317, 0x7F },
+    { 0x4340, 0x42 }, { 0x4341, 0x0F }, { 0x4344, 0x00 }, { 0x4347, 0x00 },
+    { 0x4350, 0x42 }, { 0x4351, 0x10 }, { 0x4354, 0x00 }, { 0x4357, 0x02 },
+  };
+  for (unsigned i = 0; i < sizeof w / sizeof w[0]; i++) {
+    nat_w8(s, w[i].reg, w[i].v);
+    if (w[i].reg == 0x4311) { op_ldx(r, 0x65CF); nat_w16(s, 0x4312, r->x); }
+    if (w[i].reg == 0x4341) { op_ldx(r, 0x8D68); nat_w16(s, 0x4342, r->x); }
+    if (w[i].reg == 0x4351) { op_ldx(r, 0x0067); nat_w16(s, 0x4352, r->x); }
+  }
+  r->a = 0x0002; nat_nz8(s, 0x02);                           /* (lda #$02: the last one) */
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
+  regs_leave(r);
+  jump_to(s, 0x04B623);
+}

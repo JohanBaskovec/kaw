@@ -1986,8 +1986,10 @@ void kaw_cast_14(Snes *s) { cast_box(s, 0x000E, false); }   /* 0E:9894 */
 void kaw_cast_16(Snes *s) { cast_box(s, 0x0010, false); }   /* 0E:990C */
 void kaw_cast_18(Snes *s) { cast_box(s, 0x0012, false); }   /* 0E:98E6 */
 
-/* 0E:9ADB (spell 2's routine, from 0E:9A66's jmp ($00e0)): strengthen the
- * player's units on screen. 0E:9AE9 with dp $0E = 0 (the side: W $07A3; the
+/* 0E:9AE9 (jsr, from the spells' routines, dp $0E = the side, dp $45 =
+ * the effect's index in 00:8746): the units on screen get an effect. Used
+ * by 0E:9ADB (spell 2's routine, from 0E:9A66's jmp ($00e0)), which
+ * strengthens the player's units on screen: 0E:9AE9 with dp $0E = 0 (the side: W $07A3; the
  * player's units have state bit 0 clear, enemies set) and dp $45 = 2: every
  * object from the last in the list (dp $5F) down to the second, of kind 1 (a
  * unit), on that side (state bit 0), with a type (not $FFFF), within 2
@@ -1997,15 +1999,26 @@ void kaw_cast_18(Snes *s) { cast_box(s, 0x0012, false); }   /* 0E:98E6 */
  * sets its $3A to twice its type's + 2 (7E:F318). Spell 4 (0E:9AC4, effect
  * 9B5B, original) is the same with state bit 2 for 1200 steps: no damage
  * taken (0E:C271, 0E:C7E7) and health kept at half its type's full at least. */
-void kaw_spell_strength(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  op_lda(r, 0x0000); wr_dp(r, 0x0E, r->a);
-  if (rd_abs(r, 0x8748, 0) != 0x9B71) {                       /* (another table: original) */
-    regs_leave(r);
-    jump_to(s, 0x0E9AE0);
-    return;
-  }
-  op_lda(r, 0x0002); wr_dp(r, 0x45, r->a);
+static void spell_effect_strength(Regs *r) {                  /* 0E:9B71 */
+  op_ldx(r, rd_dp(r, 0x0A));
+  op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_ora(r, 0x0002); wr_f(r, r->x, OBJ_STATE, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_LAYER)); op_and(r, 0x0001); op_ora(r, 0x04B0);
+  wr_f(r, r->x, OBJ_LAYER, r->a);
+}
+/* 0E:995C (spell 0's effect): full health (7E:F2F0 by its type), state bit
+ * 2 (no damage) for 4 steps */
+static void spell_effect_heal(Regs *r) {
+  op_ldx(r, rd_dp(r, 0x0A));
+  op_push16(r, r->x);
+  op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_tax(r);
+  op_lda(r, rd_long(r, 0x7EF2F0, r->x));
+  op_ldx(r, op_pull16(r));
+  wr_f(r, r->x, OBJ_COUNTDOWN, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_ora(r, 0x0004); wr_f(r, r->x, OBJ_STATE, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_LAYER)); op_and(r, 0x0001); op_ora(r, 0x0008);
+  wr_f(r, r->x, OBJ_LAYER, r->a);
+}
+static void spell_units(Regs *r, void (*effect)(Regs *)) {
   op_lda(r, rd_dp(r, 0x0E)); wr_abs(r, 0x07A3, 0, r->a);     /* 9AE9 */
   op_ldy(r, rd_dp(r, 0x5F));
   op_ldy(r, (uint16_t)(r->y - 1)); op_ldy(r, (uint16_t)(r->y - 1));
@@ -2042,15 +2055,128 @@ void kaw_spell_strength(Snes *s) {
       op_ldx(r, rd_dp(r, 0x45));
       op_lda(r, rd_abs(r, 0x8746, r->x)); wr_dp(r, 0xE0, r->a);
       op_ldx(r, rd_dp(r, 0x59));
-      op_ldx(r, rd_dp(r, 0x0A));                              /* 9B71 */
-      op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_ora(r, 0x0002); wr_f(r, r->x, OBJ_STATE, r->a);
-      op_lda(r, rd_f(r, r->x, OBJ_LAYER)); op_and(r, 0x0001); op_ora(r, 0x04B0);
-      wr_f(r, r->x, OBJ_LAYER, r->a);
+      effect(r);                                              /* (jmp ($00e0), back at 9B52) */
     }
     op_ldy(r, op_pull16(r));                                  /* 9B52 */
     op_ldy(r, (uint16_t)(r->y - 1)); op_ldy(r, (uint16_t)(r->y - 1));
     if (f_z(r)) break;
   }
+}
+void kaw_spell_strength(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, 0x0000); wr_dp(r, 0x0E, r->a);
+  if (rd_abs(r, 0x8748, 0) != 0x9B71) {                       /* (another table: original) */
+    regs_leave(r);
+    jump_to(s, 0x0E9AE0);
+    return;
+  }
+  op_lda(r, 0x0002); wr_dp(r, 0x45, r->a);
+  spell_units(r, spell_effect_strength);
   regs_leave(r);
   nat_rts(s);
+}
+
+/* 0E:9B5B (spell 4's effect): state bit 2 (no damage, health kept at half
+ * at least: combat.c's 0E:9B87) for 1200 steps */
+static void spell_effect_protect(Regs *r) {
+  op_ldx(r, rd_dp(r, 0x0A));
+  op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_ora(r, 0x0004); wr_f(r, r->x, OBJ_STATE, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_LAYER)); op_and(r, 0x0001); op_ora(r, 0x0960);
+  wr_f(r, r->x, OBJ_LAYER, r->a);
+}
+/* 0E:98FD (spell 18's effect): the unit dies (0E:9D32, with 7F:6709 =
+ * $9E14) */
+static void spell_effect_kill(Regs *r) {
+  op_ldx(r, rd_dp(r, 0x0A));
+  op_lda(r, 0x9E14); nat_w16(r->s, 0x7F6709, r->a);
+  call_near(r, 0x9D32);
+}
+/* 0E:9997 (spell 12's effect): a unit with a collision type loses half its
+ * health and one more (it dies, 0E:9D32, if that leaves less than 0) and
+ * stops: horizontal movement off (bit 1 of $0E), waiting (bit 5 of $10), no
+ * secondary handler (0E:877D), $2A = 0 */
+static void spell_effect_halve(Regs *r) {
+  op_ldx(r, rd_dp(r, 0x0A));
+  op_lda(r, rd_f(r, r->x, OBJ_COLLIDE));
+  if (f_z(r)) return;
+  op_lda(r, rd_f(r, r->x, OBJ_COUNTDOWN)); op_lsr(r); op_lda(r, (uint16_t)(r->a - 1));
+  if (f_n(r)) { call_near(r, 0x9D32); return; }
+  wr_f(r, r->x, OBJ_COUNTDOWN, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_ora(r, 0x0002); wr_f(r, r->x, OBJ_MOVE, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_TILE)); op_ora(r, 0x0020); wr_f(r, r->x, OBJ_TILE, r->a);
+  op_lda(r, 0x877D); wr_f(r, r->x, OBJ_HANDLER2, r->a);
+  wr_f(r, r->x, OBJ_ANIM_STEP, 0);
+}
+/* the spells' routines that run 0E:9AE9: the side (dp $0E), the effect's
+ * index (dp $45); `call` = the routine's jsr $9ae9, where a table that isn't
+ * the ROM's hands over */
+static void spell_run(Snes *s, uint16_t side, uint16_t idx, uint16_t want, uint32_t call,
+                      void (*effect)(Regs *)) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, side); wr_dp(r, 0x0E, r->a);
+  op_lda(r, idx); wr_dp(r, 0x45, r->a);
+  if (rd_abs(r, (uint16_t)(0x8746 + idx), 0) != want) { regs_leave(r); jump_to(s, call); return; }
+  spell_units(r, effect);
+  regs_leave(r);
+  nat_rts(s);
+}
+/* 0E:9AC4 (spell 4's routine): protect the player's units on screen */
+void kaw_spell_protect(Snes *s) { spell_run(s, 0, 0, 0x9B5B, 0x0E9ACE, spell_effect_protect); }
+/* 0E:98EF (spell 18's routine): kill the enemies on screen */
+void kaw_spell_kill(Snes *s) { spell_run(s, 1, 4, 0x98FD, 0x0E98F9, spell_effect_kill); }
+/* 0E:9989 (spell 12's routine): halve the enemies on screen's health */
+void kaw_spell_halve(Snes *s) { spell_run(s, 1, 8, 0x9997, 0x0E9993, spell_effect_halve); }
+
+/* 0E:994E (spell 0's routine): heal the player's units on screen (0E:9AE9,
+ * dp $0E = 0, dp $45 = 6: effect 0E:995C) */
+void kaw_spell_heal(Snes *s) { spell_run(s, 0, 6, 0x995C, 0x0E9958, spell_effect_heal); }
+
+/* 0E:9C1F (spell 10's routine, from 0E:9A66's jmp ($00e0), X = the
+ * caster): an object from template $00C4 (0E:BD56) at the caster's x - 125,
+ * y - 100 (at least 0); its handler is 0E:9C48 (below) */
+void kaw_spell_cloud(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, rd_f(r, r->x, OBJ_X)); wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_Y)); wr_dp(r, 0x0A, r->a);
+  op_ldx(r, 0x00C4);
+  call_near(r, 0xBD56);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (!f_z(r)) {
+    op_lda(r, rd_dp(r, 0x08)); op_sec(r); op_sbc(r, 0x007D); wr_f(r, r->x, OBJ_X, r->a);
+    op_lda(r, rd_dp(r, 0x0A)); op_sec(r); op_sbc(r, 0x0064);
+    if (f_n(r)) op_lda(r, 0x0000);
+    wr_f(r, r->x, OBJ_Y, r->a);
+  }
+  regs_leave(r);
+  nat_rts(s);
+}
+
+/* 0E:9C48 (the handler of spell 10's object, X = it): $1E counts down, at
+ * below 0 the object goes (0E:8FF9); meanwhile one frame in 16 (random & 15
+ * = 5) an object from template $0744 at its x + random 0-255 (+ carry) - 16,
+ * same y, its x speed's fraction $2710. Ends at 0E:877D. */
+void kaw_spell_cloud_step(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  uint16_t n = (uint16_t)(rd_f(r, r->x, OBJ_COUNTER) - 1);  /* dec $1e,x */
+  wr_f(r, r->x, OBJ_COUNTER, n); nat_nz16(s, n);
+  if (f_n(r)) {
+    call_near(r, 0x8FF9);
+  } else {
+    call_near(r, 0x9379); op_and(r, 0x000F); op_cmp(r, 0x0005);
+    if (f_z(r)) {
+      call_near(r, 0x9379); op_and(r, 0x00FF); wr_dp(r, 0x0C, r->a);
+      op_lda(r, rd_f(r, r->x, OBJ_X)); op_adc(r, rd_dp(r, 0x0C)); wr_dp(r, 0x08, r->a);
+      op_lda(r, rd_f(r, r->x, OBJ_Y)); wr_dp(r, 0x0A, r->a);
+      op_ldx(r, 0x0744);
+      call_near(r, 0xBD56);
+      op_cmp_v(r, r->x, 0xFFFF);
+      if (!f_z(r)) {
+        op_lda(r, rd_dp(r, 0x08)); op_sec(r); op_sbc(r, 0x0010); wr_f(r, r->x, OBJ_X, r->a);
+        op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, OBJ_Y, r->a);
+        op_lda(r, 0x2710); wr_f(r, r->x, OBJ_VX_FRAC, r->a);
+      }
+    }
+  }
+  regs_leave(r);
+  jump_to(s, 0x0E877D);
 }

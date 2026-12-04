@@ -334,6 +334,12 @@ void kaw_cast_16(Snes *s);            /* 0E:990C */
 void kaw_cast_18(Snes *s);            /* 0E:98E6 */
 void kaw_catapult_troop(Snes *s);     /* 0E:D75A */
 void kaw_spell_strength(Snes *s);       /* 0E:9ADB */
+void kaw_spell_heal(Snes *s);           /* 0E:994E */
+void kaw_spell_protect(Snes *s);        /* 0E:9AC4 */
+void kaw_spell_kill(Snes *s);           /* 0E:98EF */
+void kaw_spell_halve(Snes *s);          /* 0E:9989 */
+void kaw_spell_cloud(Snes *s);          /* 0E:9C1F */
+void kaw_spell_cloud_step(Snes *s);     /* 0E:9C48 (jump: ends at 0E:877D) */
 void kaw_free_when_done(Snes *s);     /* 0E:95E3, object state handler */
 void kaw_free_when_done2(Snes *s);    /* 0E:9698, object state handler */
 void kaw_sparks(Snes *s);             /* 0E:9638, object state handler */
@@ -451,6 +457,8 @@ void kaw_unit_slots_init(Snes *s);    /* 0D:EAC1 */
 void kaw_panel_tables_init(Snes *s);  /* 0D:E578 */
 void kaw_hdma_tables(Snes *s);        /* 0D:EC80 */
 void kaw_text_screen_setup(Snes *s);  /* 04:B588 */
+void kaw_text_buffer_clear(Snes *s);   /* 04:B407 */
+void kaw_cutscene_hdma(Snes *s);       /* 04:B5B7 (jump: ends at the wait 04:B623) */
 void kaw_scene_driver_end(Snes *s);  /* 0E:E4BA */
 void kaw_number_tiles(Snes *s);       /* 0D:F04D */
 void kaw_level_entry(Snes *s);        /* 0D:F0E3 */

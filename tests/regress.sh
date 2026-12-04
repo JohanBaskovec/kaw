@@ -78,6 +78,8 @@ run verify_act_catapult_left 900 -N verify $act_rec $(act_box 3) -e $(at 700):ca
 act_pick() { local n=$1 d=${2:-R} t=-250 a="-l 1 -G -i $(at -500):A -i $(at -490):- -e $(at -395):noenemies -e $(at -390):army:5,5,5,5,5,5,5 -i $(at -300):X -i $(at -296):-"; for ((i=0;i<n;i++)); do a="$a -i $(at $t):$d -i $(at $((t+4))):-"; t=$((t+20)); done; echo "$a -i $(at $((t+20))):B -i $(at $((t+24))):- -e $(at 90):peek:721:1"; }
 # (spells: 5 of each in stock, 7F:FF21 + spell; a caster casts once and leaves: a run per spell; their box starts at 1)
 spells=""; for i in 0 2 4 6 8 10 12 14 16 18; do spells="$spells -e $(at -380):poke:$(printf '7FFF%02X' $((0x21 + i))):5"; done
+# (two enemy soldiers on screen when the spell is cast, for the spells on enemies: 0E:98EF, 0E:9989)
+spells="$spells -e $(at 96):spawn:0504:1880:320 -e $(at 96):spawn:0504:1960:320"
 run verify_act_class0 900 -N verify $(act_pick 1 L) $(act_box 3) -n $(at 900)
 for i in 0 1 2; do run verify_act_spell5_$i 900 -N verify $(act_pick 4) $spells $(act_box $i) -n $(at 700); done
 for i in 0 1 2 3 4; do run verify_act_spell6_$i 900 -N verify $(act_pick 5) $spells $(act_box $i) -n $(at 700); done

@@ -275,8 +275,10 @@ void kaw_make_unit(Snes *s) {
  * 7E:F340, the type's animations from 00:9273 + 8 x type (7E:F228 / F250 /
  * F278 / F2A0 / F2C8, then any override from 04:9ED6.., not negative), and
  * 7E:F2F0 / F318 from 04:9EE0 / 9EE2; dp $D8 = the type, $04 = 1. A count
- * of 0 ends picking (camera mode 1). Paths never seen in testing hand over
- * to the original. */
+ * of 0 ends picking (camera mode 1); taking the last ones sets the count
+ * to 0 (0D:EF4B redraws); when 0E:935C finds no unit (A = $FFFF) the count
+ * goes back and picking ends. Panel state $0A skips the slot step. The
+ * choice being 0 (C692) hands over to the original (never seen). */
 void kaw_assign_unit_type(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_lda(r, rd_dp(r, 0x04));
@@ -286,13 +288,17 @@ void kaw_assign_unit_type(Snes *s) {
   op_lda(r, rd_dp(r, DP_JOY_HELD)); op_ora(r, 0x8000); wr_dp(r, DP_JOY_HELD, r->a);
   op_lda(r, rd_dp(r, DP_PANEL_STATE));
   op_cmp(r, 0x0007);
-  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0xC652; return; }   /* (never seen: original) */
-  op_lda(r, rd_abs(r, 0x011A, 0)); op_asl(r); wr_dp(r, 0xD8, r->a); op_tax(r);   /* C66D */
-  op_lda(r, rd_abs(r, 0x011A, 0)); wr_dp(r, 0xD4, r->a);
-  wr_abs(r, 0x011A, 0, 0);
-  op_lda(r, rd_long(r, 0x7FFF35, r->x));
-  if (f_z(r)) { regs_leave(r); nat_rts(s); return; }         /* (jmp $c4da: an rts) */
-  wr_abs(r, 0x011A, 0, r->a);
+  if (f_z(r)) {
+    op_lda(r, rd_abs(r, 0x011A, 0)); op_asl(r); wr_dp(r, 0xD8, r->a); op_tax(r);   /* C66D */
+    op_lda(r, rd_abs(r, 0x011A, 0)); wr_dp(r, 0xD4, r->a);
+    wr_abs(r, 0x011A, 0, 0);
+    op_lda(r, rd_long(r, 0x7FFF35, r->x));
+    if (f_z(r)) { regs_leave(r); nat_rts(s); return; }       /* (jmp $c4da: an rts) */
+    wr_abs(r, 0x011A, 0, r->a);
+  } else {
+    op_cmp(r, 0x000A);                                       /* C652 */
+    if (!f_z(r)) { regs_leave(r); nat_rts(s); return; }
+  }
   op_lda(r, rd_abs(r, 0x011A, 0)); wr_dp(r, 0xDA, r->a);     /* C688 */
   op_lda(r, rd_abs(r, 0x011A, 0));
   if (f_z(r)) { regs_leave(r); s->cpu.pc = 0xC692; return; } /* (never seen: original) */
@@ -308,12 +314,19 @@ void kaw_assign_unit_type(Snes *s) {
       op_lda(r, 0x0001); nat_w16(s, 0x7F646F, r->a);
       regs_leave(r); nat_rts(s); return;
     }
-    regs_leave(r); s->cpu.pc = 0xC6B8; return;               /* (never seen: original) */
+    op_lda(r, 0x0000); nat_w16(s, (0x7FFF0D + r->x) & 0xFFFFFF, r->a);   /* C6B8: the last ones */
+    jsl_keep(r, 0x0DEF4B);
   }
   wr_dp(r, DP_PANEL_STATE, 0);                               /* C6C3 */
   jsl_keep(r, 0x0E935C);
   op_cmp(r, 0xFFFF);
-  if (f_z(r)) { regs_leave(r); s->cpu.pc = 0xC6D1; return; } /* (never seen: original) */
+  if (f_z(r)) {                                              /* C6D1: no unit: the count back */
+    op_ldx(r, rd_dp(r, 0x0C)); op_lda(r, rd_dp(r, 0x0E));
+    nat_w16(s, (0x7FFF0D + r->x) & 0xFFFFFF, r->a);
+    jsl_keep(r, 0x0DEF4B);
+    op_lda(r, 0x0001); nat_w16(s, 0x7F646F, r->a);           /* C7AB */
+    regs_leave(r); nat_rts(s); return;
+  }
   jsl_keep(r, 0x04C87A);                                     /* C6E0 */
   op_ldx(r, rd_dp(r, 0xD8));
   op_lda(r, rd_long(r, 0x00F31E, r->x));
