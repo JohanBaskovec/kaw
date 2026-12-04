@@ -30,6 +30,8 @@ typedef struct {
   uint64_t calls, verified, mismatches, escapes;
   uint32_t exits[4]; int nexits;  /* jump-entered code: where it leaves (else returns) */
   int steps;                      /* or: it leaves after this many instructions (verify) */
+  int frame;                      /* jump-entered: the stack pointer at its exits minus at entry;
+                                     else: bytes pushed above the return address at entry */
   SnesNativeGuard guard;          /* optional: false = run the original this time */
 } Native;
 
@@ -86,7 +88,7 @@ void snes_set_native(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, 
     t->capnat = t->capnat ? t->capnat * 2 : 64;
     t->nat = realloc(t->nat, t->capnat * sizeof(Native));
   }
-  t->nat[t->nnat++] = (Native){ addr, fn, name, flags, 0, 0, 0, 0, {0}, 0, 0, NULL };
+  t->nat[t->nnat++] = (Native){ addr, fn, name, flags, 0, 0, 0, 0, {0}, 0, 0, 0, NULL };
   setbit(t, addr);
 }
 
@@ -107,6 +109,12 @@ void snes_set_native_steps(Snes *s, uint32_t addr, SnesNativeFn fn, const char *
   struct NativeTable *t = s->natives;
   for (int i = 0; i < t->nnat; i++)
     if (t->nat[i].addr == (addr & 0xFFFFFF)) t->nat[i].steps = steps;
+}
+
+void snes_set_native_frame(Snes *s, uint32_t addr, int frame) {
+  struct NativeTable *t = table(s);
+  for (int i = 0; i < t->nnat; i++)
+    if (t->nat[i].addr == (addr & 0xFFFFFF)) t->nat[i].frame = frame;
 }
 
 void snes_set_native_guard(Snes *s, uint32_t addr, SnesNativeGuard guard) {
@@ -170,10 +178,10 @@ typedef struct { uint8_t bank; uint16_t pc, sp; const Native *jump; } CallEnd;
 
 static CallEnd call_end(Snes *s, const Native *n) {
   Cpu *c = &s->cpu;
-  CallEnd e = { 0, 0, c->s, n->nexits ? n : NULL };
+  CallEnd e = { 0, 0, (uint16_t)(c->s + (n->nexits ? n->frame : 0)), n->nexits ? n : NULL };
   if (e.jump) return e;
   bool rts = n->flags & SNES_NATIVE_RTS;
-  uint16_t sp = c->s;
+  uint16_t sp = (uint16_t)(c->s + n->frame);
   uint16_t lo = bus_read_a(s, (uint16_t)(sp + 1), false);
   uint16_t hi = bus_read_a(s, (uint16_t)(sp + 2), false);
   e.bank = rts ? c->pb : bus_read_a(s, (uint16_t)(sp + 3), false);

@@ -178,9 +178,9 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0E:B257`, `0E:D4AC`, `0E:85A8` | `kaw_settle`, `kaw_break_up`, `kaw_hit_anim` (`combat.c`) | ~1,500 / 1 / ~130 | something placed waits, then wanders; something that breaks up into 16 pieces when `0E:A061` allows; a unit's hit animation (then `0E:85D1`) |
 | `0E:9FD8`, `0E:A061` | `kaw_die_anim`, `kaw_spawn_offset` (`combat.c`) | rare | a unit's death animation (an action; handler `0E:A013`); an object `$12F8` at an offset from another |
 | `04:BF5B`; `0E:9EB1` | `kaw_find_unit_of_type` (`units.c`); `kaw_unit_recover` (`effects.c`, rest) | mouse sessions / thousands | the last free unit of a type (not the leader, no target, not busy), used by the status bar's unit picking; the recovering unit's shot, which was handed over |
-| `04:B588` | `kaw_text_screen_setup` (`levelsetup.c`) | ~56 in the suite | a text screen's PPU setup (tile base, BG mode 9, BG1 only, window 1), NMI on, the screen on. `04:B517` / `04:B541` (frame loops) stay original |
+| `04:B588` | `kaw_text_screen_setup` (`levelsetup.c`) | ~56 in the suite | a text screen's PPU setup (tile base, BG mode 9, BG1 only, window 1), NMI on, the screen on. `04:B541` (a frame loop) stays original; `04:B517`'s steps are natives that hand the waits over (below) |
 | `04:B5B7`, `04:B407` | `kaw_cutscene_hdma`, `kaw_text_buffer_clear` (`levelsetup.c`) | ~1-3 per level | a cutscene screen's start: three indirect HDMA channels (brightness from `7F:65CF`, BG2 scroll from `00:8D68` / `00:0067`), NMI on; a jump native ending at its VBlank wait (`04:B623`), which stays original with the two instructions after it. Clearing the text buffer (`7E:F368`, 2 KB) |
-| `0E:E4BA` | `kaw_scene_driver_end` (`levelsetup.c`) | ~29 in the suite | the end of the scene driver (`0E:E446`, which loops over frame-waiting scenes and stays original): VBlank handler `$8051`, BG2 + OBJ on, HDMA and NMI off, screen blanked. A native placed at a branch target: nothing is pushed since the driver's entry, so it returns with the caller's `rtl` |
+| `0E:E4BA` | `kaw_scene_driver_end` (`levelsetup.c`) | ~29 in the suite | the end of the scene driver (`0E:E446`, which loops over frame-waiting scenes; its steps are natives that hand the waits over, below): VBlank handler `$8051`, BG2 + OBJ on, HDMA and NMI off, screen blanked. A native placed at a branch target: nothing is pushed since the driver's entry, so it returns with the caller's `rtl` |
 | `0E:BCF1` | `kaw_make_king` (`units.c`) | once per level | King Arthur: unit type 10's slot, the unit beside the entry point, made the leader, its health and strength into the type's tables |
 | `0E:B764`, `0E:B7E5` | `kaw_tiles_free`, `kaw_spawn_typed` (`units.c`) | ~40 / ~10-30 per level | whether a 2 x 2 block of map tiles is free (attribute bits 0-1); a new object whose unit type is found by its template (the type records at `7E:F340`) |
 | `0E:8D67` | `kaw_unit_leave` (`units.c`) | rare (level 26) | a unit leaving its type's group: the follower that targeted it takes its target, its slot is cleared and the type's count goes down; a type's last unit frees the type's slot (back on the free list `7F:645F`); an unusual follower target (never seen) hands over |
@@ -195,7 +195,7 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `04:C636`, `04:C4DB` | `kaw_assign_unit_type` (`units.c`), `kaw_joypad_y` (`input.c`) | ~6-11 / ~30-150 per level | giving the picked unit the type chosen in the status bar (count taken from the type, the last ones or none found (`0E:935C` returns `$FFFF`: the count goes back), its picture, type record and animation tables `7E:F228`..`F318` rewritten; reached from `04:C5E9`, B while picking, which runs as original code); Y with a direction: camera mode 1 and the nearest unit that way (`04:C7DE`) |
 | `04:CBCD`, `CBFF`, `CC35`, `CC6B`, `CCA1` | `kaw_type_upload1`..`5` (`units.c`) | one sequence per type change | the unit type change's five upload steps (states of the table at `04:CBC1`): each waits for the VBlank job to be idle, queues one of the new type's picture uploads (source, size, VRAM address) and moves on; the last ends unit picking |
 | `04:C029`, `04:C034`, `04:C055`, `04:C09E`; `0E:B6D8` (rest) | `kaw_joypad_right`, `kaw_joypad_left`, `kaw_turn_right`, `kaw_turn_left` (`units.c`); `kaw_respawn_wait` (`effects.c`) | ~10-17 per level / ~500-2,400 | the joypad's left / right: the leader turns (speed $91D5 that way, facing bit, turning flags) unless bit 7 or 11 of `$0E`; the unit maker's spawn (the next of 16 slots: a unit there, walking left or right), which was handed to the original |
-| `0E:E5F2`, `E5FC`, `E614`, `E649`, `E651`, `E666`, `E710`, `E75B`, `E777`, `E78A`, `E7A8`, `E7C3`, `E7F0` | `kaw_script_*`, `kaw_clear_text_long` (`script.c`) | the attract demo and tutorials | **the input script engine's opcodes** (scripted play: position `7F:6575` in bank 0A's script from `$E7B8`): advance, pick a unit, wait, states, the leader, text, the VBlank handler, a value up / down to a limit, call / return (a stack at `7F:657F`). Entered by a jump with X = the position, each ends with `rts`. `E808` (a nested `04:B633` call) stays original |
+| `0E:E5F2`, `E5FC`, `E614`, `E649`, `E651`, `E666`, `E710`, `E75B`, `E777`, `E78A`, `E7A8`, `E7C3`, `E7F0` | `kaw_script_*`, `kaw_clear_text_long` (`script.c`) | the attract demo and tutorials | **the input script engine's opcodes** (scripted play: position `7F:6575` in bank 0A's script from `$E7B8`): advance, pick a unit, wait, states, the leader, text, the VBlank handler, a value up / down to a limit, call / return (a stack at `7F:657F`). Entered by a jump with X = the position, each ends with `rts`. `E808` (a nested `04:B633` call) is native: it calls the screen script natively, as nothing in it waits there |
 | `0E:E72C`, `ED7D`, `EE5F`; `EDA1`, `EE34`, `EE4D`; `0D:F12E` | `kaw_script_routine`, `kaw_script_tally`, `kaw_script_flag`; `kaw_score_box`, `kaw_score_to_zero`, `kaw_score_up`; `kaw_options_texts` (`script.c`) | the score screen; the original Sounds screen | more of the script's opcodes (table `0A:F393`): `$10` calls a routine (the position and the step's state kept around it), `$11` counts the shown score towards its target (1/32 of the way a frame, `0E:EEED`, with a tick: the sound command `0E:BFDC`), `$16` sets `7F:6573`; the routines the score screen calls: the score box, adding the points to the total (counting down to 0 / up to it). The original main menu's Sounds screen's texts (music, surround). The opcodes not seen in testing (`$03`, `$04`, `$07`-`$09`, `$0A`, `$17`-`$19`) stay original |
 | `0E:EAB9`, `EAD2`, `EAEB`, `EAFB`, `E839`; `0E:823A` | `kaw_script_operands`, `kaw_menu_operands`, `kaw_menu_text`, `kaw_menu_button`, `kaw_text` (`script.c`); `kaw_gameplay_after_input` (`mainloop.c`) | menus | the menu engine's script (bank 01 from `$F972`, its loop at `0E:EA9C` dispatching each opcode): operands, a text, writing a text into the text buffer (`7E:F368`; control bytes: 1 attribute, `$0D` next row, 0 end), a button (object `$1238`: position, action, kind, the option's current value); and the gameplay loop after the input as a native of its own, which the original reaches when the input was handed over |
 | `0E:9638`, `0E:9698`, `0E:D491` | `kaw_sparks`, `kaw_free_when_done2`, `kaw_triple_sparkle` (`effects.c`) | ~370-1,200 / ~5,000-8,800 / ~1,800-2,800 | sparks spread over a box while a countdown lasts (with the original's carries); an object freed when its parts are done; three sparkle chances per frame |
@@ -403,18 +403,16 @@ there, which is dominated by a few hot routines. *Coverage by code* is
 different: `tools/analysis/coverage.py` compares profiles with natives off
 and on (same inputs) and counts the instructions the game runs that still
 run as original code. From boot through the title, menus and all 26 levels
-with random play (plus three mouse sessions): **about 97.3% of the
+with random play (plus three mouse sessions): **about 98.5% of the
 instructions used are translated** (December 2026: 18,529 instructions used,
-495 still original; 64% earlier in the month, 70.9% before the bosses'
-batches, 74%, 77.4% and 81% after them, 86.4% after the waits, 87.9%, 91.3%, 92.4%, 95.1%, 96.1%, 96.3%, 96.6% and 97.0% with
+278 still original; 64% earlier in the month, 70.9% before the bosses'
+batches, 74%, 77.4% and 81% after them, 86.4% after the waits, 87.9%, 91.3%, 92.4%, 95.1%, 96.1%, 96.3%, 96.6%, 97.0% and 97.3% with
 the long tail). (The profiles charge a native's own time, `nat_charge`, to its entry address, so the few natives that charge it, about 15, count as original there; about 0.1%.) The waits are resume points now (the menu
 loop, level loading and streaming, the text screen, the pause, the sound
 CPU upload), and the frame waits' own loops are natives too, as are the
 power-on delay and copies (which charge their time). What's left is a long
 tail of small blocks (each 1-2% of the remaining instructions: the mouse
-code's rarer paths, object handlers, cutscene pieces), code that waits
-inside a call (`0E:E808` runs the screen script, whose commands wait for
-frames), and the code that runs only in faithful mode or hands over on
+code's rarer paths, object handlers, cutscene pieces), the reset and main-flow glue in banks `00` and `0E`, and the code that runs only in faithful mode or hands over on
 paths never seen. About 475 routines have natives,
 of roughly 500 entry points the analyser knows (286 functions, 221
 jump-table targets; it only knows code that ran in traces).
@@ -521,6 +519,17 @@ Lessons so far:
   dispatch) and the interpreter carries on from the machine state, which is
   what the original does when the frames match. Such "escapes" are counted
   and `tests/regress.sh` fails on them, so they get fixed properly.
+- Calls that wait for frames (the screen scripts `04:B633`, `04:B419`,
+  `04:B517`, `04:B5B7`, the sound program upload) can't be called from a
+  native, as the native would have to wait inside. The native does the work
+  before the call, pushes the return address the `jsl` / `jsr` would, and
+  ends by jumping to the callee (a jump native); the code after the call
+  (often just `rtl` / `rts`) is a native of its own. `snes_set_native_frame`
+  tells verify how the stack differs at the exit (-3 for a pushed `jsl`
+  return, +2 for a word pulled that an earlier native pushed), and for a
+  return native how many bytes sit above its return address when it is
+  entered (5 for `04:B784`, which ends a script command called with a
+  pushed frame).
 - To see what original code does at some point, trace from there:
   `kaw-headless ... -N off -t trace.txt -T 200 -H 0EC75A`.
 - Routines that test or pass on flags need exact flags: the `op_*` helpers in

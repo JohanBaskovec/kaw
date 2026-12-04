@@ -1111,7 +1111,7 @@ void kaw_unit_blocks_init(Snes *s) {
 /* 04:B75A (jsr, a screen script step): calls the routine at the step's
  * 24-bit operand (0B:D9EC + X, kept in 7E:07D3..07D5) as if by jsl, its
  * return 04:B784 pushed by hand, with the cursor and state (7F:6575, 6577)
- * saved on the stack under it; B784 (original) restores them and moves on
+ * saved on the stack under it; B784 (below) restores them and moves on
  * (+6). The flags were pushed (php) for B784's plp. */
 void kaw_screen_jsl(Snes *s) {
   Cpu *c = &s->cpu;
@@ -1125,6 +1125,43 @@ void kaw_screen_jsl(Snes *s) {
   nat_push8(s, 0xB7); nat_push8(s, 0x83);                    /* (lda #$b784 : dec a : pha) */
   c->a = 0xB783; nat_nz16(s, c->a);
   c->pb = (uint8_t)hi; c->pc = lo;                           /* jml [$07d3] */
+}
+
+/* 04:B784 (the routine called by 04:B75A returns here, by its rtl; the
+ * flags and 7F:6575 / 6577 pushed by B75A are above the jsr's return: a
+ * 5-byte frame) and 04:B746 (the same for 04:B729's routine, by its rts):
+ * 7F:6577 and 6575 pulled back, the cursor moved on (+6 / +4, 04:B660),
+ * the flags pulled; rts */
+static void screen_call_end(Snes *s, uint16_t step) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  uint16_t v = nat_pull8(s); v |= (uint16_t)(nat_pull8(s) << 8);
+  wram_set(s, W7F(0x6577), v);
+  v = nat_pull8(s); v |= (uint16_t)(nat_pull8(s) << 8);
+  wram_set(s, W_SCRIPT_CURSOR, v);
+  c->a = step; nat_nz16(s, step);
+  nat_call_near(s, 0xB660);
+  c->p = nat_pull8(s);                                       /* plp */
+  nat_rts(s);
+}
+void kaw_screen_jsl_end(Snes *s) { screen_call_end(s, 6); }   /* 04:B784 */
+void kaw_screen_jsr_end(Snes *s) { screen_call_end(s, 4); }   /* 04:B746 */
+
+/* 04:B729 (jsr, a screen script step): the step's routine (0B:D9EC + the
+ * cursor, bank 04) entered by jmp ($0008), its rts returning to 04:B746
+ * (pushed by hand) with the flags and 7F:6575 / 6577 saved under it. It
+ * leaves by the indirect jump: verify runs 13 original instructions */
+void kaw_screen_jsr(Snes *s) {
+  Cpu *c = &s->cpu;
+  nat_push8(s, c->p);                                        /* php */
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  uint16_t to = nat_r16(s, 0x0BD9EC + c->x);
+  dp_set(s, 0x08, to);
+  uint16_t v = wram_get(s, W_SCRIPT_CURSOR); nat_push8(s, (uint8_t)(v >> 8)); nat_push8(s, (uint8_t)v);
+  v = wram_get(s, W7F(0x6577)); nat_push8(s, (uint8_t)(v >> 8)); nat_push8(s, (uint8_t)v);
+  c->a = 0xB745; nat_nz16(s, c->a);                          /* lda #$b746 : dec a */
+  nat_push8(s, 0xB7); nat_push8(s, 0x45);
+  c->pc = to;                                                /* jmp ($0008) */
 }
 
 /* screen_jsl's guard: under verify, calls to routines that wait for frames
@@ -1146,7 +1183,8 @@ bool kaw_screen_jsl_checkable(Snes *s) {
  * by jmp with X = the cursor (and the routine's rts returns to the loop).
  * The original's time is charged (334 master cycles), as the script runs
  * the level loads. Under verify, steps that call routines which wait for
- * frames are left to the original (04:B729, and 04:B75A's waiting ones). */
+ * frames are left to the original (04:B729's, and 04:B75A's waiting ones;
+ * B729 itself is a native up to its routine's jump, verified on its own). */
 void kaw_screen_step(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t cur = wram_get(s, W_SCRIPT_CURSOR);

@@ -389,15 +389,320 @@ void kaw_camera_offset(Snes *s) {
 
 /* ---- the title / attract scene loop (0E:E4D8), between its waits ---- */
 
-/* 0E:E4F0: input mode and the scene script's command (0E:E598); ends where
- * the original pushes the leader (0E:E4F7: verify ends a jump native at the
- * same stack depth, so the push and the pull at 0E:E530 stay original) */
+/* 0E:E4F0: input mode and the scene script's command (0E:E598), then the
+ * leader (dp $FC) pushed (pulled back at 0E:E530); on to the first half
+ * (0E:E4FA, two bytes deeper: snes_set_native_frame) */
 static void scene_frame_start(Snes *s) {
   nat_call_long(s, 0x04C111);
   nat_call_near(s, 0xE598);
-  jump_to(s, 0x0EE4F7);
+  uint16_t v = dp_get(s, DP_LEADER);
+  s->cpu.a = v; nat_nz16(s, v);
+  nat_push8(s, (uint8_t)(v >> 8)); nat_push8(s, (uint8_t)v);   /* pha */
+  jump_to(s, 0x0EE4FA);
 }
 void kaw_scene_frame_start(Snes *s) { scene_frame_start(s); }
+
+/* 0E:E4D8: the scene loop's start: dp $DC and the brightness 0, the script
+ * words 7F:6575 / 6577 cleared, 7F:6477 = 1; then its first frame (0E:E4F0) */
+void kaw_scene_start(Snes *s) {
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
+  dp_set(s, 0xDC, 0); dp_set(s, DP_BRIGHTNESS, 0);
+  nat_w16(s, 0x7F6575, 0); nat_w16(s, 0x7F6577, 0);
+  nat_w16(s, 0x7F6477, 1);
+  scene_frame_start(s);
+}
+
+/* 0E:E808 (the scene script's command, from 0E:E598's jmp ($0008), X = the
+ * script's place): the screen script named by 0A:E7B8,x runs (04:B633, with
+ * 7F:6575 / 6577 kept), then the scene script steps on by 4 (0E:E5F2). (It
+ * runs inside the scene's first native, as the original does from there:
+ * these screen scripts don't wait.) */
+void kaw_scene_screen(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint8_t p0 = c->p;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  uint16_t id = nat_r16(s, 0x0AE7B8u + c->x);
+  dp_set(s, 0x08, id);
+  uint16_t a75 = nat_r16(s, 0x7F6575), a77 = nat_r16(s, 0x7F6577);
+  nat_push8(s, (uint8_t)(a75 >> 8)); nat_push8(s, (uint8_t)a75);   /* pha (x2) */
+  nat_push8(s, (uint8_t)(a77 >> 8)); nat_push8(s, (uint8_t)a77);
+  nat_nz16(s, a77);
+  nat_push8(s, c->p);                                        /* php */
+  c->a = id; nat_nz16(s, id);
+  nat_w16(s, 0x7F6575, id);
+  nat_call_long(s, 0x04B633);
+  c->p = nat_pull8(s);                                       /* plp */
+  a77 = nat_pull8(s); a77 |= (uint16_t)(nat_pull8(s) << 8);
+  nat_w16(s, 0x7F6577, a77);
+  a75 = nat_pull8(s); a75 |= (uint16_t)(nat_pull8(s) << 8);
+  nat_w16(s, 0x7F6575, a75);
+  c->a = 4;
+  nat_call_near(s, 0xE5F2);
+  c->p = p0;                                                 /* plp */
+  nat_rts(s);
+}
+
+/* 0E:E446: the title's start: its screen script ($05AA) through 04:B419,
+ * whose commands wait for frames: the call is pushed and handed over (the
+ * stack 3 bytes deeper at 04:B419); 0E:E45A goes on after it */
+void kaw_title_start(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  nat_w16(s, 0x7F6577, 0);
+  c->a = 0x05AA; nat_nz16(s, c->a);
+  nat_w16(s, 0x7F6575, 0x05AA);
+  nat_push8(s, 0x0E); nat_push8(s, 0xE4); nat_push8(s, 0x59);   /* jsl $04b419 */
+  jump_to(s, 0x04B419);
+}
+
+/* 0E:E45A: after the title's script: 7F:6573 = 1 goes on at 0E:E465 (never
+ * seen: original), else 0E:E4BA */
+void kaw_title_after(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  c->a = nat_r16(s, 0x7F6573);
+  nat_setp(s, FLAG_C, c->a >= 1); nat_nz16(s, (uint16_t)(c->a - 1));
+  jump_to(s, c->a == 1 ? 0x0EE465 : 0x0EE4BA);
+}
+
+/* 04:B419 (jsl): 7F:657D = 0, then the screen script (04:B633, its commands
+ * wait for frames: pushed and handed over, 3 bytes deeper; 04:B424, the
+ * rtl, after it) */
+void kaw_screen_script_run(Snes *s) {
+  s->cpu.a = 0; nat_nz16(s, 0);
+  nat_w16(s, 0x7F657D, 0);
+  nat_push8(s, 0x04); nat_push8(s, 0xB4); nat_push8(s, 0x23);   /* jsl $04b633 */
+  jump_to(s, 0x04B633);
+}
+void kaw_rtl_only(Snes *s) { nat_rtl(s); }                  /* 04:B424 */
+
+/* 04:B331 (jsl): the fade out, one step a frame: the VBlank count's low
+ * byte cleared, the wait (04:B335, a native), then 04:B339 */
+void kaw_fade_down_start(Snes *s) {
+  s->cpu.p |= FLAG_M;                                        /* sep #$20 */
+  nat_w8(s, 0x0000AA, 0);
+  jump_to(s, 0x04B335);
+}
+/* 04:B339: brightness (dp $96, low byte) down one; not 0: again (04:B331),
+ * else 04:B33F (rep #$30 : rtl, a native) */
+void kaw_fade_down_step(Snes *s) {
+  uint8_t b = (uint8_t)(nat_r8(s, 0x000096) - 1);
+  nat_w8(s, 0x000096, b);
+  s->cpu.a = (s->cpu.a & 0xFF00) | b; nat_nz8(s, b);
+  jump_to(s, b ? 0x04B331 : 0x04B33F);
+}
+void kaw_fade_down_end(Snes *s) {                            /* 04:B33F */
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+  nat_rtl(s);
+}
+
+/* 0D:EC64 (jsl): the fade out, one step a frame (16-bit): the wait
+ * (0D:EC66, a native) after rep #$30 */
+void kaw_fade_out2_start(Snes *s) {
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+  jump_to(s, 0x0DEC66);
+}
+/* 0D:EC6A (after the wait): the VBlank count cleared, the brightness down
+ * one; not 0: the wait again, else 0D:EC73 */
+void kaw_fade_out2_step(Snes *s) {
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  uint16_t b = (uint16_t)(dp_get(s, DP_BRIGHTNESS) - 1);
+  dp_set(s, DP_BRIGHTNESS, b);
+  s->cpu.a = b; nat_nz16(s, b);
+  jump_to(s, b ? 0x0DEC66 : 0x0DEC73);
+}
+/* 0D:EC73: brightness and NMI off ($2100, $4200, dp $96's low byte); rtl */
+void kaw_fade_out2_end(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p |= FLAG_M;                                            /* sep #$20 */
+  uint32_t db = (uint32_t)c->db << 16;
+  nat_w8(s, db | 0x2100, 0);
+  nat_w8(s, db | 0x4200, 0);
+  nat_w8(s, 0x000096, 0);
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  nat_rtl(s);
+}
+
+/* 0E:BF8F (jsr): the sound program: 05:8000 and 06:8000 copied to
+ * 7E:2000 / 7E:A000 (the copy loops 0E:BF95, 0E:BFA4 are natives), then
+ * uploaded to the sound CPU (0E:C0A4: its handshake steps are natives that
+ * wait), the ports cleared. Here its glue: */
+void kaw_sound_program_start(Snes *s) {                      /* 0E:BF8F: php, X = $8000 for the first copy */
+  Cpu *c = &s->cpu;
+  nat_push8(s, c->p);
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  c->x = 0x8000; nat_nz16(s, c->x);
+  jump_to(s, 0x0EBF95);
+}
+void kaw_sound_program_copy2(Snes *s) {                      /* 0E:BFA1: X = $8000 for the second */
+  s->cpu.x = 0x8000; nat_nz16(s, 0x8000);
+  jump_to(s, 0x0EBFA4);
+}
+void kaw_sound_program_upload(Snes *s) {                     /* 0E:BFB0: dp $14 = 7E:2000, jsr 0E:C0A4 (pushed, handed over) */
+  Cpu *c = &s->cpu;
+  dp_set(s, 0x14, 0x2000);
+  c->p |= FLAG_M;                                            /* sep #$20 */
+  c->a = 0x207E; nat_nz8(s, 0x7E);                           /* (lda #$2000 ... lda #$7e: B = $20) */
+  nat_w8(s, 0x000016, 0x7E);
+  nat_push8(s, 0xBF); nat_push8(s, 0xBD);
+  jump_to(s, 0x0EC0A4);
+}
+void kaw_sound_upload_begin(Snes *s) {                       /* 0E:C0A4: php, Y = 0, A = $BBAA; on to the handshake (0E:C0AD) */
+  Cpu *c = &s->cpu;
+  nat_push8(s, c->p);
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  c->y = 0;
+  c->a = 0xBBAA; nat_nz16(s, 0xBBAA);
+  jump_to(s, 0x0EC0AD);
+}
+void kaw_sound_program_end(Snes *s) {                        /* 0E:BFBE: the four ports cleared, plp, rts (the php's byte above the return) */
+  Cpu *c = &s->cpu;
+  uint32_t db = (uint32_t)c->db << 16;
+  for (uint16_t a = 0x2140; a <= 0x2143; a++) nat_w8(s, db | a, 0);
+  c->p = nat_pull8(s);
+  nat_rts(s);
+}
+
+/* ---- screen scripts run by the frame (04:B517's loop), and their callers ---- */
+
+static void push_ret_long(Snes *s, uint8_t bank, uint16_t last) {   /* a jsl's push: bank, then the address of its last byte */
+  nat_push8(s, bank); nat_push8(s, (uint8_t)(last >> 8)); nat_push8(s, (uint8_t)last);
+}
+static void push_ret(Snes *s, uint16_t last) { nat_push8(s, (uint8_t)(last >> 8)); nat_push8(s, (uint8_t)last); }
+void kaw_rts_only(Snes *s) { nat_rts(s); }
+
+/* 04:B3AE (jsl): after 0D:E1AB, the end screen by the score (7F:6567 +
+ * 7F:6569): 100 or more $01B0, none $020E, else $01EC, through 04:B419
+ * (its commands wait for frames: pushed and handed over, 3 bytes deeper;
+ * each jsl's rtl after it is a native of its own) */
+void kaw_score_screen(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  nat_call_long(s, 0x0DE1AB);
+  uint16_t a = nat_r16(s, 0x7F6567), b = nat_r16(s, 0x7F6569);
+  uint16_t sum = nat_adc16(s, a, b, false);                  /* clc : adc */
+  uint16_t v = nat_adc16(s, sum, (uint16_t)~0x0064, true);   /* sec : sbc #$0064 */
+  uint16_t id, last;
+  if (!(v & 0x8000)) { id = 0x01B0; last = 0xB3CD; }
+  else {
+    sum = nat_adc16(s, a, b, false);
+    nat_setp(s, FLAG_C, true); nat_nz16(s, sum);            /* cmp #$0000 */
+    if (!sum) { id = 0x020E; last = 0xB3F3; }
+    else { id = 0x01EC; last = 0xB3E7; }
+  }
+  c->a = id; nat_nz16(s, id);
+  nat_w16(s, 0x7F6575, id);
+  push_ret_long(s, 0x04, last);
+  jump_to(s, 0x04B419);
+}
+
+/* 04:B3F5 (jsl): after 0D:E1AB, screen $023A through 04:B419 (handed over
+ * as above) */
+void kaw_screen_023a(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  nat_call_long(s, 0x0DE1AB);
+  c->a = 0x023A; nat_nz16(s, c->a);
+  nat_w16(s, 0x7F6575, 0x023A);
+  push_ret_long(s, 0x04, 0xB405);
+  jump_to(s, 0x04B419);
+}
+
+/* 04:B4CB / 04:B4DF (jsr): the frame-by-frame script $0776 / $0782 (7F:6575,
+ * its state 7F:6577 = 0) run by 04:B517 (it waits for frames: the jsr is
+ * pushed and handed over, 2 bytes deeper; the rts after it a native) */
+static void frame_script(Snes *s, uint16_t id, uint16_t last) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  nat_w16(s, 0x7F6575, id);
+  c->a = 0; nat_nz16(s, 0);
+  nat_w16(s, 0x7F6577, 0);
+  push_ret(s, last);
+  jump_to(s, 0x04B517);
+}
+void kaw_frame_script_0776(Snes *s) { frame_script(s, 0x0776, 0xB4DD); }
+void kaw_frame_script_0782(Snes *s) { frame_script(s, 0x0782, 0xB4F1); }
+
+/* 04:B517, each frame of the loop: the script's step (jsl 0E:E594, pushed
+ * and handed over: a command can run a screen script that waits; 3 bytes
+ * deeper), then 04:B51B */
+void kaw_frame_script_step(Snes *s) {
+  push_ret_long(s, 0x04, 0xB51A);
+  jump_to(s, 0x0EE594);
+}
+/* 0E:E594 (jsl): 0E:E598 (jsr, pushed and handed over: 2 bytes deeper;
+ * the rtl, 0E:E597, a native) */
+void kaw_script_step_long(Snes *s) {
+  push_ret(s, 0xE596);
+  jump_to(s, 0x0EE598);
+}
+/* 04:B51B: the VBlank count cleared, then the two-frame wait (04:B51D) */
+void kaw_frame_script_wait(Snes *s) {
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  jump_to(s, 0x04B51D);
+}
+/* 04:B524 (after the wait): the script over (7F:6577 = 2): 04:B576; else
+ * the next step, every second time with dp $DC and the VBlank count
+ * cleared (04:B539) */
+void kaw_frame_script_next(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = nat_r16(s, 0x7F6577);
+  nat_setp(s, FLAG_C, c->a >= 2); nat_nz16(s, (uint16_t)(c->a - 2));
+  if (c->a == 2) { jump_to(s, 0x04B576); return; }
+  uint16_t dc = (uint16_t)(dp_get(s, 0xDC) + 1);
+  dp_set(s, 0xDC, dc);
+  c->a = dc;
+  nat_setp(s, FLAG_C, dc >= 2); nat_nz16(s, (uint16_t)(dc - 2));
+  if (dc == 2) {
+    dp_set(s, 0xDC, 0);
+    c->p &= (uint8_t)~(FLAG_M | FLAG_X);                     /* rep #$30 */
+    dp_set(s, DP_VBLANK_COUNT, 0);
+  }
+  jump_to(s, 0x04B517);
+}
+/* 04:B576 (the loop's end): HDMA and NMI off, forced blank ($80 in dp $96,
+ * $2100); rts */
+void kaw_frame_script_end(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p |= FLAG_M;                                            /* sep #$20 */
+  uint32_t db = (uint32_t)c->db << 16;
+  nat_w8(s, db | 0x420C, 0);
+  nat_w8(s, db | 0x4200, 0);
+  c->a = (c->a & 0xFF00) | 0x80; nat_nz8(s, 0x80);
+  nat_w8(s, 0x000096, 0x80);
+  nat_w8(s, db | 0x2100, 0x80);
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  nat_rts(s);
+}
+
+/* 04:B425 (jsr, a screen script's command): VBlank handler $8045, NMI and
+ * the joypad read on ($4200 = $81), brightness 0 (dp $96, $2100), then
+ * 04:B5B7 (it can wait for frames: pushed and handed over, 3 bytes deeper;
+ * the rts after it, 04:B43E, a native) */
+void kaw_screen_level_on(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  c->a = 0x8045; dp_set(s, DP_VBLANK, 0x8045);
+  c->p |= FLAG_M;                                            /* sep #$20 */
+  uint32_t db = (uint32_t)c->db << 16;
+  nat_w8(s, db | 0x4200, 0x81);
+  nat_w8(s, 0x000096, 0);
+  nat_w8(s, db | 0x2100, 0);
+  c->a = (c->a & 0xFF00) | 0x81; nat_nz8(s, 0x81);
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  push_ret_long(s, 0x04, 0xB43D);
+  jump_to(s, 0x04B5B7);
+}
+
+/* 0E:E8A4: a menu screen's script ($0852) through 04:B633 (its commands
+ * wait for frames: pushed and handed over, 3 bytes deeper); 0E:E8AF after */
+void kaw_menu_script(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = 0x0852; nat_nz16(s, c->a);
+  nat_w16(s, 0x7F6575, 0x0852);
+  nat_push8(s, 0x0E); nat_push8(s, 0xE8); nat_push8(s, 0xAE);   /* jsl $04b633 */
+  jump_to(s, 0x04B633);
+}
 
 /* 0E:E4FA: timers, the two per-frame tables, the selected unit, the grid
  * cleared; then the first VBlank wait (0E:E50D) */
@@ -411,8 +716,8 @@ void kaw_scene_first_half(Snes *s) {
 }
 
 /* 0E:E514: units being made, all objects, lists, the grid, sprites, the
- * camera's map address, scroll values, counters; ends where the original
- * pulls the leader back (0E:E530) */
+ * camera's map address, scroll values, counters; then the leader pulled
+ * back (0E:E530, pushed by 0E:E4F7: the stack 2 bytes higher at 0E:E533) */
 void kaw_scene_second_half(Snes *s) {
   nat_call_near(s, 0xE258);
   nat_call_near(s, 0x875F);
@@ -422,7 +727,10 @@ void kaw_scene_second_half(Snes *s) {
   nat_call_long(s, 0x0FF3E1);
   nat_call_near(s, 0x9360);
   nat_call_near(s, 0x84F3);
-  jump_to(s, 0x0EE530);
+  uint16_t v = nat_pull8(s); v |= (uint16_t)(nat_pull8(s) << 8);   /* pla : sta $fc (pushed at 0E:E4F7) */
+  dp_set(s, DP_LEADER, v);
+  s->cpu.a = v; nat_nz16(s, v);
+  jump_to(s, 0x0EE533);
 }
 
 /* 0E:E533: the scene ends when its state (7F:6577) is 2 or 3 (0E:E593,

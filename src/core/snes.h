@@ -185,6 +185,12 @@ void snes_set_native_jump(Snes *s, uint32_t addr, SnesNativeFn fn, const char *n
 /* For a few instructions that leave by an indirect jump (no fixed exit):
  * verify mode runs the original for exactly `steps` instructions. */
 void snes_set_native_steps(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, unsigned flags, int steps);
+/* The stack around a native that isn't entered and left like a plain call
+ * (set after registering it): for jump-entered code, the stack pointer at
+ * its exits minus at entry (code that pushes, then hands a call that waits
+ * over to the original); else the bytes pushed above the return address at
+ * entry (the second half of such code, after that call). */
+void snes_set_native_frame(Snes *s, uint32_t addr, int frame);
 /* A guard is asked at each call: false = run the original this time (as
  * when native code is off; not verified). For routines whose original can
  * take a path that waits for frames, which native code (VBlank is held
