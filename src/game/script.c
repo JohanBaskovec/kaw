@@ -71,6 +71,16 @@ void kaw_clear_text_long(Snes *s) {
   nat_rtl(s);
 }
 
+/* 0E:EF9A (jsl): jsr $ea8d ; rtl (a menu script started at 7F:6601).
+ * Charges the jsr and rtl's time (it runs in level loads). */
+void kaw_menu_script_long(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  jsr_keep(r, 0xEA8D);
+  regs_leave(r);
+  nat_charge(s, 90);
+  nat_rtl(s);
+}
+
 /* 0E:E777: the VBlank handler's second half (dp $02): $80DB becomes $8074,
  * and then the next step (+2) */
 static void op_vblank(Regs *r) {

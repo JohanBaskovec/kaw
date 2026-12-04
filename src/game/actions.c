@@ -698,6 +698,29 @@ static void sta_map(Regs *r, uint16_t at, uint16_t v) { wr_abs(r, at, 0, v); }
 
 /* 0E:DF67 (jsr): the tile in A also into the map's copy (7F:670B + Y -
  * $2000); A, X kept */
+/* 0E:DF76 (jsr): jsl $0df964 ; rts (the barrels' action). Charges the
+ * jsl and rts's time. */
+void kaw_barrels_action_near(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  jsl_keep(r, 0x0DF964);
+  regs_leave(r);
+  nat_charge(s, 104);
+  nat_rts(s);
+}
+
+/* 0E:86BD (jsr, X = an object): unless its byte $12 has bit 0, 0E:8D67
+ * then 0E:8D44; X kept (phx / plx) */
+void kaw_object_step_8d67(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_push16(r, r->x);
+  if (rd_dp(r, (uint16_t)(r->x + 0x12)) & 1) { s->cpu.pc = 0x86BE; return; }   /* (bit 0 set: never seen, the original) */
+  op_lda(r, 0);
+  jsr_keep(r, 0x8D67); jsr_keep(r, 0x8D44);
+  r->x = op_pull16(r);
+  regs_leave(r);
+  nat_rts(s);
+}
+
 void kaw_map_copy_put(Snes *s) {
   Regs r = regs_enter(s);
   uint16_t a0 = r.a, x0 = r.x;

@@ -282,7 +282,8 @@ static bool pair_fight(Regs *r) {
 }
 
 /* 0E:C702: a unit runs into something that hurts it by the other's
- * strength. Still alive: it's thrown back (state 0E:D345, its animation),
+ * strength. Dead: the other is knocked (0E:CB58) and it's killed (0E:9D32,
+ * the death sound). Still alive: it's thrown back (state 0E:D345, its animation),
  * the death sound for the other (0E:9D32), and a puff (object template
  * $0F78) at the other's position, counted in 7F:6417, its $36 from the
  * other's unit type (7E:F2F0, low 3 bits - 2, at least 0). Returns from
@@ -293,7 +294,11 @@ static bool pair_hurt(Regs *r) {
   op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, 0x3A)); wr_dp(r, 0x08, r->a);   /* C70E */
   op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, 0x36)); op_sec(r); op_sbc(r, rd_dp(r, 0x08));
   wr_f(r, r->x, 0x36, r->a);
-  if (f_n(r)) return hand_over(r, 0xC71F);                   /* (dead: never seen, original) */
+  if (f_n(r)) {                                              /* C78D: it dies */
+    op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, 0x0001); jsr_keep(r, 0xCB58);
+    op_ldx(r, rd_dp(r, DP_COLL_A)); set_sound(r, 0x9DF6); jsr_keep(r, 0x9D32);
+    return true;
+  }
   op_lda(r, 0xD345); wr_f(r, r->x, 0x24, r->a);
   op_lda(r, 0x2481); wr_f(r, r->x, 0x2E, r->a);
   wr_f(r, r->x, 0x32, 0);
@@ -1447,6 +1452,17 @@ void kaw_anim_to_a1f0(Snes *s) {
   next_object(r);
 }
 
+/* 0E:D345 (state handler): waits for the animation ($2E = 0), then
+ * handler 0E:A1F0 with $38 = $14. Next object. */
+void kaw_anim_to_a1f0_short(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  if (op_lda(r, rd_f(r, r->x, 0x2E)) == 0) {
+    op_lda(r, 0xA1F0); wr_f(r, r->x, 0x24, r->a);
+    op_lda(r, 0x0014); wr_f(r, r->x, 0x38, r->a);
+  }
+  next_object(r);
+}
+
 /* 0E:E38A (state handler): counts $1E down; when it goes negative, a free
  * unit ($08 = 0) becomes the followed one ($FC), and it's handler 0E:A1F0
  * with $38 = 1, no animation. Next object. */
@@ -1531,6 +1547,42 @@ void kaw_count_to_b199(Snes *s) {
     op_lda(r, 0x0020); wr_f(r, r->x, 0x32, r->a);
     op_lda(r, 0xB199); wr_f(r, r->x, 0x24, r->a);
   }
+  next_object(r);
+}
+
+/* 0E:B2CF (state handler): counts $1E down; when it goes negative,
+ * handler 0E:B2E0, its animation from the start. Next object. */
+void kaw_count_to_b2e0(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  uint16_t t = (uint16_t)(rd_f(r, r->x, 0x1E) - 1);
+  wr_f(r, r->x, 0x1E, t);
+  if (t & 0x8000) {
+    op_lda(r, 0xB2E0); wr_f(r, r->x, 0x24, r->a);
+    wr_f(r, r->x, 0x32, 0);
+  }
+  next_object(r);
+}
+
+/* 0E:B2E0 (state handler): when its animation ends ($2E = 0), the object
+ * is freed (0E:8FF9, Y = DB $0114). Next object. */
+void kaw_anim_then_free(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  if (op_lda(r, rd_f(r, r->x, 0x2E)) == 0) {
+    r->y = rd_abs(r, 0x0114, 0);
+    jsr_keep(r, 0x8FF9);
+  }
+  next_object(r);
+}
+
+/* 0E:A08D (state handler): counts $1E down, moving near at random
+ * (0E:A09D) while it lasts; when it goes negative, the object is freed
+ * (0E:8FF9). Next object. */
+void kaw_wander_then_free(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  uint16_t t = (uint16_t)(rd_f(r, r->x, 0x1E) - 1);
+  wr_f(r, r->x, 0x1E, t);
+  nat_nz16(s, t);                                            /* (flags of the dec) */
+  jsr_keep(r, (t & 0x8000) ? 0x8FF9 : 0xA09D);
   next_object(r);
 }
 

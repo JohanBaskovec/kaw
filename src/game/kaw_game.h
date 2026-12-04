@@ -396,7 +396,7 @@ void kaw_stream_next(Snes *s);          /* 0D:F754 (jump: ends at 0D:F750 or 0D:
 void kaw_copy_to_buffer(Snes *s);     /* 0D:F782 (in 0D:F781) */
 void kaw_scene_setup(Snes *s);        /* 0E:EE7B */
 bool kaw_joypad_guard(Snes *s);
-void kaw_input_frame(Snes *s);        /* 04:C22A */
+void kaw_input_frame(Snes *s);
 void kaw_mouse_read(Snes *s);         /* 04:C15C (mouse.c) */
 void kaw_mouse_speed(Snes *s);          /* 04:C1D9 */
 void kaw_mouse_motion(Snes *s);       /* 04:BD64 */
@@ -561,6 +561,9 @@ void kaw_screen_return(Snes *s);    /* 04:B7F2 */
 void kaw_start_23c2(Snes *s);       /* 0E:D32C */
 void kaw_start_2a4c(Snes *s);       /* 0E:D41C */
 void kaw_count_to_b199(Snes *s);    /* 0E:B2F0 */
+void kaw_count_to_b2e0(Snes *s);      /* 0E:B2CF */
+void kaw_anim_then_free(Snes *s);     /* 0E:B2E0 */
+void kaw_wander_then_free(Snes *s);   /* 0E:A08D */
 void kaw_pair_b0a9(Snes *s);        /* 0E:B0A9 */
 void kaw_pair_b0c4(Snes *s);        /* 0E:B0C4 */
 void kaw_new_12b8(Snes *s);         /* 0E:A0D1 */
@@ -579,6 +582,7 @@ void kaw_count_to_a1f0(Snes *s);    /* 0E:E38A */
 void kaw_copy_speed_0771(Snes *s);  /* 0E:93F4 */
 void kaw_count_to_d2e0(Snes *s);    /* 0E:D2BB */
 void kaw_anim_to_a1f0(Snes *s);     /* 0E:D2E0 */
+void kaw_anim_to_a1f0_short(Snes *s);  /* 0E:D345 */
 void kaw_level_words_ff21(Snes *s); /* 0D:F6EB */
 void kaw_copy_long_45(Snes *s);    /* 0D:F767 */
 void kaw_level_title(Snes *s);     /* 0D:F636 */
@@ -590,6 +594,12 @@ void kaw_menu_button(Snes *s);        /* 0E:EAFB */
 void kaw_text(Snes *s);               /* 0E:E839 */
 void kaw_joypad_actions(Snes *s);     /* 04:C48D */
 bool kaw_joypad_actions_guard(Snes *s);
+void kaw_joypad_after_action(Snes *s); /* 04:C4AA */
+bool kaw_joypad_after_action_guard(Snes *s);
+void kaw_menu_buttons(Snes *s);        /* 0E:E974 */
+void kaw_menu_script_long(Snes *s);    /* 0E:EF9A */
+void kaw_barrels_action_near(Snes *s); /* 0E:DF76 */
+void kaw_object_step_8d67(Snes *s);    /* 0E:86BD */
 void kaw_camera_pick(Snes *s);        /* 04:C5C7 */
 bool kaw_input_frame_guard(Snes *s);
 bool kaw_input_may_wait(Snes *s);

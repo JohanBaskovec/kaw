@@ -202,8 +202,20 @@ void kaw_input_frame(Snes *s) {
   Cpu *c = &s->cpu;
   uint8_t p0 = c->p;
   if (kaw_input_may_wait(s)) {                             /* (reached at the top level: see the guard) */
-    nat_push8(s, p0);                                      /* php, then the original goes on */
-    c->pc = 0xC22B;
+    uint16_t mode = wram_get(s, W_POINTER_MODE);
+    nat_push8(s, p0);                                      /* php */
+    if (mode >= 2) { c->pc = 0xC22B; return; }             /* (unit picking: the original goes on) */
+    nat_call_long(s, 0x04D0C6);
+    c->a = nz(s, mode);                                    /* lda $0007ab */
+    if (mode) {                                            /* the mouse: C15C, then jsl $04bb06 handed over */
+      cmp_imm(s, 1, 0x0002);
+      nat_call_long(s, 0x04C15C);
+      nat_push8(s, 0x04); push16(s, 0xC247);
+      c->pc = 0xBB06;
+      return;
+    }
+    push16(s, 0xC24C);                                     /* jsr $c33f handed over: it can wait for frames */
+    c->pc = 0xC33F;
     return;
   }
   nat_call_long(s, 0x04D0C6);
@@ -231,6 +243,9 @@ void kaw_input_frame(Snes *s) {
  * verify). Then X newly pressed, with dp $D2 and the panel idle, enters
  * unit picking: camera mode 2, X held, panel state 5, the pointer
  * object's parts $0158. */
+static void joypad_x(Snes *s);
+void kaw_joypad_after_action(Snes *s) { joypad_x(s); }
+bool kaw_joypad_after_action_guard(Snes *s) { return !(s->cpu.p & (FLAG_M | FLAG_X)); }
 static bool action_starts(Snes *s) {
   uint16_t x = dp_get(s, DP_LEADER);
   return (dp_get(s, DP_JOY) & SNES_PAD_B) && x != 0xFFFF && (obj_get(s, x, OBJ_KIND) & 1) && !dp_get(s, DP_PANEL_STATE);
@@ -252,7 +267,13 @@ void kaw_joypad_actions(Snes *s) {
       return;
     }
   }
-  c->a = nz(s, joy & SNES_PAD_X);
+  joypad_x(s);
+}
+/* 04:C4AA (the return from the unit action's jsl, or the B tests): X newly
+ * pressed enters unit picking; rts */
+static void joypad_x(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = nz(s, dp_get(s, DP_JOY) & SNES_PAD_X);
   if (!c->a) { nat_rts(s); return; }
   if ((c->a = nz(s, dp_get(s, 0xD2)))) { nat_rts(s); return; }
   if ((c->a = nz(s, dp_get(s, DP_PANEL_STATE)))) { nat_rts(s); return; }

@@ -47,6 +47,15 @@ static uint16_t menu_buttons(Snes *s) {
   return b;
 }
 
+/* 0E:E974 (jsr): menu_buttons as a routine (A, N / Z the result); charges
+ * the original's time (master cycles) */
+void kaw_menu_buttons(Snes *s) {
+  uint16_t b = menu_buttons(s);
+  s->cpu.a = b; nat_nz16(s, b);
+  nat_charge(s, wram_get(s, W_POINTER_MODE) ? 224 : 264);
+  nat_rts(s);
+}
+
 /* the objects in the active list, as the game's scans visit them: from the
  * last entry down to entry 1 (entry 0 is skipped) */
 #define FOR_EACH_LISTED(s, idx) \
