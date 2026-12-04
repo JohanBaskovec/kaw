@@ -637,8 +637,13 @@ void kaw_turning(Snes *s) {
  * the group): count and $0719 cleared, its six unit slots (DB $0739 + the
  * group's base $0731) -1; A = 0. A taken group (never seen) hands over. */
 static bool group_alloc(Regs *r) {
-  op_lda(r, rd_abs(r, 0x0721, r->x));
-  if (!f_n(r)) { regs_leave(r); r->s->cpu.pc = 0xE2A5; return false; }   /* (never seen: original) */
+  for (;;) {
+    op_lda(r, rd_abs(r, 0x0721, r->x));
+    if (f_n(r)) break;
+    r->x = (uint16_t)(r->x + 2);                                  /* E2A5: the next group */
+    op_cmp_v(r, r->x, 0x0008);
+    if (f_z(r)) { op_lda(r, 0x0001); return true; }              /* none free: A = 1 */
+  }
   op_lda(r, rd_dp(r, 0xD4)); wr_dp(r, 0xD6, r->a);
   wr_abs(r, 0x0721, r->x, r->a);
   wr_abs(r, 0x0729, r->x, 0);

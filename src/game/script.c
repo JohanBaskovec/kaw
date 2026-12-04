@@ -71,6 +71,19 @@ void kaw_clear_text_long(Snes *s) {
   nat_rtl(s);
 }
 
+/* 0E:EF5C (jsl): a new object from template $11B8 (0E:BD56), its address
+ * (or $FFFF) in 7F:65F7. Charges the original's own time (menu setup). */
+void kaw_new_11b8(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_ldx(r, 0x11B8);
+  jsr_keep(r, 0xBD56);
+  op_lda(r, r->x);
+  nat_w16(s, 0x7F65F7, r->a);
+  regs_leave(r);
+  nat_charge(s, 176);
+  nat_rtl(s);
+}
+
 /* 0E:EF9A (jsl): jsr $ea8d ; rtl (a menu script started at 7F:6601).
  * Charges the jsr and rtl's time (it runs in level loads). */
 void kaw_menu_script_long(Snes *s) {

@@ -238,6 +238,8 @@ static void troop_unit(Regs *r) {
   op_lda(r, rd_abs(r, W_UNIT_GROUPS, r->y));
 }
 void kaw_troop_unit(Snes *s) { Regs r = regs_enter(s); troop_unit(&r); regs_leave(&r); nat_rts(s); }
+/* 0E:D5BD (jsr): 0D:F7A6 (a catapult's start) from bank 0E */
+void kaw_catapult_start_near(Snes *s) { Regs r = regs_enter(s); jsl_keep(&r, 0x0DF7A6); regs_leave(&r); nat_rts(s); }
 
 /* 0E:D59F body: the troop's action back to none */
 static void action_clear(Regs *r) {
@@ -382,6 +384,16 @@ static void spawn_at45(Regs *r, uint16_t tmpl) {
 }
 void kaw_spawn_pole(Snes *s) { Regs r = regs_enter(s); spawn_at45(&r, 0x13F8); regs_leave(&r); nat_rtl(s); }
 void kaw_spawn_tent(Snes *s) { Regs r = regs_enter(s); spawn_at45(&r, 0x1378); regs_leave(&r); nat_rtl(s); }
+/* 04:D5FD (jsl, from a table): the tent going up (0E:DA24) at dp $E6 / $E8 */
+void kaw_spawn_tent_here(Snes *s) {
+  Regs r = regs_enter(s);
+  op_lda(&r, rd_dp(&r, 0xE6)); wr_dp(&r, 0x45, r.a);
+  op_lda(&r, rd_dp(&r, 0xE8)); wr_dp(&r, 0x47, r.a);
+  jsl_keep(&r, 0x0EDA24);                                  /* (in bank 0E) */
+  regs_leave(&r);
+  nat_charge(s, 234);                                      /* (its own time: it runs as a level starts) */
+  nat_rtl(s);
+}
 
 /* 0E:E08E body: a piece of work (template $1278) at dp $08 - 4, $0A + 8,
  * its counter $1E = dp $0C */

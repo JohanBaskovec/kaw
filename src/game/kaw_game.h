@@ -263,6 +263,7 @@ void kaw_test_ahead(Snes *s);         /* 0B:EF66 */
 void kaw_box_action(Snes *s);         /* 0E:930F */
 void kaw_troop_action(Snes *s);       /* 0E:932E */
 void kaw_troop_unit(Snes *s);         /* 0E:D5AC */
+void kaw_catapult_start_near(Snes *s); /* 0E:D5BD */
 void kaw_action_clear_rts(Snes *s);   /* 0E:D59F */
 void kaw_action_clear_rtl(Snes *s);   /* 0E:D59B */
 void kaw_troop_workers(Snes *s);      /* 0E:E16B */
@@ -273,6 +274,7 @@ void kaw_troop_take_rtl(Snes *s);     /* 0E:E1D5 */
 void kaw_troop_release_follower(Snes *s);   /* 0E:E13C */
 void kaw_spawn_pole(Snes *s);         /* 0E:DA1E */
 void kaw_spawn_tent(Snes *s);         /* 0E:DA24 */
+void kaw_spawn_tent_here(Snes *s);    /* 04:D5FD */
 void kaw_spawn_piece_rts(Snes *s);    /* 0E:E08E */
 void kaw_spawn_piece_rtl(Snes *s);    /* 0E:E08A */
 void kaw_catapult_start(Snes *s);     /* 0D:F7A6 */
@@ -562,7 +564,14 @@ void kaw_start_23c2(Snes *s);       /* 0E:D32C */
 void kaw_start_2a4c(Snes *s);       /* 0E:D41C */
 void kaw_count_to_b199(Snes *s);    /* 0E:B2F0 */
 void kaw_count_to_b2e0(Snes *s);      /* 0E:B2CF */
-void kaw_anim_then_free(Snes *s);     /* 0E:B2E0 */
+void kaw_anim_then_free(Snes *s);     /* 0E:B2E0, 0E:9E04, 0E:DBCB */
+void kaw_anim_then_free_y(Snes *s);   /* 0E:A054, 0E:CA7D */
+void kaw_set_6601_2cc(Snes *s);       /* 0E:EBDC */
+void kaw_camera_mode3_done(Snes *s);  /* 0E:C39B, 0E:8ACE */
+void kaw_wait_near_special(Snes *s);  /* 0E:9425 */
+void kaw_wait_1e(Snes *s);            /* 0E:C66D */
+void kaw_free_now(Snes *s);           /* 0E:8CBA */
+void kaw_set_6603_e973(Snes *s);      /* 0E:EB89 */
 void kaw_wander_then_free(Snes *s);   /* 0E:A08D */
 void kaw_pair_b0a9(Snes *s);        /* 0E:B0A9 */
 void kaw_pair_b0c4(Snes *s);        /* 0E:B0C4 */
@@ -598,6 +607,7 @@ void kaw_joypad_after_action(Snes *s); /* 04:C4AA */
 bool kaw_joypad_after_action_guard(Snes *s);
 void kaw_menu_buttons(Snes *s);        /* 0E:E974 */
 void kaw_menu_script_long(Snes *s);    /* 0E:EF9A */
+void kaw_new_11b8(Snes *s);           /* 0E:EF5C */
 void kaw_barrels_action_near(Snes *s); /* 0E:DF76 */
 void kaw_object_step_8d67(Snes *s);    /* 0E:86BD */
 void kaw_camera_pick(Snes *s);        /* 04:C5C7 */

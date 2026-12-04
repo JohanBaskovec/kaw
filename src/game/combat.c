@@ -1563,7 +1563,7 @@ void kaw_count_to_b2e0(Snes *s) {
   next_object(r);
 }
 
-/* 0E:B2E0 (state handler): when its animation ends ($2E = 0), the object
+/* 0E:B2E0, 0E:9E04, 0E:DBCB (state handlers): when its animation ends ($2E = 0), the object
  * is freed (0E:8FF9, Y = DB $0114). Next object. */
 void kaw_anim_then_free(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
@@ -1571,6 +1571,74 @@ void kaw_anim_then_free(Snes *s) {
     r->y = rd_abs(r, 0x0114, 0);
     jsr_keep(r, 0x8FF9);
   }
+  next_object(r);
+}
+
+/* 0E:A054, 0E:CA7D (state handlers): the same, with Y as it is. Next
+ * object. */
+void kaw_anim_then_free_y(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  if (op_lda(r, rd_f(r, r->x, 0x2E)) == 0) jsr_keep(r, 0x8FF9);
+  next_object(r);
+}
+
+/* 0E:EBDC (state handler): 7F:6601 = $2CC and 7F:6603 = $E8A4 (as
+ * 0E:806A sets them for a level's end). Next object. (Its neighbours
+ * EBBA / EBCB, the same with $148 / $380, never ran under verify.) */
+void kaw_set_6601_2cc(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, 0x02CC); nat_w16(s, 0x7F6601, r->a);
+  op_lda(r, 0xE8A4); nat_w16(s, 0x7F6603, r->a);
+  next_object(r);
+}
+
+/* 0E:C39B, 0E:8ACE (jsr, X = an object): the camera in mode 3 (7F:646F)
+ * on this object (7F:6475) goes to mode 4 for $3C frames (7F:6471) */
+void kaw_camera_mode3_done(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, nat_r16(s, 0x7F646F)); op_cmp(r, 0x0003);
+  if (f_z(r)) {
+    op_lda(r, nat_r16(s, 0x7F6475)); wr_dp(r, 0x08, r->a);
+    op_cmp_v(r, r->x, r->a);
+    if (f_z(r)) {
+      op_lda(r, 0x0004); nat_w16(s, 0x7F646F, r->a);
+      op_lda(r, 0x003C); nat_w16(s, 0x7F6471, r->a);
+    }
+  }
+  regs_leave(r);
+  nat_rts(s);
+}
+
+/* 0E:9425 (state handler): unless near the special object (0E:94B1),
+ * next object. Near it (never seen) hands over at 0E:942D. */
+void kaw_wait_near_special(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  jsr_keep(r, 0x94B1);
+  if (!f_z(r)) { regs_leave(r); s->cpu.pc = 0x942D; return; }
+  next_object(r);
+}
+
+/* 0E:C66D (state handler): while its $1E is 0, next object. Not 0 (never
+ * seen) hands over at 0E:C674. */
+void kaw_wait_1e(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  if (op_lda(r, rd_f(r, r->x, 0x1E))) { regs_leave(r); s->cpu.pc = 0xC674; return; }
+  next_object(r);
+}
+
+/* 0E:8CBA (state handler): the object is freed (0E:8FF9, Y = DB $0114).
+ * Next object. */
+void kaw_free_now(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  r->y = rd_abs(r, 0x0114, 0);
+  jsr_keep(r, 0x8FF9);
+  next_object(r);
+}
+
+/* 0E:EB89 (state handler): 7F:6603 = $E973. Next object. */
+void kaw_set_6603_e973(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, 0xE973); nat_w16(s, 0x7F6603, r->a);
   next_object(r);
 }
 
