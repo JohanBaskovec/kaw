@@ -372,11 +372,16 @@ there, which is dominated by a few hot routines. *Coverage by code* is
 different: `tools/analysis/coverage.py` compares profiles with natives off
 and on (same inputs) and counts the instructions the game runs that still
 run as original code. From boot through the title, menus and all 26 levels
-with random play (plus three mouse sessions): **about 81% of the
+with random play (plus three mouse sessions): **about 88% of the
 instructions used are translated** (December 2026: 18,529 instructions used,
-3,456 still original; 64% earlier in the month, 70.9% before the bosses'
-batches, 74% and 77.4% after them). Boot, the title, menus, cutscenes, the pause and parts of level
-loading are still original. About 385 routines have natives,
+2,238 still original; 64% earlier in the month, 70.9% before the bosses'
+batches, 74%, 77.4% and 81% after them, 86.4% after the waits). The waits
+are resume points now (the menu loop, level loading and streaming, the
+text screen, the pause, the sound CPU upload), so what's left is a long
+tail of small blocks (each ~1% of the remaining instructions: object
+handlers, the gameplay loop's rarer paths, cutscene pieces), the waits'
+own loops, and the code that runs only in faithful mode or hands over on
+paths never seen. About 385 routines have natives,
 of roughly 500 entry points the analyser knows (286 functions, 221
 jump-table targets; it only knows code that ran in traces).
 
