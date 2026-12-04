@@ -224,22 +224,44 @@ void kaw_input_frame(Snes *s) {
   nat_rtl(s);
 }
 
-/* 04:C48D (jsr, from the joypad routine; guarded like it): nothing unless
- * B (a unit action, 0E:9302) or X with the panel idle (camera mode 2, unit
- * picking) is newly pressed; those weren't seen in testing natively and hand
- * over to the original. */
+/* 04:C48D (jsr, from the joypad routine): B newly pressed with a leader
+ * whose kind has bit 0 and the panel idle starts a unit action (jsl
+ * 0E:9302, which can wait for frames: handed over at the jsl, 04:C4A6;
+ * kaw_joypad_actions_guard leaves those frames to the original under
+ * verify). Then X newly pressed, with dp $D2 and the panel idle, enters
+ * unit picking: camera mode 2, X held, panel state 5, the pointer
+ * object's parts $0158. */
+static bool action_starts(Snes *s) {
+  uint16_t x = dp_get(s, DP_LEADER);
+  return (dp_get(s, DP_JOY) & SNES_PAD_B) && x != 0xFFFF && (obj_get(s, x, OBJ_KIND) & 1) && !dp_get(s, DP_PANEL_STATE);
+}
+bool kaw_joypad_actions_guard(Snes *s) {
+  return snes_native_mode(s) != SNES_NATIVE_VERIFY || !action_starts(s);
+}
 void kaw_joypad_actions(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t joy = dp_get(s, DP_JOY);
   c->a = nz(s, joy & SNES_PAD_B);
-  if (c->a) { c->pc = 0xC494; return; }                    /* (a unit action: original) */
+  if (c->a) {
+    c->x = dp_get(s, DP_LEADER);
+    nat_setp(s, FLAG_C, c->x == 0xFFFF);                   /* (cpx #$ffff) */
+    nat_nz16(s, (uint16_t)(c->x + 1));
+    if (c->x != 0xFFFF && (c->a = nz(s, obj_get(s, c->x, OBJ_KIND) & 1)) &&
+        !(c->a = nz(s, dp_get(s, DP_PANEL_STATE)))) {
+      c->pc = 0xC4A6;                                      /* (jsl $0e9302: original) */
+      return;
+    }
+  }
   c->a = nz(s, joy & SNES_PAD_X);
   if (!c->a) { nat_rts(s); return; }
-  c->a = nz(s, dp_get(s, 0xD2));
-  if (c->a) { c->pc = 0xC4B8; return; }                    /* (never seen: original) */
-  c->a = nz(s, dp_get(s, DP_PANEL_STATE));
-  if (c->a) { nat_rts(s); return; }
-  c->pc = 0xC4BF;                                          /* camera mode 2 (not seen in testing: original) */
+  if ((c->a = nz(s, dp_get(s, 0xD2)))) { nat_rts(s); return; }
+  if ((c->a = nz(s, dp_get(s, DP_PANEL_STATE)))) { nat_rts(s); return; }
+  c->a = 2; wram_set(s, W_CAMERA_MODE, 2);
+  hold(s, SNES_PAD_X);
+  c->a = 5; dp_set(s, DP_PANEL_STATE, 5);
+  c->x = nat_r16(s, (((uint32_t)c->db << 16) + 0x0126) & 0xFFFFFF);
+  c->a = nz(s, 0x0158); obj_set(s, c->x, OBJ_PARTS, 0x0158);
+  nat_rts(s);
 }
 
 /* 04:C5C7 (jsr, camera mode 2, while the panel is in state 7, 8 or 10;

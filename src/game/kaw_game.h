@@ -403,6 +403,8 @@ void kaw_mouse_motion(Snes *s);       /* 04:BD64 */
 void kaw_mouse_clamp(Snes *s);        /* 04:BCEC */
 void kaw_mouse_level(Snes *s);        /* 04:BB06 */
 void kaw_mouse_scroll(Snes *s);       /* 04:BB59 (an enhancement) */
+void kaw_mouse_edge_scroll(Snes *s);  /* 04:BB5B */
+bool kaw_mouse_edge_scroll_guard(Snes *s);
 void kaw_face_by_speed(Snes *s);      /* 0E:CB44 */
 void kaw_knock(Snes *s);              /* 0E:CB58 */
 void kaw_spark_at(Snes *s);           /* 0E:CA45 */
@@ -587,6 +589,7 @@ void kaw_menu_text(Snes *s);          /* 0E:EAEB */
 void kaw_menu_button(Snes *s);        /* 0E:EAFB */
 void kaw_text(Snes *s);               /* 0E:E839 */
 void kaw_joypad_actions(Snes *s);     /* 04:C48D */
+bool kaw_joypad_actions_guard(Snes *s);
 void kaw_camera_pick(Snes *s);        /* 04:C5C7 */
 bool kaw_input_frame_guard(Snes *s);
 bool kaw_input_may_wait(Snes *s);

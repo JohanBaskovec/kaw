@@ -159,6 +159,8 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x04BCEC, kaw_mouse_clamp, "mouse_clamp", SNES_NATIVE_RTS);
   snes_set_native(s, 0x04BB06, kaw_mouse_level, "mouse_level", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04BB59, kaw_mouse_scroll, "mouse_scroll", SNES_NATIVE_RTL | SNES_NATIVE_ALWAYS);
+  snes_set_native(s, 0x04BB5B, kaw_mouse_edge_scroll, "mouse_edge_scroll", SNES_NATIVE_RTL);
+  snes_set_native_guard(s, 0x04BB5B, kaw_mouse_edge_scroll_guard);
   snes_set_native(s, 0x0ECB44, kaw_face_by_speed, "face_by_speed", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0ECB58, kaw_knock, "knock", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0ECA45, kaw_spark_at, "spark_at", SNES_NATIVE_RTS);
@@ -333,7 +335,7 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x04C87A, kaw_picture_copy, "picture_copy", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04C48D, kaw_joypad_actions, "joypad_actions", SNES_NATIVE_RTS);
   snes_set_native(s, 0x04C5C7, kaw_camera_pick, "camera_pick", SNES_NATIVE_RTS);
-  snes_set_native_guard(s, 0x04C48D, kaw_joypad_guard);    /* B: a unit action waits for frames */
+  snes_set_native_guard(s, 0x04C48D, kaw_joypad_actions_guard);    /* B: a unit action waits for frames */
   snes_set_native_guard(s, 0x04C5C7, kaw_joypad_guard);
   snes_set_native_guard(s, 0x04C22A, kaw_input_frame_guard);
   static const uint32_t first_wait[] = { 0x0E822F }, second_wait[] = { 0x0E8273, 0x0E828D };

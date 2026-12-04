@@ -390,7 +390,8 @@ void kaw_camera_offset(Snes *s) {
 /* ---- the title / attract scene loop (0E:E4D8), between its waits ---- */
 
 /* 0E:E4F0: input mode and the scene script's command (0E:E598); ends where
- * the original pushes the leader (0E:E4F7) */
+ * the original pushes the leader (0E:E4F7: verify ends a jump native at the
+ * same stack depth, so the push and the pull at 0E:E530 stay original) */
 static void scene_frame_start(Snes *s) {
   nat_call_long(s, 0x04C111);
   nat_call_near(s, 0xE598);
@@ -426,8 +427,9 @@ void kaw_scene_second_half(Snes *s) {
 
 /* 0E:E533: the scene ends when its state (7F:6577) is 2 or 3 (0E:E593,
  * rts); a button pressed while skipping is allowed (7F:6573) jumps the
- * script to $05BC; then the second VBlank wait (0E:E577). Mouse mode hands
- * over (0E:E547). */
+ * script to $05BC; then the second VBlank wait (0E:E577). In mouse mode
+ * (0E:E547) the mouse is read (04:C15C) and its button bit 0 (DB $1FBB)
+ * is the button pressed. */
 void kaw_scene_checks(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t st = wram_get(s, W7F(0x6577));
@@ -438,8 +440,10 @@ void kaw_scene_checks(Snes *s) {
   if (st == 3) { jump_to(s, 0x0EE593); return; }
   c->a = wram_get(s, W_POINTER_MODE);
   nat_nz16(s, c->a);
-  if (c->a) { c->pc = 0xE547; return; }                    /* (the mouse: original) */
-  c->a = dp_get(s, DP_JOY);
+  if (c->a) {
+    nat_call_long(s, 0x04C15C);
+    c->a = nat_r16(s, (((uint32_t)c->db << 16) + 0x1FBB) & 0xFFFFFF) & 1;
+  } else c->a = dp_get(s, DP_JOY);
   nat_nz16(s, c->a);
   if (c->a) {
     c->a = wram_get(s, W7F(0x6573));

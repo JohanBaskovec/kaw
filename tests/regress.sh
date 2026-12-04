@@ -65,6 +65,8 @@ run verify_menus_1 900 -N verify -n 3200 $menu_pad
 run verify_menus_2 900 -N verify -n 3200 $menu_mouse
 run verify_menus_3 900 -N verify -n 3200 $menu_click
 [ "$mode" != "--quick" ] && run verify_mouse_12 900 -N verify -l 12 -n 5000 -R 12 $start -M 1600
+# the right button held at the screen's edges (the original edge scroll, 04:BB5B)
+[ "$mode" != "--quick" ] && run verify_mouse_edges 900 -N verify -l 1 -n 3300 $start -M 1600 -i 1700:B -i 1702:BL -i 1900:BR -i 2300:BU -i 2450:BD -i 2750:BUL -i 2950:BDR -i 3200:-
 # the original pause (Start in a level, menus layer off): dims, waits for Start, brightens
 run verify_pause 900 -N verify -l 1 -n 2500 -i 900:S -i 904:- -i 1400:S -i 1404:- -i 1900:S -i 1904:- -i 2200:S -i 2204:-
 # 2. verify on every level (level order: docs/ROM_ANALYSIS.md)
@@ -379,6 +381,7 @@ if [ "$mode" != "--quick" ]; then
     if grep -q escapes "$out/busy_mouse_$level.out"; then echo "level $level: natives abandoned in mouse mode"; fail=1; fi
   done
   [ "$(rc_of verify_mouse_12)" = 0 ] || { echo "mouse (level 12): translated code differs from the original (see $out/verify_mouse_12.out)"; fail=1; }
+  [ "$(rc_of verify_mouse_edges)" = 0 ] || { echo "mouse edge scroll (level 1): translated code differs from the original (see $out/verify_mouse_edges.out)"; fail=1; }
   [ $fail = 0 ] && echo "busy runs (-N on): OK"
   # 4.
   for level in 1 25; do
