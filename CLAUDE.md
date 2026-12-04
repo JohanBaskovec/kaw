@@ -103,7 +103,7 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/game/info.c` | Unit info: the minimap, health bars, troop sizes (overlays the front end draws; `docs/ARCHITECTURE.md`) |
 | `src/game/blood.c` | Blood when units (both sides, creatures) are hit and die: drops, stains on the map and units (an overlay the front end draws; `docs/ARCHITECTURE.md`) |
 | `src/game/sandbox.c` | Debugging sandbox: commands that change a running level (`kaw-headless -e`, `docs/SANDBOX.md`) |
-| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/menus.cjs`, `web/rts.cjs`, `web/touch.cjs`, `web/editor.cjs`, `web/saves.cjs` (Playwright) |
+| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/faithful_mouse.cjs`, `web/menus.cjs`, `web/rts.cjs`, `web/touch.cjs`, `web/editor.cjs`, `web/saves.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |
 | `wrangler.jsonc`, `tools/cloudflare-build.sh` | Web deploy to Cloudflare (Workers static assets); `main` = production |
 
@@ -133,6 +133,7 @@ node tests/web/mobile.cjs build-web rom/kaw.sfc work/web
 node tests/web/wide.cjs build-web rom/kaw.sfc work/web
 node tests/web/zoom.cjs build-web rom/kaw.sfc work/web
 node tests/web/mouse.cjs build-web rom/kaw.sfc work/web
+node tests/web/faithful_mouse.cjs build-web rom/kaw.sfc work/web
 node tests/web/menus.cjs build-web rom/kaw.sfc work/web
 node tests/web/rts.cjs build-web rom/kaw.sfc work/web
 node tests/web/touch.cjs build-web rom/kaw.sfc work/web

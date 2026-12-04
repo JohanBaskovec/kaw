@@ -397,18 +397,27 @@
   // buttons go to the game. Esc releases it (the browser's own key). ----
   const mouseOn = () => gameReady && Module._kaw_web_mouse() === 1;
   const locked = () => document.pointerLockElement === canvas;
-  const mouseButtons = (b) => ((b & 1) ? 1 : 0) | ((b & 2) ? 2 : 0);
+  // The buttons held are kept from the presses and releases themselves
+  // (e.button): under pointer lock some browsers report no buttons in
+  // mousemove's e.buttons while one is held (headless Chromium does), and
+  // every motion would release the right button the game's edge scrolling
+  // needs held.
+  const buttonBit = (b) => (b === 0 ? 1 : b === 2 ? 2 : 0);   /* 1 left, 2 right */
+  let mouseHeld = 0;
   canvas.addEventListener("mousedown", (e) => {
     if (!mouseOn()) return;
     e.preventDefault();
     if (!locked()) { canvas.requestPointerLock(); return; }   /* this click only captures */
-    Module._kaw_web_mouse_input(0, 0, mouseButtons(e.buttons));
+    mouseHeld |= buttonBit(e.button);
+    Module._kaw_web_mouse_input(0, 0, mouseHeld);
   });
   document.addEventListener("mouseup", (e) => {
-    if (mouseOn() && locked()) Module._kaw_web_mouse_input(0, 0, mouseButtons(e.buttons));
+    if (!mouseOn() || !locked()) return;
+    mouseHeld &= ~buttonBit(e.button);
+    Module._kaw_web_mouse_input(0, 0, mouseHeld);
   });
   document.addEventListener("mousemove", (e) => {
-    if (mouseOn() && locked()) Module._kaw_web_mouse_input(e.movementX, e.movementY, mouseButtons(e.buttons));
+    if (mouseOn() && locked()) Module._kaw_web_mouse_input(e.movementX, e.movementY, mouseHeld);
   });
   canvas.addEventListener("contextmenu", (e) => { if (mouseOn() || rtsOn()) e.preventDefault(); });
 
@@ -466,7 +475,9 @@
     if (rtsOn() && overlay.hidden && ["w", "a", "s", "d", "W", "A", "S", "D"].includes(e.key)) e.preventDefault();
   }, { passive: false });
   document.addEventListener("pointerlockchange", () => {
-    if (!locked() && gameReady && Module._kaw_web_mouse() === 1) Module._kaw_web_mouse_input(0, 0, 0);   /* buttons up */
+    if (locked()) return;
+    mouseHeld = 0;
+    if (gameReady && Module._kaw_web_mouse() === 1) Module._kaw_web_mouse_input(0, 0, 0);   /* buttons up */
   });
   document.addEventListener("keyup", (e) => {          /* F2 changes the input inside the game */
     if (e.key !== "F2" || !gameReady) return;

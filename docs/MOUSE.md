@@ -24,7 +24,13 @@ right click to send it somewhere (see below).
   game (`kaw_web_mouse_input`). SDL's relative mouse mode isn't used on the
   web: it can be on without the browser's lock (asked for from the toolbar,
   outside the game), and SDL then drops the motion. A mouse chosen before
-  the game starts is noted and plugged in when it starts.
+  the game starts is noted and plugged in when it starts. The page keeps
+  the buttons held from the presses and releases themselves (`e.button`),
+  not from each motion's `e.buttons`: under pointer lock headless Chromium
+  (and maybe other browsers) reports no buttons in `mousemove` while one is
+  held, so every motion released the right button and the game's
+  right-button scrolling never started (fixed December 2026,
+  `tests/web/faithful_mouse.cjs`).
 - `kaw-headless -m` plugs it in from the start, `-M FRAME` at a given frame;
   `-i` letters then mean A = left button, B = right button, U/D/L/R = move 2
   counts a frame.
@@ -218,7 +224,15 @@ are on screen (256 x 224).
   zone of about 13-20 pixels around the leader). A **left click** gives the
   leader that direction's command (table `00:8F77`).
 - **Right button held** over the play area: with the camera following the
-  leader, the view scrolls when the pointer is pushed against a screen edge;
+  leader, the view scrolls when the pointer is pushed against a screen edge
+  (checked in faithful mode on the web: left, top and bottom here, the right
+  edge in `kaw-headless`). There is no click-and-drag scrolling in the
+  original. The game puts the pointer back just inside the edge it passed
+  (x 8 for an edge at $0D, $E8 for $E3, y $0F for $14, $94 for $8F), so
+  while the button stays held the view keeps scrolling by a few pixels a
+  frame even with the mouse still; moving away slowly doesn't stop it, a
+  quick move away (more than about 5 pixels a frame) or releasing the
+  button does. Released, the view goes back to the leader;
   the unit nearest the pointer gets a marker, and a **left click** makes it
   the leader (or, with no unit near, starts the leader's action, the same
   routine as B on the joypad).
@@ -288,6 +302,12 @@ default.
   without the fix the last one left the king selected with the recruits
   still shown).
 
+- `node tests/web/faithful_mouse.cjs build-web rom/kaw.sfc work/web`: faithful
+  mode, the SNES Mouse in level 1 through the page's own events (real right
+  button presses, synthetic motion without `e.buttons`): the right button
+  held at the left edge scrolls and keeps scrolling, a quick move away
+  stops it, releasing brings the view back to the leader, the top edge
+  scrolls up. It failed before the page kept the buttons itself.
 - `node tests/web/mouse.cjs build-web rom/kaw.sfc work/web`: plays into a
   level with the joypad, plugs the mouse in with the toggle, checks the
   pointer gets captured, that mouse moves reach the game and that motion is
