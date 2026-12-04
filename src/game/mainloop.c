@@ -539,3 +539,35 @@ void kaw_gameplay_start(Snes *s) {
   regs_leave(r);
   jump_to(s, 0x0E8219);
 }
+
+/* 0E:E92F: the menu loop's frame after its input (0E:E92B, jsl 04:C111, where
+ * the menus layer hooks in: menus.c): the mouse (04:C15C), the scroll
+ * accumulators (0D:F009), all objects (0E:875F: the pointer, the buttons);
+ * when a button has chosen where to go (7F:6603) on to the fade-out and the
+ * jump there (0E:E940, original: it waits for frames), else the VBlank wait
+ * (0E:E953) */
+void kaw_menu_frame(Snes *s) {
+  Cpu *c = &s->cpu;
+  nat_call_long(s, 0x04C15C);
+  nat_call_long(s, 0x0DF009);
+  nat_call_near(s, 0x875F);
+  c->a = nat_r16(s, 0x7F6603);                               /* lda $7f6603 */
+  nat_nz16(s, c->a);
+  jump_to(s, c->a ? 0x0EE940 : 0x0EE953);
+}
+
+/* 0E:E957 (after the menu loop's VBlank wait): sprites (0F:ECA7), dp $8C =
+ * 1, the VBlank count back to 0, the brightness noted (7F:5268); fading in
+ * (below 15), on to its step (0E:E96F: inc $96, which the menus layer
+ * replaces with a faster one), else the next frame (0E:E92B) */
+void kaw_menu_after_vblank(Snes *s) {
+  Cpu *c = &s->cpu;
+  nat_call_long(s, 0x0FECA7);
+  dp_set(s, 0x8C, 1); c->a = 1;
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  uint16_t b = dp_get(s, DP_BRIGHTNESS);
+  nat_w16(s, 0x7F5268, b);
+  c->a = b;
+  nat_setp(s, FLAG_C, b >= 0x0F); nat_nz16(s, (uint16_t)(b - 0x0F));   /* cmp #$000f */
+  jump_to(s, b == 0x0F ? 0x0EE92B : 0x0EE96F);
+}

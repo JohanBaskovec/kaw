@@ -639,3 +639,136 @@ void kaw_level_kind_setup(Snes *s) {
   nat_call_long(s, 0x0DE752);
   nat_rtl(s);
 }
+
+/* ---- level loading's decompression and streaming ---- */
+
+/* 0D:F79D (jsr): decompress (02:E108) from dp $08 / $0A to dp $0C / $0E;
+ * php / rep #$30 / plp around it */
+static void unpack(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint8_t p = c->p;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  nat_call_long(s, 0x02E108);
+  c->p = p;
+}
+void kaw_unpack(Snes *s) { unpack(s); nat_rts(s); }
+
+/* the setup the loading wrappers share: dp $08 / $0A = a resource from two
+ * per-level tables (bank 03, by level - 1), dp $45 = a size */
+static void level_resource(Snes *s, uint16_t lo, uint16_t hi, uint16_t size) {
+  Cpu *c = &s->cpu;
+  c->a = dp_get(s, DP_LEVEL); c->a--;                        /* lda $fe ; dec ; asl */
+  s->cpu.p = (uint8_t)((s->cpu.p & ~FLAG_C) | ((c->a & 0x8000) ? FLAG_C : 0));
+  c->a = (uint16_t)(c->a << 1);
+  c->x = c->a;
+  c->a = nat_r16(s, (0x030000u + lo + c->x) & 0xFFFFFF); dp_set(s, 0x08, c->a);
+  c->a = nat_r16(s, (0x030000u + hi + c->x) & 0xFFFFFF); dp_set(s, 0x0A, c->a);
+  c->a = size; dp_set(s, 0x45, c->a);
+  nat_nz16(s, c->a);
+}
+
+/* 0D:EA3C (jsl): the level's tile attributes (03:F746 / F786) unpacked to
+ * 7E:E100 */
+void kaw_level_attrs(Snes *s) {
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
+  level_resource(s, 0xF746, 0xF786, 0x1000);
+  s->cpu.a = 0xE100; dp_set(s, 0x0C, 0xE100);
+  s->cpu.a = 0x007E; dp_set(s, 0x0E, 0x007E);
+  nat_nz16(s, 0x007E);
+  unpack(s);
+  nat_rtl(s);
+}
+
+/* 0D:EB5C (jsl): 0F:F6E6 unpacked to 7E:2000 (size $8000) */
+void kaw_unpack_2000(Snes *s) {
+  Cpu *c = &s->cpu;
+  dp_set(s, 0x08, 0xF6E6); dp_set(s, 0x0A, 0x000F); dp_set(s, 0x45, 0x8000);
+  dp_set(s, 0x0C, 0x2000); dp_set(s, 0x0E, 0x007E);
+  c->a = 0x007E; nat_nz16(s, c->a);
+  unpack(s);
+  nat_rtl(s);
+}
+
+/* 0D:EAEE (jsr): the level's graphics to VRAM, in four steps between the
+ * streaming calls (each streams over frames, so they stay calls the
+ * original makes): VRAM address 0, the level's tiles (03:F30C / F34C, $800
+ * bytes, 0D:F781); 01:8000 ($2400 bytes, 0D:F781); the level's packed tiles
+ * (03:F28C / F2CC, $4000, 0D:F70D); then (0D:EB38, a native of its own: the
+ * stream returns there) the level's map (03:F20C / F24C, $1800) unpacked to
+ * 7F:3A68 */
+void kaw_level_gfx_1(Snes *s) {                              /* 0D:EAEE -> the jsr at EB0A */
+  Cpu *c = &s->cpu;
+  c->a = 0; nat_w16(s, 0x002116, 0);
+  level_resource(s, 0xF30C, 0xF34C, 0x0800);
+  jump_to(s, 0x0DEB0A);
+}
+void kaw_level_gfx_2(Snes *s) {                              /* 0D:EB0D -> the jsr at EB1C */
+  Cpu *c = &s->cpu;
+  dp_set(s, 0x08, 0x8000); dp_set(s, 0x0A, 0x0001);
+  c->a = 0x2400; dp_set(s, 0x45, c->a); nat_nz16(s, c->a);
+  jump_to(s, 0x0DEB1C);
+}
+void kaw_level_gfx_3(Snes *s) {                              /* 0D:EB1F -> the jsr at EB35 */
+  level_resource(s, 0xF28C, 0xF2CC, 0x4000);
+  jump_to(s, 0x0DEB35);
+}
+void kaw_level_gfx_4(Snes *s) {                              /* 0D:EB38 (rts) */
+  Cpu *c = &s->cpu;
+  level_resource(s, 0xF20C, 0xF24C, 0x1800);
+  c->a = 0x3A68; dp_set(s, 0x0C, c->a);
+  c->a = 0x007F; dp_set(s, 0x0E, c->a); nat_nz16(s, c->a);
+  unpack(s);
+  nat_rts(s);
+}
+
+/* the stream (0D:F724 .. F766, after a php): dp $45 / $0A = the length
+ * (from A), the source 7F:670B in dp $17 / $19; each frame up to $BB8
+ * bytes (DB $0114) are sent by the VBlank handler, dp $8C = 1; the wait
+ * itself (0D:F750) stays original. 0D:F70E: first the packed data (dp $08 /
+ * $0A) unpacked to 7F:670B (02:E108), A = its length (7F:FF49). */
+static void stream_chunk(Snes *s) {                          /* 0D:F734 .. F74E */
+  Cpu *c = &s->cpu;
+  uint16_t left = dp_get(s, 0x0A), n = left;
+  if (n >= 0x0BB8) n = 0x0BB8;
+  nat_w16(s, ((uint32_t)c->db << 16) | 0x0114, n);
+  uint16_t rest = (uint16_t)(left - n);
+  bool v = ((left ^ n) & (left ^ rest) & 0x8000) != 0;      /* sbc's overflow */
+  dp_set(s, 0x0A, rest);
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  c->a = 1; dp_set(s, 0x8C, 1);
+  nat_nz16(s, 1);
+  nat_setp(s, FLAG_C, true);                                 /* (sbc: no borrow) */
+  nat_setp(s, FLAG_V, v);
+  jump_to(s, 0x0DF750);
+}
+static void stream_start(Snes *s) {                          /* 0D:F724 (dp $45 already set) */
+  Cpu *c = &s->cpu;
+  dp_set(s, 0x0A, c->a);
+  dp_set(s, 0x47, 0);
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  dp_set(s, 0x17, 0x670B); dp_set(s, 0x19, 0x007F);
+  stream_chunk(s);
+}
+void kaw_stream_start(Snes *s) { stream_start(s); }
+void kaw_unpack_stream(Snes *s) {                            /* 0D:F70E */
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  dp_set(s, 0x0C, 0x670B); dp_set(s, 0x0E, 0x007F);
+  c->a = 0x007F;
+  nat_call_long(s, 0x02E108);
+  c->a = nat_r16(s, 0x7FFF49);
+  dp_set(s, 0x45, c->a);                                     /* F722 */
+  stream_start(s);
+}
+void kaw_stream_next(Snes *s) {                              /* 0D:F754 (after the wait) */
+  Cpu *c = &s->cpu;
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  uint16_t at = dp_get(s, 0x17);
+  c->a = (uint16_t)(at + 0x0BB8);
+  nat_setp(s, FLAG_C, (uint32_t)at + 0x0BB8 > 0xFFFF);
+  nat_setp(s, FLAG_V, (~(at ^ 0x0BB8) & (at ^ c->a) & 0x8000) != 0);   /* adc's overflow */
+  dp_set(s, 0x17, c->a);
+  c->a = dp_get(s, 0x0A); nat_nz16(s, c->a);
+  if (!c->a) { jump_to(s, 0x0DF765); return; }
+  stream_chunk(s);
+}

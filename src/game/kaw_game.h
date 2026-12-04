@@ -364,6 +364,16 @@ void kaw_select_next_unit(Snes *s);   /* 04:D221 */
 void kaw_nearest_unit(Snes *s);       /* 04:D255 */
 void kaw_joypad(Snes *s);             /* 04:C356 (rest of 04:C33F) */
 void kaw_script_vram_copy(Snes *s);   /* 04:B6C0 */
+void kaw_unpack(Snes *s);               /* 0D:F79D */
+void kaw_level_attrs(Snes *s);          /* 0D:EA3C */
+void kaw_unpack_2000(Snes *s);          /* 0D:EB5C */
+void kaw_level_gfx_1(Snes *s);          /* 0D:EAEE (jump) */
+void kaw_level_gfx_2(Snes *s);          /* 0D:EB0D (jump) */
+void kaw_level_gfx_3(Snes *s);          /* 0D:EB1F (jump) */
+void kaw_level_gfx_4(Snes *s);          /* 0D:EB38 */
+void kaw_stream_start(Snes *s);         /* 0D:F724 (jump: ends at the wait 0D:F750) */
+void kaw_unpack_stream(Snes *s);        /* 0D:F70E (jump) */
+void kaw_stream_next(Snes *s);          /* 0D:F754 (jump: ends at 0D:F750 or 0D:F765) */
 void kaw_copy_to_buffer(Snes *s);     /* 0D:F782 (in 0D:F781) */
 void kaw_scene_setup(Snes *s);        /* 0E:EE7B */
 bool kaw_joypad_guard(Snes *s);
@@ -496,6 +506,8 @@ void kaw_camera_pick(Snes *s);        /* 04:C5C7 */
 bool kaw_input_frame_guard(Snes *s);
 bool kaw_input_may_wait(Snes *s);
 void kaw_gameplay_after_input(Snes *s);   /* 0E:823A */
+void kaw_menu_frame(Snes *s);           /* 0E:E92F (jump: ends at the wait 0E:E953 or 0E:E940) */
+void kaw_menu_after_vblank(Snes *s);    /* 0E:E957 (jump: ends at 0E:E92B or 0E:E96F) */
 void kaw_gameplay_start(Snes *s);       /* 0E:81B4 (jump: ends at 0E:8219) */
 void kaw_gameplay_first_half(Snes *s);  /* 0E:8219, gameplay loop */
 void kaw_gameplay_second_half(Snes *s); /* 0E:8236 */
