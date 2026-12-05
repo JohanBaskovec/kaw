@@ -3,7 +3,7 @@
 #  1. frame hashes of the faithful interpreter (-N off) at fixed points, against
 #     tests/regress_hashes.txt (recorded from a run verified against MAME)
 #  2. translated code: verify mode on every level and through the menus (joypad
-#     and mouse), no differences allowed
+#     and mouse; the Password and Army screens' buttons), no differences allowed
 #  3. translated code in normal play (-N on) with random input on every level:
 #     must not hang (time limit) or abandon natives (escapes)
 #  4. widescreen doesn't change the game: same WRAM with and without it
@@ -121,6 +121,10 @@ menu_click="-m -i 1160:A -i 1164:- -i 1360:DR -i 1380:- -i 1400:A -i 1406:-"
 run verify_menus_1 900 -N verify -n 3200 $menu_pad
 run verify_menus_2 900 -N verify -n 3200 $menu_mouse
 run verify_menus_3 900 -N verify -n 3200 $menu_click
+# the Password screen (a character's button, Done) and the Army screen's Exit
+# (menu buttons 0E:EBA9, EB93, ECF7, EBBA, EC23)
+run verify_menus_4 900 -N verify -n 2300 -i 1160:S -i 1164:- -i 1360:D -i 1385:- -i 1390:A -i 1396:- -i 1660:U -i 1680:- -i 1700:A -i 1706:- -i 1720:D -i 1740:- -i 1760:A -i 1766:-
+run verify_menus_5 900 -N verify -n 2000 -i 1160:S -i 1164:- -i 1360:D -i 1410:- -i 1420:A -i 1426:- -i 1700:A -i 1706:-
 [ "$mode" != "--quick" ] && run verify_mouse_12 900 -N verify -l 12 -n 5000 -R 12 $start -M 1600
 # the right button held at the screen's edges (the original edge scroll, 04:BB5B)
 [ "$mode" != "--quick" ] && run verify_mouse_edges 900 -N verify -l 1 -n 3300 $start -M 1600 -i 1700:B -i 1702:BL -i 1900:BR -i 2300:BU -i 2450:BD -i 2750:BUL -i 2950:BDR -i 3200:-
@@ -420,9 +424,11 @@ if [ "$mode" = "--update" ]; then cp "$out/hashes.txt" "$root/tests/regress_hash
 if diff -u "$root/tests/regress_hashes.txt" "$out/hashes.txt"; then echo "frame hashes: OK"
 else echo "frame hashes changed"; fail=1; fi
 # 2.
-for n in 1 2 3; do
+for n in 1 2 3 4 5; do
   [ "$(rc_of verify_menus_$n)" = 0 ] || { echo "menus run $n: translated code differs from the original (see $out/verify_menus_$n.out)"; fail=1; }
 done
+for nat in 0EEBA9 0EEB93 0EECF7; do grep -Eq "^verify $nat [a-z0-9_]+ +calls +[1-9]" "$out/verify_menus_4.out" || { echo "menus run 4: $nat never checked"; fail=1; }; done
+for nat in 0EEBBA 0EEC23; do grep -Eq "^verify $nat [a-z0-9_]+ +calls +[1-9]" "$out/verify_menus_5.out" || { echo "menus run 5: $nat never checked"; fail=1; }; done
 for level in $levels; do
   [ "$(rc_of verify_$level)" = 0 ] || { echo "level $level: translated code differs from the original (see $out/verify_$level.out)"; fail=1; }
 done

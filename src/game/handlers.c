@@ -10,6 +10,11 @@
  * kaw_util.h), because the handler branches on the flags they return and
  * passes them on to the next routine. dp $59 = current object.
  *
+ * Exceptions, in plain C on the object's fields (docs/TRANSLATION.md, "Clean
+ * subsystems"): the pipe and rope handlers (kaw_pipe_wait, kaw_pipe_enter,
+ * kaw_pipe_leave, kaw_rope_wait), which end at 0E:877D where A, X, Y and the
+ * flags are dead; only what 0E:AA1F reads (X) is set for it.
+ *
  * Object fields used here (from these routines; meanings partly guessed):
  *   $00/$04 x / y         $08 target object (or $8000 / $FFFF / $FEFE markers)
  *   $0A/$0C waypoint (A257) or target position   $0E/$10 movement flags
@@ -908,41 +913,37 @@ void kaw_grid_walk(Snes *s) {
  * place, walking (0E:AA1F: dp $0A = it), or its $1E runs out, it goes in
  * (0E:AA7F); that next unit then waits the same way ($120 frames). */
 void kaw_pipe_wait(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  lda_f(r, OBJ_X); wr_dp(r, 0x45, r->a);
-  lda_f(r, OBJ_Y); wr_dp(r, 0x47, r->a);
-  ora_f(r, OBJ_MOVE, 0x0082);
-  ora_f(r, OBJ_TILE, 0x0020);
-  lda_f(r, OBJ_UNIT); op_and(r, 0x00FF); op_tay(r);
-  wr_dp(r, 0x0A, 0);
-  op_lda(r, rd_abs(r, W_TROOP_COUNT, r->y)); op_cmp(r, 0x0001);
-  bool go = f_z(r);
+  uint16_t o = s->cpu.x;
+  dp_set(s, 0x45, obj_get(s, o, OBJ_X));
+  dp_set(s, 0x47, obj_get(s, o, OBJ_Y));
+  obj_set(s, o, OBJ_MOVE, obj_get(s, o, OBJ_MOVE) | 0x0082);
+  obj_set(s, o, OBJ_TILE, obj_get(s, o, OBJ_TILE) | TILE_WAITING);
+  uint16_t unit = obj_get(s, o, OBJ_UNIT);
+  dp_set(s, 0x0A, 0);
+  bool go = nat_r16(s, 0x7E0000u + W_TROOP_COUNT + (unit & 0xFF)) == 1;   /* its type's last unit */
   if (!go) {
-    lda_f(r, OBJ_UNIT); op_and(r, 0xFF00);
-    r->a = (uint16_t)((r->a >> 8) | (r->a << 8)); nat_nz8(s, (uint8_t)r->a);   /* xba */
-    wr_dp(r, 0x08, r->a);
-    call_near(r, 0xAA1F);
-    go = !f_z(r);
-    if (!go) {
-      uint16_t n = (uint16_t)(rd_f(r, r->x, OBJ_COUNTER) - 1);   /* dec $1e,x */
-      wr_f(r, r->x, OBJ_COUNTER, n); nat_nz16(s, n);
-      go = f_n(r);
-    }
+    dp_set(s, 0x08, unit >> 8);                                /* the group */
+    s->cpu.x = o;
+    nat_call_near(s, 0xAA1F);                                  /* the next unit at its place: dp $0A */
+    go = s->cpu.a != 0;
+  }
+  if (!go) {
+    uint16_t t = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+    obj_set(s, o, OBJ_COUNTER, t);
+    go = t & 0x8000;
   }
   if (go) {
-    op_lda(r, 0xAA7F); sta_f(r, OBJ_HANDLER2);               /* A9CA */
-    op_lda(r, rd_dp(r, 0x0A));
-    if (!f_z(r)) {
-      op_tax(r);
-      op_lda(r, 0xA993); sta_f(r, OBJ_HANDLER2);
-      ora_f(r, OBJ_MOVE, 0x0082);
-      stz_f(r, OBJ_COLLIDE);
-      ora_f(r, OBJ_TILE, 0x0020);
-      op_lda(r, 0x0120); sta_f(r, OBJ_COUNTER);
+    obj_set(s, o, OBJ_HANDLER2, 0xAA7F);                       /* in it goes */
+    uint16_t next = dp_get(s, 0x0A);
+    if (next) {                                                /* and the next one waits */
+      obj_set(s, next, OBJ_HANDLER2, 0xA993);
+      obj_set(s, next, OBJ_MOVE, obj_get(s, next, OBJ_MOVE) | 0x0082);
+      obj_set(s, next, OBJ_COLLIDE, 0);
+      obj_set(s, next, OBJ_TILE, obj_get(s, next, OBJ_TILE) | TILE_WAITING);
+      obj_set(s, next, OBJ_COUNTER, 0x0120);
     }
-    ldx_obj(r);
   }
-  leave_to(r, 0x877D);
+  jump_to(s, 0x0E877D);
 }
 
 /* 0E:AA7F (secondary handler, X = the unit): into the pipe: the mouth at
@@ -950,44 +951,39 @@ void kaw_pipe_wait(Snes *s) {
  * the mouths, 7F:6689 / 66C9 where they lead, 7F:655B of them) and the unit
  * is put at that end, x + 4, fractions cleared; then 0E:AADB */
 void kaw_pipe_enter(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  lda_f(r, OBJ_X); op_sec(r); op_sbc(r, 0x0004); wr_dp(r, 0x45, r->a);
-  lda_f(r, OBJ_Y); wr_dp(r, 0x47, r->a);
-  wr_dp(r, 0x08, 0);                                         /* AAA8 */
-  op_ldx(r, 0x0000);
-  for (;;) {
-    op_lda(r, rd_long(r, 0x7F6609, r->x)); op_cmp(r, rd_dp(r, 0x45));
-    if (f_z(r)) {
-      op_lda(r, rd_long(r, 0x7F6649, r->x)); op_cmp(r, rd_dp(r, 0x47));
-      if (f_z(r)) {
-        op_lda(r, rd_long(r, 0x7F6689, r->x)); wr_dp(r, 0x45, r->a);
-        op_lda(r, rd_long(r, 0x7F66C9, r->x)); wr_dp(r, 0x47, r->a);
-        break;
-      }
+  uint16_t o = s->cpu.x;
+  uint16_t mx = (uint16_t)(obj_get(s, o, OBJ_X) - 4), my = obj_get(s, o, OBJ_Y);
+  dp_set(s, 0x45, mx);
+  dp_set(s, 0x47, my);
+  uint16_t pipes = nat_r16(s, 0x7F655B);
+  for (uint16_t i = 0, at = 0;;) {                             /* 0E:AAA8: dp $08 = i */
+    dp_set(s, 0x08, i);
+    if (nat_r16(s, 0x7F6609u + at) == mx && nat_r16(s, 0x7F6649u + at) == my) {
+      dp_set(s, 0x45, nat_r16(s, 0x7F6689u + at));             /* where it leads */
+      dp_set(s, 0x47, nat_r16(s, 0x7F66C9u + at));
+      break;
     }
-    op_ldx(r, (uint16_t)(r->x + 2));
-    op_inc_dp(r, 0x08);
-    op_lda(r, rd_dp(r, 0x08)); op_cmp(r, nat_r16(s, 0x7F655B));
-    if (f_z(r)) break;
+    at = (uint16_t)(at + 2);
+    if (++i == pipes) { dp_set(s, 0x08, i); break; }
   }
-  op_ldx(r, rd_dp(r, 0x59));
-  op_lda(r, rd_dp(r, 0x45)); op_clc(r); op_adc(r, 0x0004); sta_f(r, OBJ_X);
-  op_lda(r, nat_r16(s, 0x000047)); sta_f(r, OBJ_Y);
-  stz_f(r, OBJ_X + 2);
-  stz_f(r, OBJ_Y + 2);
-  op_lda(r, 0xAADB); sta_f(r, OBJ_HANDLER2);
-  leave_to(r, 0x877D);
+  o = dp_get(s, DP_CUR_OBJ);
+  obj_set(s, o, OBJ_X, (uint16_t)(dp_get(s, 0x45) + 4));
+  obj_set(s, o, OBJ_Y, nat_r16(s, 0x000047));                  /* (lda $000047: bank 0) */
+  obj_set(s, o, OBJ_X + 2, 0);
+  obj_set(s, o, OBJ_Y + 2, 0);
+  obj_set(s, o, OBJ_HANDLER2, 0xAADB);
+  jump_to(s, 0x0E877D);
 }
 
 /* 0E:AADB (secondary handler, X = the unit): out of the pipe: walking again
  * (bits of $0E, $10 cleared), $38 = 1, no secondary handler */
 void kaw_pipe_leave(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  and_f(r, OBJ_MOVE, 0x3F7D);
-  and_f(r, OBJ_TILE, 0xFFDF);
-  op_lda(r, 0x0001); sta_f(r, OBJ_COLLIDE);
-  op_lda(r, 0x877D); sta_f(r, OBJ_HANDLER2);
-  leave_to(r, 0x877D);
+  uint16_t o = s->cpu.x;
+  obj_set(s, o, OBJ_MOVE, obj_get(s, o, OBJ_MOVE) & 0x3F7D);
+  obj_set(s, o, OBJ_TILE, obj_get(s, o, OBJ_TILE) & ~TILE_WAITING);
+  obj_set(s, o, OBJ_COLLIDE, 1);
+  obj_set(s, o, OBJ_HANDLER2, 0x877D);                         /* (none) */
+  jump_to(s, 0x0E877D);
 }
 
 /* 0E:A703 (secondary handler, X = the unit; set by ropes() above): a unit
@@ -996,46 +992,42 @@ void kaw_pipe_leave(Snes *s) {
  * from its facing, 0E:A8DB: $0A = 2 facing left, else 3) and the troop's
  * next unit, if one stands at its place, waits the same way, facing as it */
 void kaw_rope_wait(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  lda_f(r, OBJ_X); wr_dp(r, 0x45, r->a);
-  lda_f(r, OBJ_Y); wr_dp(r, 0x47, r->a);
-  ora_f(r, OBJ_MOVE, 0x0802);
-  wr_dp(r, 0x0A, 0);
-  lda_f(r, OBJ_UNIT); op_and(r, 0x00FF); op_tay(r);
-  op_lda(r, rd_abs(r, W_TROOP_COUNT, r->y)); op_cmp(r, 0x0001);
-  bool go = f_z(r);
+  uint16_t o = s->cpu.x;
+  dp_set(s, 0x45, obj_get(s, o, OBJ_X));
+  dp_set(s, 0x47, obj_get(s, o, OBJ_Y));
+  obj_set(s, o, OBJ_MOVE, obj_get(s, o, OBJ_MOVE) | 0x0802);
+  dp_set(s, 0x0A, 0);
+  uint16_t unit = obj_get(s, o, OBJ_UNIT);
+  bool go = nat_r16(s, 0x7E0000u + W_TROOP_COUNT + (unit & 0xFF)) == 1;   /* its type's last unit */
   if (!go) {
-    lda_f(r, OBJ_UNIT); op_and(r, 0xFF00);
-    r->a = (uint16_t)((r->a >> 8) | (r->a << 8)); nat_nz8(s, (uint8_t)r->a);   /* xba */
-    wr_dp(r, 0x08, r->a);
-    call_near(r, 0xAA1F);
-    go = !f_z(r);
-    if (!go) {
-      uint16_t n = (uint16_t)(rd_f(r, r->x, OBJ_COUNTER) - 1);   /* dec $1e,x */
-      wr_f(r, r->x, OBJ_COUNTER, n); nat_nz16(s, n);
-      if (!f_n(r)) { leave_to(r, 0x877D); return; }
-    }
+    dp_set(s, 0x08, unit >> 8);                                /* the group */
+    s->cpu.x = o;
+    nat_call_near(s, 0xAA1F);                                  /* the next unit at its place: dp $0A */
+    go = s->cpu.a != 0;
   }
-  op_lda(r, 0xA786); sta_f(r, OBJ_HANDLER);                  /* A733 */
-  op_lda(r, 0x877D); sta_f(r, OBJ_HANDLER2);
-  lda_f(r, OBJ_X); op_and(r, 0xFFF8); sta_f(r, OBJ_X);
-  op_lda(r, 0x0E8B); sta_f(r, 0x2E);
-  op_lda(r, 0x0020); sta_f(r, OBJ_DRAW);
-  lda_f(r, OBJ_ATTR); op_and(r, 0x4000); wr_dp(r, 0x08, r->a);
-  lda_f(r, OBJ_ATTR); op_and(r, 0x4000);                     /* A8DB */
-  op_lda(r, f_z(r) ? 0x0003 : 0x0002); sta_f(r, 0x0A);
-  op_lda(r, rd_dp(r, 0x0A));
-  if (!f_z(r)) {
-    op_tax(r);
-    op_lda(r, 0xA703); sta_f(r, OBJ_HANDLER2);
-    op_lda(r, 0x8778); sta_f(r, OBJ_HANDLER);
-    op_lda(r, 0x0020); sta_f(r, OBJ_DRAW);
-    ora_f(r, OBJ_MOVE, 0x0802);
-    lda_f(r, OBJ_ATTR); op_and(r, 0xBFFF); op_ora(r, rd_dp(r, 0x08)); sta_f(r, OBJ_ATTR);
-    op_lda(r, 0x0120); sta_f(r, OBJ_COUNTER);
+  if (!go) {
+    uint16_t t = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+    obj_set(s, o, OBJ_COUNTER, t);
+    if (!(t & 0x8000)) { jump_to(s, 0x0E877D); return; }
   }
-  ldx_obj(r);
-  leave_to(r, 0x877D);
+  obj_set(s, o, OBJ_HANDLER, 0xA786);                          /* it climbs */
+  obj_set(s, o, OBJ_HANDLER2, 0x877D);
+  obj_set(s, o, OBJ_X, obj_get(s, o, OBJ_X) & 0xFFF8);
+  obj_set(s, o, OBJ_PARTS, 0x0E8B);
+  obj_set(s, o, OBJ_DRAW, 0x0020);
+  uint16_t facing = obj_get(s, o, OBJ_ATTR) & 0x4000;
+  dp_set(s, 0x08, facing);
+  obj_set(s, o, OBJ_GOAL_X, facing ? 2 : 3);                   /* 0E:A8DB: its direction */
+  uint16_t next = dp_get(s, 0x0A);
+  if (next) {                                                  /* the next one waits, facing as it */
+    obj_set(s, next, OBJ_HANDLER2, 0xA703);
+    obj_set(s, next, OBJ_HANDLER, 0x8778);
+    obj_set(s, next, OBJ_DRAW, 0x0020);
+    obj_set(s, next, OBJ_MOVE, obj_get(s, next, OBJ_MOVE) | 0x0802);
+    obj_set(s, next, OBJ_ATTR, (obj_get(s, next, OBJ_ATTR) & 0xBFFF) | facing);
+    obj_set(s, next, OBJ_COUNTER, 0x0120);
+  }
+  jump_to(s, 0x0E877D);
 }
 
 /* 0E:A82E (X = the unit, on a tile corner): a rope's corner tile under it

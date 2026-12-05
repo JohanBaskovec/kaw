@@ -147,6 +147,7 @@ npx wrangler deploy                # Workers (uses wrangler.jsonc)
 ./build/kaw-headless rom/kaw.sfc -O -G -L my.kawlevel ...                          # play a level file (docs/EDITOR.md)
 ./build/kaw-headless rom/kaw.sfc -O -G -E 1:empty -e 1800:editor:put:House:1900:280 ...   # the level editor
 ./build/kaw-headless rom/kaw.sfc -N off -I find.inp -S       # replay an input file (kaw-explore's finds, docs/EXPLORE.md)
+./build/kaw-headless rom/kaw.sfc -l 5 -n 3000 -J h.txt      # object handlers run, counted (docs/TRANSLATION.md, "Clean subsystems")
 ```
 
 `build/kaw-explore` (built when zlib is found: `zlib1g-dev` on Debian and

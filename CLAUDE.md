@@ -129,6 +129,7 @@ build/kaw-headless rom/kaw.sfc -N verify -l 1 ... # check translated code on one
 python3 tools/analysis/profile.py prof.bin        # what to translate next (-p prof.bin)
 python3 tools/analysis/coverage.py OFF.bin ON.bin  # share of used instructions translated
 python3 tools/analysis/natcov.py work/build-cov     # translated C lines never run (a coverage build's test runs; docs/TRANSLATION.md)
+python3 tools/analysis/liveness.py rom/kaw.sfc ADDR  # registers/flags code reads before writing (is a native's exit state dead?)
 tools/compare/compare_mame.sh "300 900 1500"      # vs MAME (needs tools/setup_mame.sh)
 source /home/user/emscripten-core/emsdk/emsdk_env.sh   # if installed in this container
 emcmake cmake -S . -B build-web && cmake --build build-web -j4

@@ -9,6 +9,9 @@
  *                        DIR/save-N.kawsave (N 0 = the autosave); with -O
  *     -t PATH            write a CPU trace (one line per instruction)
  *     -T N               stop tracing after N instructions
+ *     -J PATH            list the object handlers entered (0E:8775 jmp ($0024,x),
+ *                        0E:877A jmp ($001C,x)): one line per target, with its
+ *                        count (tools/analysis/liveness.py)
  *     -H ADDR            start the trace only when the instruction at ADDR
  *                        (24-bit hex, e.g. 0EC75A) first runs (with -T: for N)
  *     -i FRAME:BUTTONS   from FRAME on, hold buttons (e.g. 700:S, 750:-)
@@ -156,6 +159,15 @@ static size_t slot_fetch(void *u, int i, uint8_t *d, size_t max) {
   memcpy(d, slot_data[i], slot_size[i]);
   return slot_size[i];
 }
+/* -J: the handler dispatch's jump targets (bank 0E), counted */
+static uint32_t handler_count[2][0x10000];
+static void handler_hook(Snes *s, void *user) {
+  int which = (int)(intptr_t)user;
+  uint16_t x = snes_cpu_x(s), at = (uint16_t)((which ? 0x1C : 0x24) + x);
+  uint8_t *w = snes_wram(s);
+  handler_count[which][w[at & 0x1FFF] | (w[(at + 1) & 0x1FFF] << 8)]++;
+}
+
 static void warp_hook(Snes *s, void *user) {
   (void)user;
   snes_wram(s)[0xFE] = (uint8_t)warp_level;
@@ -222,6 +234,7 @@ int main(int argc, char **argv) {
   int nzooms = 0;
   double speed = 1.0;
   unsigned random_seed = 0;
+  const char *handlers_path = NULL;
   const char *profile_path = NULL;
   uint32_t *profile = NULL;
   int profile_from = 1;
@@ -264,6 +277,7 @@ int main(int argc, char **argv) {
       snprintf(zooms[nzooms].path, sizeof zooms[nzooms].path, "%s", c + 1);
       nzooms++;
     }
+    else if (!strcmp(argv[i], "-J") && i + 1 < argc) handlers_path = argv[++i];
     else if (!strcmp(argv[i], "-H") && i + 1 < argc) hook_addr = strtoul(argv[++i], NULL, 16);
     else if (!strcmp(argv[i], "-i") && i + 1 < argc && ninputs < 256) {
       char *c = strchr(argv[++i], ':');
@@ -399,6 +413,10 @@ int main(int argc, char **argv) {
   if (profile_path) profile = calloc(size, sizeof *profile);
   snes_set_native_mode(s, native);
   snes_set_native_report(s, on_report, NULL);
+  if (handlers_path) {
+    snes_set_exec_hook(s, 0x0E8775, handler_hook, (void *)(intptr_t)0);
+    snes_set_exec_hook(s, 0x0E877A, handler_hook, (void *)(intptr_t)1);
+  }
   if (hook_addr) {                      /* -H: no tracing until the hook fires */
     trace_after_hook = trace_left;
     trace_left = 0;
@@ -627,6 +645,15 @@ int main(int argc, char **argv) {
     fprintf(stderr, "verify: %llu calls checked, %llu with differences\n", (unsigned long long)calls, (unsigned long long)bad);
     free(st);
     if (bad) { snes_destroy(s); return 3; }
+  }
+  if (handlers_path) {
+    FILE *hf = fopen(handlers_path, "w");
+    if (hf) {
+      for (int k = 0; k < 2; k++)
+        for (uint32_t h = 0; h < 0x10000; h++)
+          if (handler_count[k][h]) fprintf(hf, "%s 0E:%04X %u\n", k ? "handler2" : "handler", h, handler_count[k][h]);
+      fclose(hf);
+    }
   }
   if (profile) {
     FILE *pf = fopen(profile_path, "wb");

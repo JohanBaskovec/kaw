@@ -244,6 +244,7 @@ uint64_t snes_frame_count(const Snes *s);
  * buttons snes_set_joypad set). */
 uint32_t snes_pad_polls(const Snes *s);
 uint32_t snes_cpu_pc(const Snes *s);   /* bank:address of the next instruction (tools) */
+uint16_t snes_cpu_x(const Snes *s);    /* the X register (tools) */
 void snes_set_pad_source(Snes *s, uint16_t (*fn)(void *user, uint32_t poll), void *user);
 
 /* Optional profile: master cycles spent per instruction, accumulated into

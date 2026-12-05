@@ -1,9 +1,11 @@
 /*
  * Small object state handlers (bank 0E), as plain C. The object loop
  * (0E:875F) jumps to a handler with X = the object; a handler leaves by
- * jumping to CODE_NEXT_OBJECT. Registers there are dead except A and X of
- * the last object of the frame, which 0E:875F hands back to its caller, so
- * those are set as the original leaves them (flags are dead).
+ * jumping to CODE_NEXT_OBJECT, where A, X, Y and the flags are dead (no
+ * handler reads them before writing them, and 0E:875F's callers don't read
+ * what the last one leaves: tools/analysis/liveness.py, docs/TRANSLATION.md
+ * "Clean subsystems"). So only memory, and what the routines they call
+ * read, is set as the original does.
  */
 #include "kaw_util.h"
 
@@ -27,19 +29,16 @@ void kaw_drop_fall(Snes *s) {
   uint16_t o = c->x;
   uint32_t db = (uint32_t)c->db << 16;
   uint16_t tile2 = (uint16_t)((tile_below(s, obj_get(s, o, OBJ_X), obj_get(s, o, OBJ_Y)) & 0x03FF) << 1);
-  c->y = tile2;
   uint16_t y;
   if (!nat_r16(s, db | (uint16_t)(W_TILE_ATTR + tile2))) {
     y = (uint16_t)(obj_get(s, o, OBJ_Y) + 7);
     obj_set(s, o, OBJ_Y, y);
-    c->a = y;
   } else {
     obj_set(s, o, OBJ_PARTS, 0x18EB);                       /* the splash */
     obj_set(s, o, OBJ_DRAW, 0);
     y = (uint16_t)(((obj_get(s, o, OBJ_Y) + 12) & 0xFFF8) - 2);
     obj_set(s, o, OBJ_Y, y);
     obj_set(s, o, OBJ_HANDLER, 0x9A56);
-    c->a = 0x9A56;
   }
   jump_to(s, CODE_NEXT_OBJECT);
 }
@@ -49,9 +48,7 @@ void kaw_drop_fall(Snes *s) {
 void kaw_drop_splash(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t o = c->x;
-  uint16_t parts = obj_get(s, o, OBJ_PARTS);
-  c->a = parts;
-  if (!parts) {
+  if (!obj_get(s, o, OBJ_PARTS)) {
     c->y = nat_r16(s, ((uint32_t)c->db << 16) | 0x0114);    /* the object's list index */
     nat_call_near(s, 0x8FF9);
   }
@@ -70,8 +67,7 @@ void kaw_drop_splash(Snes *s) {
  *            OBJ_GOAL_Y frames go to state 2
  *   state 2: put the loaded tiles back, go to state 3
  *   state 3: wait OBJ_GOAL_X frames, back to state 0
- * (The column version steps its index with txa / tya ; adc, so A ends as the
- * index there; the exit registers follow each version.) */
+ */
 static void tile_run(Snes *s, bool column) {
   Cpu *c = &s->cpu;
   uint16_t o = c->x;
@@ -92,9 +88,7 @@ static void tile_run(Snes *s, bool column) {
       if (n & 0x8000) break;
     }
     obj_set(s, o, OBJ_ANIM_STEP, 0);
-    c->a = same ? 1 : 3;
-    obj_set(s, o, OBJ_STATE, c->a);
-    c->x = o;
+    obj_set(s, o, OBJ_STATE, same ? 1 : 3);
     break;
   }
   case 1: {
@@ -106,7 +100,6 @@ static void tile_run(Snes *s, bool column) {
     if (t == len) {
       obj_set(s, o, OBJ_STATE, 2);
       obj_set(s, o, OBJ_ANIM_STEP, 0);
-      c->a = 2; c->x = o;
       break;
     }
     uint16_t step = obj_get(s, o, OBJ_ANIM_PERIOD);
@@ -125,22 +118,20 @@ static void tile_run(Snes *s, bool column) {
       dp_set(s, 0x0E, n);
       if (n & 0x8000) break;
     }
-    c->a = column ? (uint16_t)y : tile; c->x = o; c->y = (uint16_t)y;
     break;
   }
   case 2: {
     obj_set(s, o, OBJ_STATE, 3);
-    uint16_t x = at, v = 3;
+    uint16_t x = at;
     for (;;) {
       dp_set(s, 0x0E, n);
-      v = nat_r16(s, 0x7E0000 + W_MAP_COPY + x);
+      uint16_t v = nat_r16(s, 0x7E0000 + W_MAP_COPY + x);
       nat_w16(s, 0x7E0000 + W_LEVEL_MAP + x, v);
       x = (uint16_t)(x + step_by);
       n = (uint16_t)(n - 1);
       dp_set(s, 0x0E, n);
       if (n & 0x8000) break;
     }
-    c->a = column ? x : v; c->x = x;
     break;
   }
   default: {
@@ -149,7 +140,6 @@ static void tile_run(Snes *s, bool column) {
     dp_set(s, 0x08, t);
     uint16_t wait = obj_get(s, o, OBJ_GOAL_X);
     if (wait == t) { obj_set(s, o, OBJ_ANIM_STEP, 0); obj_set(s, o, OBJ_STATE, 0); }
-    c->a = wait; c->x = o;
     break;
   }
   }
@@ -163,8 +153,7 @@ void kaw_tile_column_anim(Snes *s) { tile_run(s, true); }
  * then the next object */
 static void free_when_done(Snes *s, bool load_y) {
   Cpu *c = &s->cpu;
-  c->a = obj_get(s, c->x, OBJ_PARTS);
-  if (!c->a) {
+  if (!obj_get(s, c->x, OBJ_PARTS)) {
     if (load_y) c->y = nat_r16(s, ((uint32_t)c->db << 16) | 0x0114);
     nat_call_near(s, 0x8FF9);
   }
@@ -282,8 +271,7 @@ void kaw_roll(Snes *s) {
 void kaw_rise(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t o = c->x;
-  c->a = obj_get(s, o, OBJ_PARTS);
-  if (!c->a) {
+  if (!obj_get(s, o, OBJ_PARTS)) {
     c->y = nat_r16(s, ((uint32_t)c->db << 16) | 0x0114);
     nat_call_near(s, 0x8FF9);
     jump_to(s, 0x0E877D);
@@ -292,8 +280,7 @@ void kaw_rise(Snes *s) {
   nat_call_near(s, 0x8D29);
   o = c->x;
   obj_set(s, o, OBJ_VY_FRAC, nat_adc16(s, obj_get(s, o, OBJ_VY_FRAC), (uint16_t)~0x1388, c->p & FLAG_C));
-  c->a = nat_adc16(s, obj_get(s, o, OBJ_VY), 0xFFFF, c->p & FLAG_C);
-  obj_set(s, o, OBJ_VY, c->a);
+  obj_set(s, o, OBJ_VY, nat_adc16(s, obj_get(s, o, OBJ_VY), 0xFFFF, c->p & FLAG_C));
   jump_to(s, 0x0E877D);
 }
 
@@ -386,7 +373,6 @@ static void recover_shot(Snes *s) {
 void kaw_unit_recover(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t o = c->x, n = obj_get(s, o, OBJ_COUNTER);
-  c->a = n;
   if (n & 0x8000) {
     obj_set(s, o, OBJ_HANDLER, 0xA1F0);
     obj_set(s, o, OBJ_PARTS, 0x0E8E);
@@ -394,15 +380,13 @@ void kaw_unit_recover(Snes *s) {
     obj_set(s, o, OBJ_ANIM_STEP, 1);
     obj_set(s, o, OBJ_ANIM_PERIOD, 5);
     obj_set(s, o, OBJ_ANIM_TIME, 0);
-    c->a = 0x9E42;
     obj_set(s, o, OBJ_HANDLER2, 0x9E42);
     jump_to(s, 0x0E877D);
     return;
   }
   obj_set(s, o, OBJ_COUNTER, (uint16_t)(n - 1));
-  nat_setp(s, FLAG_C, n >= 0x0A); nat_nz16(s, (uint16_t)(n - 0x0A));
   if (n == 0x0A) { recover_shot(s); return; }
-  if (n < 0x0A) { c->a = 0x0F6A; obj_set(s, o, OBJ_PARTS, 0x0F6A); }
+  if (n < 0x0A) obj_set(s, o, OBJ_PARTS, 0x0F6A);
   jump_to(s, 0x0E877D);
 }
 
@@ -412,9 +396,7 @@ void kaw_unit_recover(Snes *s) {
 void kaw_unit_pause_chance(Snes *s) {
   Cpu *c = &s->cpu;
   nat_call_near(s, CODE_RANDOM & 0xFFFF);
-  c->a &= 0x003F;
-  nat_setp(s, FLAG_C, c->a >= 0x1E); nat_nz16(s, (uint16_t)(c->a - 0x1E));
-  if (c->a == 0x1E) {                                      /* 0E:9E50 */
+  if ((c->a & 0x003F) == 0x1E) {                                      /* 0E:9E50 */
     uint16_t o = c->x;
     obj_set(s, o, OBJ_PARTS, 0x0F91);
     obj_set(s, o, OBJ_DRAW, 0x0020);
@@ -423,7 +405,6 @@ void kaw_unit_pause_chance(Snes *s) {
     obj_set(s, o, OBJ_ANIM_TIME, 0);
     obj_set(s, o, OBJ_COUNTER, 0x0017);
     obj_set(s, o, OBJ_HANDLER, 0x9E73);
-    c->a = 0x9E73; nat_nz16(s, c->a);
   }
   jump_to(s, 0x0E877D);
 }
@@ -528,11 +509,9 @@ void kaw_countdown_parts(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t o = c->x, n = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
   obj_set(s, o, OBJ_COUNTER, n);
-  nat_nz16(s, n);
   if (n & 0x8000) {
     obj_set(s, o, OBJ_PARTS, 0x0FDD);
     obj_set(s, o, OBJ_DRAW, 0x0030);
-    c->a = 0x877D;
     obj_set(s, o, OBJ_HANDLER, 0x877D);
   }
   jump_to(s, 0x0E877D);
@@ -566,18 +545,13 @@ void kaw_drip(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t o = c->x, n = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
   obj_set(s, o, OBJ_COUNTER, n);
-  c->a = n;
-  nat_nz16(s, n);
   if (!(n & 0x8000)) { jump_to(s, 0x0E877D); return; }
   obj_set(s, o, OBJ_COUNTER, obj_get(s, o, OBJ_GOAL_X));
   uint16_t step = (uint16_t)(obj_get(s, o, OBJ_VX) + 1);
   if (step >= 0x0A) step = 0;
   obj_set(s, o, OBJ_VX, step);
   bool late = step >= 5;
-  nat_setp(s, FLAG_C, late);
-  c->a = obj_get(s, o, OBJ_GOAL_Y) & (late ? 2 : 1);
-  nat_nz16(s, c->a);
-  if (c->a) { nat_call_near(s, 0xB856); nat_call_near(s, 0xB87A); }
+  if (obj_get(s, o, OBJ_GOAL_Y) & (late ? 2 : 1)) { nat_call_near(s, 0xB856); nat_call_near(s, 0xB87A); }
   jump_to(s, 0x0E877D);
 }
 
@@ -675,14 +649,12 @@ void kaw_drift(Snes *s) {
   if (n & 0x8000) {
     obj_set(s, o, OBJ_HANDLER, 0xB6D8);
     obj_set(s, o, OBJ_PARTS, 0x0E8B);
-    c->a = 0x0078;
     obj_set(s, o, OBJ_GOAL_Y, 0x0078);
   } else {
     uint32_t v = ((uint32_t)obj_get(s, o, OBJ_X) << 16 | obj_get(s, o, OBJ_X_FRAC)) +
                  ((uint32_t)obj_get(s, o, OBJ_VX) << 16 | obj_get(s, o, OBJ_VX_FRAC));
     obj_set(s, o, OBJ_X_FRAC, (uint16_t)v);
-    c->a = (uint16_t)(v >> 16);
-    obj_set(s, o, OBJ_X, c->a);
+    obj_set(s, o, OBJ_X, (uint16_t)(v >> 16));
   }
   jump_to(s, 0x0E877D);
 }

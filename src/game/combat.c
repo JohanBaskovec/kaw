@@ -1438,23 +1438,33 @@ void kaw_push_limit(Snes *s) {
   nat_rtl(s);
 }
 
+/* ---- clean C (docs/TRANSLATION.md, "Clean subsystems"): state handlers
+ * that end at the dispatch loop's 0E:877D, where A, X, Y and the flags are
+ * dead (SNES_NATIVE_AXY_DEAD). Plain C on the object's fields; calls into
+ * other routines set only what the callee reads (liveness.py: X = the
+ * object, A for the sound 0E:C005, Y for 0E:8FF9). ---- */
+static void next_obj(Snes *s) { jump_to(s, 0x0E877D); }
+static void call_x(Snes *s, uint16_t addr, uint16_t x, uint16_t a) {
+  s->cpu.x = x; s->cpu.a = a;
+  nat_call_near(s, addr);
+}
+
 /* 0E:D0EB (state handler, X = an object starting): its kind ($26) from
  * 0D:F5C4; its settings in $0A unpacked: bits 0-4 the speed ($14), bit 5
  * which handler (0E:D124, or 0E:D1F7 with it), bits 6-15 into $0A; no
  * animation, $12 = 1. Next object. */
 void kaw_mover_start(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  jsl_keep(r, 0x0DF5C4);
-  wr_f(r, r->x, OBJ_KIND, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_GOAL_X)); op_and(r, 0x001F); wr_f(r, r->x, OBJ_VX, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_GOAL_X)); op_and(r, 0x0020);
-  op_lda(r, f_z(r) ? 0xD124 : 0xD1F7); wr_f(r, r->x, OBJ_HANDLER, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_GOAL_X));
-  for (int i = 0; i < 6; i++) op_lsr(r);
-  op_and(r, 0x03FF); wr_f(r, r->x, OBJ_GOAL_X, r->a);
-  wr_f(r, r->x, OBJ_ANIM_STEP, 0); wr_f(r, r->x, OBJ_ANIM_PERIOD, 0);
-  op_lda(r, 0x0001); wr_f(r, r->x, OBJ_STATE, r->a);
-  next_object(r);
+  uint16_t o = s->cpu.x;
+  nat_call_long(s, 0x0DF5C4);                                  /* (X = the object; keeps X) */
+  obj_set(s, o, OBJ_KIND, s->cpu.a);
+  uint16_t set = obj_get(s, o, OBJ_GOAL_X);
+  obj_set(s, o, OBJ_VX, set & 0x001F);
+  obj_set(s, o, OBJ_HANDLER, (set & 0x0020) ? 0xD1F7 : 0xD124);
+  obj_set(s, o, OBJ_GOAL_X, (set >> 6) & 0x03FF);
+  obj_set(s, o, OBJ_ANIM_STEP, 0);
+  obj_set(s, o, OBJ_ANIM_PERIOD, 0);
+  obj_set(s, o, OBJ_STATE, 1);
+  next_obj(s);
 }
 
 /* 0E:C8C7 (state handler, X = the special object after meeting, now the
@@ -1462,76 +1472,75 @@ void kaw_mover_start(Snes *s) {
  * it) until it reaches its stopping point ($0A); then handler 0E:C8FE,
  * timer 90, bit 5 of $10. Next object. */
 void kaw_special_walk(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  wr_dp(r, DP_LEADER, r->x);
-  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_ora(r, 0x0800); wr_f(r, r->x, OBJ_MOVE, r->a);
-  op_lda(r, 0x6E2B); wr_f(r, r->x, OBJ_VX_FRAC, r->a);
-  op_lda(r, 0xFFFF); wr_f(r, r->x, OBJ_VX, r->a);
-  wr_f(r, r->x, OBJ_VY_FRAC, 0); wr_f(r, r->x, OBJ_VY, 0);
-  jsr_keep(r, 0x8D29);
-  op_lda(r, rd_f(r, r->x, OBJ_X)); op_cmp(r, rd_f(r, r->x, OBJ_GOAL_X));
-  if (f_z(r)) {
-    op_lda(r, rd_f(r, r->x, OBJ_TILE)); op_ora(r, 0x0020); wr_f(r, r->x, OBJ_TILE, r->a);
-    op_lda(r, 0xC8FE); wr_f(r, r->x, OBJ_HANDLER, r->a);
-    op_lda(r, 0x005A); wr_f(r, r->x, OBJ_COUNTER, r->a);
+  uint16_t o = s->cpu.x;
+  dp_set(s, DP_LEADER, o);
+  obj_set(s, o, OBJ_MOVE, obj_get(s, o, OBJ_MOVE) | 0x0800);
+  obj_set(s, o, OBJ_VX_FRAC, 0x6E2B);
+  obj_set(s, o, OBJ_VX, 0xFFFF);
+  obj_set(s, o, OBJ_VY_FRAC, 0);
+  obj_set(s, o, OBJ_VY, 0);
+  call_x(s, 0x8D29, o, 0);                                     /* it moves (keeps X) */
+  if (obj_get(s, o, OBJ_X) == obj_get(s, o, OBJ_GOAL_X)) {
+    obj_set(s, o, OBJ_TILE, obj_get(s, o, OBJ_TILE) | 0x0020);
+    obj_set(s, o, OBJ_HANDLER, 0xC8FE);
+    obj_set(s, o, OBJ_COUNTER, 90);
   }
-  next_object(r);
+  next_obj(s);
 }
 
 /* 0E:C8FE: it waits ($1E, with its effects, 0E:AFCD); then the level's
  * outcome (7F:6465) is its kind ($26). Next object. */
 void kaw_special_done(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  wr_dp(r, DP_LEADER, r->x);
-  jsr_keep(r, 0xAFCD);
-  uint16_t t = (uint16_t)(rd_f(r, r->x, OBJ_COUNTER) - 1);
-  wr_f(r, r->x, OBJ_COUNTER, t); nat_nz16(s, t);
-  if (f_n(r)) {
-    s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
-    op_lda(r, rd_f(r, r->x, OBJ_KIND)); nat_w16(s, 0x7F6465, r->a);
+  uint16_t o = s->cpu.x;
+  dp_set(s, DP_LEADER, o);
+  call_x(s, 0xAFCD, o, 0);                                     /* its effects (keeps X) */
+  uint16_t t = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+  obj_set(s, o, OBJ_COUNTER, t);
+  if (t & 0x8000) {
+    s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* (rep #$30) */
+    nat_w16(s, 0x7F6465, obj_get(s, o, OBJ_KIND));
   }
-  next_object(r);
+  next_obj(s);
 }
 
 /* 0E:B257 (state handler): its timer ($1E) counts down; then it wanders
  * (handler 0E:AFFD, animation $12FA / $30 / 1 / 20, timer 100, collision
  * type 3). Next object. */
 void kaw_settle(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  uint16_t t = (uint16_t)(rd_f(r, r->x, OBJ_COUNTER) - 1);
-  wr_f(r, r->x, OBJ_COUNTER, t); nat_nz16(s, t);
-  if (f_n(r)) {
-    op_lda(r, 0xAFFD); wr_f(r, r->x, OBJ_HANDLER, r->a);
-    op_lda(r, 0x12FA); wr_f(r, r->x, OBJ_PARTS, r->a);
-    op_lda(r, 0x0030); wr_f(r, r->x, OBJ_DRAW, r->a);
-    op_lda(r, 0x0001); wr_f(r, r->x, OBJ_ANIM_STEP, r->a);
-    op_lda(r, 0x0014); wr_f(r, r->x, OBJ_ANIM_PERIOD, r->a);
-    wr_f(r, r->x, OBJ_ANIM_TIME, 0);
-    op_lda(r, 0x0064); wr_f(r, r->x, OBJ_COUNTER, r->a);
-    op_lda(r, 0x0003); wr_f(r, r->x, OBJ_COLLIDE, r->a);
+  uint16_t o = s->cpu.x;
+  uint16_t t = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+  obj_set(s, o, OBJ_COUNTER, t);
+  if (t & 0x8000) {
+    obj_set(s, o, OBJ_HANDLER, 0xAFFD);
+    obj_set(s, o, OBJ_PARTS, 0x12FA);
+    obj_set(s, o, OBJ_DRAW, 0x0030);
+    obj_set(s, o, OBJ_ANIM_STEP, 1);
+    obj_set(s, o, OBJ_ANIM_PERIOD, 20);
+    obj_set(s, o, OBJ_ANIM_TIME, 0);
+    obj_set(s, o, OBJ_COUNTER, 100);
+    obj_set(s, o, OBJ_COLLIDE, 3);
   }
-  next_object(r);
+  next_obj(s);
 }
 
 /* 0E:D4AC (state handler): unless 0E:A061 (offsets -10, -11 in dp $0C /
  * $0E) says no (-1), 16 pieces (0E:C857), a sound ($9E), and handler
  * 0E:9E04 with animation 0 / 1 / 15. Next object. */
 void kaw_break_up(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  op_lda(r, 0xFFF6); wr_dp(r, 0x0C, r->a);
-  op_lda(r, 0xFFF5); wr_dp(r, 0x0E, r->a);
-  jsr_keep(r, 0xA061);
-  op_cmp(r, 0xFFFF);
-  if (!f_z(r)) {
-    op_lda(r, 0x000F); jsr_keep(r, 0xC857);
-    op_lda(r, 0x009E); jsr_keep(r, 0xC005);
-    op_lda(r, 0x0000); wr_f(r, r->x, OBJ_DRAW, r->a);
-    op_lda(r, 0x9E04); wr_f(r, r->x, OBJ_HANDLER, r->a);
-    op_lda(r, 0x0001); wr_f(r, r->x, OBJ_ANIM_STEP, r->a);
-    op_lda(r, 0x000F); wr_f(r, r->x, OBJ_ANIM_PERIOD, r->a);
-    wr_f(r, r->x, OBJ_ANIM_TIME, 0);
+  uint16_t o = s->cpu.x;
+  dp_set(s, 0x0C, (uint16_t)-10);
+  dp_set(s, 0x0E, (uint16_t)-11);
+  call_x(s, 0xA061, o, 0);                                     /* A = -1: no free object (keeps X) */
+  if (s->cpu.a != 0xFFFF) {
+    call_x(s, 0xC857, o, 15);                                  /* the pieces */
+    call_x(s, 0xC005, o, 0x009E);                              /* the sound */
+    obj_set(s, o, OBJ_DRAW, 0);
+    obj_set(s, o, OBJ_HANDLER, 0x9E04);
+    obj_set(s, o, OBJ_ANIM_STEP, 1);
+    obj_set(s, o, OBJ_ANIM_PERIOD, 15);
+    obj_set(s, o, OBJ_ANIM_TIME, 0);
   }
-  next_object(r);
+  next_obj(s);
 }
 
 /* 0E:85A8 (jsr, X = a unit): its type's hit animation (7E:F2C8) / 2 / 25,
@@ -1594,18 +1603,18 @@ void kaw_spawn_offset(Snes *s) { Regs rr = regs_enter(s), *r = &rr; spawn_offset
  * animation $2409 (frames 1, every 5, frame 0), $32 = 0, and handler
  * 0E:D2E0. Next object. */
 void kaw_count_to_d2e0(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  uint16_t t = (uint16_t)(rd_f(r, r->x, OBJ_GOAL_Y) - 1);
-  wr_f(r, r->x, OBJ_GOAL_Y, t); nat_nz16(s, t);
-  if (f_n(r)) {
-    op_lda(r, 0x2409); wr_f(r, r->x, OBJ_PARTS, r->a);
-    op_lda(r, 0x0001); wr_f(r, r->x, OBJ_ANIM_STEP, r->a);
-    op_lda(r, 0x0005); wr_f(r, r->x, OBJ_ANIM_PERIOD, r->a);
-    wr_f(r, r->x, OBJ_ANIM_TIME, 0);
-    op_lda(r, 0x0000); wr_f(r, r->x, OBJ_DRAW, r->a);
-    op_lda(r, 0xD2E0); wr_f(r, r->x, OBJ_HANDLER, r->a);
+  uint16_t o = s->cpu.x;
+  uint16_t t = (uint16_t)(obj_get(s, o, OBJ_GOAL_Y) - 1);
+  obj_set(s, o, OBJ_GOAL_Y, t);
+  if (t & 0x8000) {
+    obj_set(s, o, OBJ_PARTS, 0x2409);
+    obj_set(s, o, OBJ_ANIM_STEP, 1);
+    obj_set(s, o, OBJ_ANIM_PERIOD, 5);
+    obj_set(s, o, OBJ_ANIM_TIME, 0);
+    obj_set(s, o, OBJ_DRAW, 0);
+    obj_set(s, o, OBJ_HANDLER, 0xD2E0);
   }
-  next_object(r);
+  next_obj(s);
 }
 
 /* 0E:D2E0 (state handler): once the animation is over ($2E = 0), handler
@@ -1613,80 +1622,72 @@ void kaw_count_to_d2e0(Snes *s) {
  * facing left, +$B716 facing right (bit 14 of $22; never seen in play).
  * Next object. */
 void kaw_anim_to_a1f0(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  if (op_lda(r, rd_f(r, r->x, OBJ_PARTS)) == 0) {
-    op_lda(r, 0xA1F0); wr_f(r, r->x, OBJ_HANDLER, r->a);
-    op_lda(r, 0x0014); wr_f(r, r->x, OBJ_COLLIDE, r->a);
-    op_lda(r, 0x0001); wr_f(r, r->x, OBJ_STATE, r->a);
-    op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0x4000);
-    bool right = !f_z(r);
-    op_lda(r, 0xB716); wr_f(r, r->x, OBJ_VX_FRAC, r->a);
-    op_lda(r, 0xFFFF); wr_f(r, r->x, OBJ_VX, r->a);
-    if (right) {                                                /* D307: facing right: negated */
-      op_lda(r, rd_f(r, r->x, OBJ_VX_FRAC)); op_eor(r, 0xFFFF); op_clc(r); op_adc(r, 0x0001); wr_f(r, r->x, OBJ_VX_FRAC, r->a);
-      op_lda(r, rd_f(r, r->x, OBJ_VX)); op_eor(r, 0xFFFF); op_adc(r, 0x0000); wr_f(r, r->x, OBJ_VX, r->a);
-    }
+  uint16_t o = s->cpu.x;
+  if (obj_get(s, o, OBJ_PARTS) == 0) {
+    obj_set(s, o, OBJ_HANDLER, 0xA1F0);
+    obj_set(s, o, OBJ_COLLIDE, 0x0014);
+    obj_set(s, o, OBJ_STATE, 1);
+    uint32_t vx = (obj_get(s, o, OBJ_ATTR) & 0x4000) ? 0x000048EAu : 0xFFFFB716u;
+    obj_set(s, o, OBJ_VX_FRAC, (uint16_t)vx);
+    obj_set(s, o, OBJ_VX, (uint16_t)(vx >> 16));
   }
-  next_object(r);
+  next_obj(s);
 }
 
 /* 0E:D345 (state handler): waits for the animation ($2E = 0), then
  * handler 0E:A1F0 with $38 = $14. Next object. */
 void kaw_anim_to_a1f0_short(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  if (op_lda(r, rd_f(r, r->x, OBJ_PARTS)) == 0) {
-    op_lda(r, 0xA1F0); wr_f(r, r->x, OBJ_HANDLER, r->a);
-    op_lda(r, 0x0014); wr_f(r, r->x, OBJ_COLLIDE, r->a);
+  uint16_t o = s->cpu.x;
+  if (obj_get(s, o, OBJ_PARTS) == 0) {
+    obj_set(s, o, OBJ_HANDLER, 0xA1F0);
+    obj_set(s, o, OBJ_COLLIDE, 0x0014);
   }
-  next_object(r);
+  next_obj(s);
 }
 
 /* 0E:E38A (state handler): counts $1E down; when it goes negative, a free
  * unit ($08 = 0) becomes the followed one ($FC), and it's handler 0E:A1F0
  * with $38 = 1, no animation. Next object. */
 void kaw_count_to_a1f0(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  uint16_t t = (uint16_t)(rd_f(r, r->x, OBJ_COUNTER) - 1);
-  wr_f(r, r->x, OBJ_COUNTER, t); nat_nz16(s, t);
-  if (f_n(r)) {
-    if (op_lda(r, rd_f(r, r->x, OBJ_TARGET)) == 0) wr_dp(r, 0xFC, r->x);
-    op_lda(r, 0x0001); wr_f(r, r->x, OBJ_COLLIDE, r->a);
-    op_lda(r, 0xA1F0); wr_f(r, r->x, OBJ_HANDLER, r->a);
-    wr_f(r, r->x, OBJ_PARTS, 0);
-    wr_f(r, r->x, OBJ_DRAW, 0);
+  uint16_t o = s->cpu.x;
+  uint16_t t = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+  obj_set(s, o, OBJ_COUNTER, t);
+  if (t & 0x8000) {
+    if (obj_get(s, o, OBJ_TARGET) == 0) dp_set(s, DP_LEADER, o);
+    obj_set(s, o, OBJ_COLLIDE, 1);
+    obj_set(s, o, OBJ_HANDLER, 0xA1F0);
+    obj_set(s, o, OBJ_PARTS, 0);
+    obj_set(s, o, OBJ_DRAW, 0);
   }
-  next_object(r);
+  next_obj(s);
 }
 
 /* 0E:93F4 (state handler, level 21): $26 = 5, $3A = 0, and the object's
  * speeds ($14, $18) copied from the object in 7E:0771. Next object. */
 void kaw_copy_speed_0771(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  op_lda(r, 0x0005); wr_f(r, r->x, OBJ_KIND, r->a);
-  wr_f(r, r->x, OBJ_STRENGTH, 0);
-  op_push16(r, r->x);                                        /* phx */
-  op_ldx(r, rd_abs(r, 0x0771, 0));
-  wr_dp(r, 0x08, op_lda(r, rd_f(r, r->x, OBJ_VX)));
-  wr_dp(r, 0x0A, op_lda(r, rd_f(r, r->x, OBJ_VY)));
-  op_ldx(r, op_pull16(r));                                   /* plx */
-  wr_f(r, r->x, OBJ_VX, op_lda(r, rd_dp(r, 0x08)));
-  wr_f(r, r->x, OBJ_VY, op_lda(r, rd_dp(r, 0x0A)));
-  next_object(r);
+  uint16_t o = s->cpu.x;
+  obj_set(s, o, OBJ_KIND, 5);
+  obj_set(s, o, OBJ_STRENGTH, 0);
+  uint16_t from = wram_get(s, 0x0771);
+  uint16_t vx = obj_get(s, from, OBJ_VX), vy = obj_get(s, from, OBJ_VY);
+  dp_set(s, 0x08, vx);                                         /* (the original goes through dp $08 / $0A) */
+  dp_set(s, 0x0A, vy);
+  obj_set(s, o, OBJ_VX, vx);
+  obj_set(s, o, OBJ_VY, vy);
+  next_obj(s);
 }
 
 /* 0E:BBDD (state handler, level 26): a sound ($9C, 0E:C005), a burst
  * (0E:95F3) at 31, 31, three pieces (0E:8EDF), then handler 0E:8CBA. Next
  * object. */
 void kaw_burst_to_8cba(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  op_push16(r, r->x);                                        /* phx */
-  op_lda(r, 0x009C); jsr_keep(r, 0xC005);
-  op_lda(r, 0x001F); wr_dp(r, 0x08, r->a); wr_dp(r, 0x0A, r->a);
-  jsr_keep(r, 0x95F3);
-  jsr_keep(r, 0x8EDF); jsr_keep(r, 0x8EDF); jsr_keep(r, 0x8EDF);
-  op_ldx(r, op_pull16(r));                                   /* plx */
-  op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);
-  next_object(r);
+  uint16_t o = s->cpu.x;
+  call_x(s, 0xC005, o, 0x009C);                                /* the sound */
+  dp_set(s, 0x08, 0x001F); dp_set(s, 0x0A, 0x001F);
+  call_x(s, 0x95F3, o, 0);
+  for (int i = 0; i < 3; i++) call_x(s, 0x8EDF, o, 0);
+  obj_set(s, o, OBJ_HANDLER, 0x8CBA);
+  next_obj(s);
 }
 
 /* ---- batch 5: small handlers and unit-type starts ---- */
@@ -1717,57 +1718,56 @@ void kaw_start_2a4c(Snes *s) {
 /* 0E:B2F0 (state handler): counts $1E down; past 0, animation $0E8B
  * (drawing $20) and handler 0E:B199. Next object. */
 void kaw_count_to_b199(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  uint16_t t = (uint16_t)(rd_f(r, r->x, OBJ_COUNTER) - 1);
-  wr_f(r, r->x, OBJ_COUNTER, t); nat_nz16(s, t);
-  if (f_n(r)) {
-    op_lda(r, 0x0E8B); wr_f(r, r->x, OBJ_PARTS, r->a);
-    op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
-    op_lda(r, 0xB199); wr_f(r, r->x, OBJ_HANDLER, r->a);
+  uint16_t o = s->cpu.x;
+  uint16_t t = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+  obj_set(s, o, OBJ_COUNTER, t);
+  if (t & 0x8000) {
+    obj_set(s, o, OBJ_PARTS, 0x0E8B);
+    obj_set(s, o, OBJ_DRAW, 0x0020);
+    obj_set(s, o, OBJ_HANDLER, 0xB199);
   }
-  next_object(r);
+  next_obj(s);
 }
 
 /* 0E:B2CF (state handler): counts $1E down; when it goes negative,
  * handler 0E:B2E0, its animation from the start. Next object. */
 void kaw_count_to_b2e0(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  uint16_t t = (uint16_t)(rd_f(r, r->x, OBJ_COUNTER) - 1);
-  wr_f(r, r->x, OBJ_COUNTER, t);
+  uint16_t o = s->cpu.x;
+  uint16_t t = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+  obj_set(s, o, OBJ_COUNTER, t);
   if (t & 0x8000) {
-    op_lda(r, 0xB2E0); wr_f(r, r->x, OBJ_HANDLER, r->a);
-    wr_f(r, r->x, OBJ_DRAW, 0);
+    obj_set(s, o, OBJ_HANDLER, 0xB2E0);
+    obj_set(s, o, OBJ_DRAW, 0);
   }
-  next_object(r);
+  next_obj(s);
 }
 
 /* 0E:B2E0, 0E:9E04, 0E:DBCB (state handlers): when its animation ends ($2E = 0), the object
  * is freed (0E:8FF9, Y = DB $0114). Next object. */
 void kaw_anim_then_free(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  if (op_lda(r, rd_f(r, r->x, OBJ_PARTS)) == 0) {
-    r->y = rd_abs(r, 0x0114, 0);
-    jsr_keep(r, 0x8FF9);
+  uint16_t o = s->cpu.x;
+  if (obj_get(s, o, OBJ_PARTS) == 0) {
+    s->cpu.y = nat_r16(s, ((uint32_t)s->cpu.db << 16) + 0x0114);
+    call_x(s, 0x8FF9, o, 0);
   }
-  next_object(r);
+  next_obj(s);
 }
 
 /* 0E:A054, 0E:CA7D (state handlers): the same, with Y as it is. Next
  * object. */
 void kaw_anim_then_free_y(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  if (op_lda(r, rd_f(r, r->x, OBJ_PARTS)) == 0) jsr_keep(r, 0x8FF9);
-  next_object(r);
+  uint16_t o = s->cpu.x;
+  if (obj_get(s, o, OBJ_PARTS) == 0) call_x(s, 0x8FF9, o, 0);
+  next_obj(s);
 }
 
 /* 0E:EBA9, EBBA, EBCB, EBDC (state handlers, menu buttons): 7F:6601 = the
  * next menu ($4E, $148, $380, $2CC) and 7F:6603 = $E8A4 (as 0E:806A sets
  * them for a level's end). Next object. */
 static void set_menu(Snes *s, uint16_t menu) {
-  Regs rr = regs_enter(s), *r = &rr;
-  op_lda(r, menu); nat_w16(s, 0x7F6601, r->a);
-  op_lda(r, 0xE8A4); nat_w16(s, 0x7F6603, r->a);
-  next_object(r);
+  nat_w16(s, 0x7F6601, menu);
+  nat_w16(s, 0x7F6603, 0xE8A4);
+  next_obj(s);
 }
 void kaw_set_6601_2cc(Snes *s) { set_menu(s, 0x02CC); }
 void kaw_set_menu_4e(Snes *s) { set_menu(s, 0x004E); }
@@ -1777,25 +1777,18 @@ void kaw_set_menu_380(Snes *s) { set_menu(s, 0x0380); }
 /* 0E:EC23 (menu button): back to the main menu (7F:6601 = 0, 6603 = $E8A4),
  * sound command 4 to the sound CPU ($2140). Next object. */
 void kaw_menu_back(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  op_lda(r, 0x0000); nat_w16(s, 0x7F6601, r->a);
-  op_lda(r, 0xE8A4); nat_w16(s, 0x7F6603, r->a);
-  r->a = (uint16_t)((r->a & 0xFF00) | 0x04); nat_nz8(s, 0x04);   /* sep #$20 : lda #$04 */
+  nat_w16(s, 0x7F6601, 0);
+  nat_w16(s, 0x7F6603, 0xE8A4);
   nat_w8(s, 0x002140, 0x04);
-  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
-  next_object(r);
+  next_obj(s);
 }
 
 /* 0E:EB93 (password screen button, X = it): flips its character's bit
  * (7F:641B + its $38). Next object. */
 void kaw_password_flip(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_tax(r);
-  uint32_t at = (0x7F641Bu + r->x) & 0xFFFFFF;
-  uint8_t v = (uint8_t)(nat_r8(s, at) ^ 0x01);                /* sep #$20 : lda : eor #$01 : sta */
-  nat_nz8(s, v); nat_w8(s, at, v);
-  r->a = (uint16_t)((r->a & 0xFF00) | v);
-  next_object(r);
+  uint32_t at = (0x7F641Bu + obj_get(s, s->cpu.x, OBJ_COLLIDE)) & 0xFFFFFF;
+  nat_w8(s, at, (uint8_t)(nat_r8(s, at) ^ 0x01));
+  next_obj(s);
 }
 
 /* 0E:EBED / EC08 (menu $148's buttons, X = it): its digit (7F:FF35 +

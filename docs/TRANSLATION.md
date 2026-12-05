@@ -553,8 +553,9 @@ instead of a hook. Writing it found a latent bug in the literal version: its
 button search started one list entry early (`ldy $5f ; dey ; dey` taken as
 two subtractions of 2); harmless (that entry is the pointer or a sparkle,
 never a button), so verify mode couldn't see it. These routines run only in
-menus, so `tests/regress.sh` verifies three menu runs (joypad, mouse, a
-mouse click) besides the levels.
+menus, so `tests/regress.sh` verifies menu runs (joypad, mouse, a mouse
+click; the Password screen's buttons and the Army screen's Exit) besides
+the levels.
 
 The second is the collision test (`src/game/collide.c`: `0E:C107`, `C10B`,
 `C22F`, `C24A`): the other object's position and layer, the three box
@@ -571,6 +572,45 @@ variables being written, so the writes must stay in the original's order;
 and the pair table index can carry an `abs,y` read into bank `$7F`
 (`7E:FB68` + `$786` = `7F:02EE`). The pair handlers (`combat.c`) are next;
 each must end with the carry the original's leaves, for the same reason.
+
+**Handlers' exit state is dead.** Most object handlers are jump natives
+that end by going back to the dispatch loop: `0E:877D` (the next object:
+`ldy $0114 ; dey ; dey`, then `ldx $0665,y ; jmp ($0024,x)`, or `plb ; plp ;
+rts` after the last one) or `0E:8778` (the object's secondary handler:
+`ldx $59 ; jmp ($001C,x)`). `tools/analysis/liveness.py` shows, statically
+from the ROM, that nothing reads A, X, Y or a flag there before writing it:
+none of the 142 handlers (the 28 secondary ones with Y live too) reads one
+first, the loop's `plp` restores the flags after the last object, and its
+four callers (`0E:8257`, `E401`, `E51A`, `E93A`) read neither A nor X (the
+one X read reported, at `0E:9332`, is reached only when `04:C595` returned
+non-zero, and that path sets X). Pushes and pulls count as save/restore,
+so a `php` or `phy` at a routine's start isn't a read. The handler list
+comes from `kaw-headless -J` over the levels and every `lda #imm ; sta
+$24,x` / `$1C,x` in the ROM (all handler stores have that form). So the
+132 handler natives whose exits are only `877D` / `8778` have
+`SNES_NATIVE_AXY_DEAD`: verify compares memory and S/D/DB/PC and the M/X/I/D
+bits, and a plain-C rewrite of a handler needn't leave the original's
+registers or flags.
+
+The third clean piece uses that: the small state handlers in `combat.c`
+(`0E:D0EB` the movers' start, `C8C7` / `C8FE` the special object's walk
+and the level's end, `B257`, `D4AC`, `D2BB`, `D2E0`, `D345`, `E38A`,
+`93F4`, `BBDD`, `B2F0`, `B2CF`, the animate-then-free ones and the menu
+buttons `EB93`, `EBA9`-`EBDC`, `EC23`): plain C on the object's fields
+(`obj_get` / `obj_set`), no register mirror. The routines they call get
+only what they read (`liveness.py`: X = the object; A for the sound
+`0E:C005` and the pieces `0E:C857`; Y for `0E:8FF9`), and `--writes` shows
+which of them keep X, so the handler can keep the object in a local.
+The pipe and rope handlers (`handlers.c`: `0E:A993`, `AA7F`, `AADB`,
+`A703`) are written the same way, and the handlers in `effects.c`, plain
+C already, no longer set A and X as the original leaves them for the last
+object of a frame (that was thought live; the analysis shows it isn't).
+
+```sh
+build/kaw-headless rom/kaw.sfc -l 5 -n 3000 -J work/handlers/5.txt   # handlers run (counts)
+python3 tools/analysis/liveness.py rom/kaw.sfc --handlers work/handlers/5.txt
+python3 tools/analysis/liveness.py rom/kaw.sfc --defined "" 0E8257  # what code after an address reads
+```
 
 ### Coverage
 
