@@ -1171,7 +1171,7 @@ void kaw_screen_jsr(Snes *s) {
  * run as the original (verify couldn't see them return: it would spin to
  * its bound); in play the native always runs */
 static const uint32_t screen_jsl_waits[] = {
-  0x04B5B7, 0x0DE35F, 0x0DE44B, 0x0DEB79, 0x0DEC64, 0x0E81B4, 0x0EBC3B, 0x0EEEE9, 0x0EEF9E,
+  0x04B5B7, 0x0DE35F, 0x0DE44B, 0x0DEB79, 0x0DEC64, 0x0E81B4, 0x0EBC3B, 0x0EE3BD, 0x0EEEE9, 0x0EEF9E,
 };
 bool kaw_screen_jsl_checkable(Snes *s) {
   if (s->native_mode != SNES_NATIVE_VERIFY) return true;

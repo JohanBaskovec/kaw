@@ -214,6 +214,7 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0E:DBD8` | `kaw_map_put` (`tiles.c`) | ~4,000 per level start | put a tile into the level map and its copy (`7F:670B`); when the tile there is one of six kept tiles (`0E:DBEA`) only the copy is written (never seen in play; forced through the NMI entry) |
 | `0E:830B` | `kaw_leader_panel` (`mainloop.c`) | ~1,800-2,800 per level | the status bar panel for the leader's unit type: a state machine (dp `$21`, table `00:8580`) that swaps the panel graphics (2 KB to VRAM `$6000`, `00:8377`) and the status bar layout (`00:83A9`) in timed steps when the leader's type changes, through the VBlank job in dp `$90`. The three states and two waits never seen in play are translated too (checked forced) |
 | `0E:C107` (update) | `kaw_collide` | | the usual empty pair handler (`0E:C249`, an `rts`) and its return path (`rts`, `jmp $c22e`, `rts`, `rtl`) now finish natively |
+| `0E:C107` (clean) | `kaw_collide` (`collide.c`) | ~13,000 per busy level | rewritten as plain C (see "Clean subsystems") |
 | `0E:C93A`, `0E:C702`, `0E:C3BD` (+ `CB58`, `CB44`, `CA45`, `CA1E`, `C271`, `C292`, `C2A8`) | `pair_fight`, `pair_hurt`, `pair_hit` (`combat.c`, run by `kaw_collide`); `kaw_knock`, `kaw_face_by_speed`, `kaw_spark_at`, `kaw_spark_and_knock`, `kaw_damage`, `kaw_unit_note5`, `kaw_unit_note_m17` | fights on levels 5, 6, 14-16, 25, 26 | **combat**: two units fighting (strength + a random roll, the loser sparked and knocked about, the winner hurt), a unit hurt by what it runs into (thrown back, a puff), a hit on a kind-`$0A` object. The pair handlers are entered by `0E:C22F`'s `jmp` with the original's stack, and `0E:C702` returns from `0E:C10B` directly (`plx ; rts`), which verify can't follow for a native at the handler; so they are C functions `kaw_collide` calls, and verify checks the whole collision call (checked by planting a counter in each: verify reported it on levels 5, 14, 15). The helpers are natives of their own. Paths never seen hand over |
 | `0E:C3FB`, `C4E8`, `C5C0`, `C5E7`, `C6C5` | `pair_hit2`, `pair_touch`, `pair_carry`, `pair_pick_up`, `pair_hit3` (`combat.c`, run by `kaw_collide`) | levels 2-7, 13-16, 26 | more pair handlers: a kind-2 object hit, a kind-1 touched, an object carried along by another's speed, a walking unit picking something up (seven times in eight), a kind-`$20` object hitting another. `0E:C6C5` isn't in the analyser's listing (its traces never ran it), decoded by hand. Each checked with a planted counter |
 | `0E:CA8A`, `0E:C2E1` | `kaw_recover`, `kaw_shooter` (`combat.c`) | ~540-880 per busy level / ~30 | object states: a unit knocked about (`0E:CB58`) waits out its timer or animation, then goes back to its unit type's own state (records `04:9EB4`..`9ECE`); an object that shoots each frame while its timer runs (then `0E:C358`) |
@@ -277,6 +278,7 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0D:E1E3`, `0D:E198`, `0D:E1B9`, `0D:E1C9`, `0E:E2B0` | `kaw_init_objects`, `kaw_init_65cf`, `kaw_init_6559`, `kaw_init_fb68` (`loading.c`), `kaw_make_unit` (`units.c`) | once per level / 10 (level 26) | the object pool and unit tables reset at a level's start (free list, group lists, the first four unit types), three small table setups; making a new unit at the focus point (from unit picking): fields, group list, type values |
 | `04:D2C5`, `0D:F66E`, `0D:E68B` | `kaw_hdma_setup` (`loading.c`), `kaw_tiles_ahead`, `kaw_find_doors` (`tiles.c`) | once per level / ~50-100 | the HDMA channels and windows set up at a level's start (levels `$15` / `$0B`: channel 7 and BG3's window too); whether the three tiles ahead of a unit block it; the map's door tile pairs (`$1C8`/`$1C9`, `$1CA`/`$1CB`) |
 | `0E:E4F0`, `0E:E4FA`, `0E:E514`, `0E:E533`, `0E:E57E` | `kaw_scene_*` (`mainloop.c`) | each title / attract frame | **the title / attract scene loop** (`0E:E4D8`) between its VBlank waits, like the gameplay loop: the scene script's command, objects, sprites; a button press skips (script to `$05BC`); the natives end where the original pushes / pulls the leader or waits; mouse mode hands over |
+| `0E:E3BD`, `0E:E424`; `0E:E673`, `0E:E677`, `0E:E71E`; `0D:F1E8`, `0D:F229` | `kaw_ending_*` (`mainloop.c`), `kaw_script_spawn_*`, `kaw_script_credits_text`, `kaw_credits_text`, `kaw_text_cell` (`script.c`) | the ending, after the last level | **the ending**: its scene loop (one frame in two, the wait at `0E:E41D` a resume point), the script commands that make the parade's objects and units, and the credits' text writer (a byte per tile into the tile buffer, 1 = a new attribute word). Reached with the targeted run in "Forced rare paths" (level 21, `poke:7F6465:2`) |
 | `0E:BE11`, `0E:BEE0` | `kaw_hud_objects`, `kaw_pointer_objects` (`hud.c`) | once per level | the status bar's objects (marker, leader's picture, type box) and the mouse pointer and its marker |
 | `04:B6C0` | `kaw_script_vram_copy` (`loading.c`) | level loads | screen-script VRAM copy |
 | `0D:F782` | `kaw_copy_to_buffer` (`loading.c`) | level loads | copy into the streaming buffer; jump native ending at the stream (`0D:F724`, below) |
@@ -470,7 +472,13 @@ batches, 74%, 77.4% and 81% after them, 86.4% after the waits, 87.9%, 91.3%, 92.
 the long tail). (The profiles charge a native's own time, `nat_charge`, to its entry address, so the few natives that charge it, about 15, count as original there; about 0.1%.) The waits are resume points now (the menu
 loop, level loading and streaming, the text screen, the pause, the sound
 CPU upload), and the frame waits' own loops are natives too, as are the
-power-on delay and copies (which charge their time). What's left is a long
+power-on delay and copies (which charge their time): a normal-play profile
+(`-N on -p`, level 5, 5,000 frames) has 46 addresses with time, and all but
+two are those natives' loops (the time they let pass is charged there).
+The two: `0E:C10A`, the collision call's `rtl` after a pair handler that
+returns through the original's path (now glue), and the screen script's
+store to `$4200` (`04:B6FE`), left to the original on purpose so that an
+NMI it enables comes right after the store. What's left is a long
 tail of small blocks (each 1-2% of the remaining instructions: the mouse
 code's rarer paths, object handlers, cutscene pieces), natives that charge the original's time (they count as original here), and the code that runs only in faithful mode or hands over on
 paths never seen. About 475 routines have natives,
@@ -539,6 +547,22 @@ never a button), so verify mode couldn't see it. These routines run only in
 menus, so `tests/regress.sh` verifies three menu runs (joypad, mouse, a
 mouse click) besides the levels.
 
+The second is the collision test (`src/game/collide.c`: `0E:C107`, `C10B`,
+`C22F`, `C24A`): the other object's position and layer, the three box
+tests, the pair's handler from the table. What its callers use is exact
+and nothing more: memory; the carry, which leaks out of `0E:C107` into the
+occupancy grid's next cell address (`04:B915` adds it, a quirk of the
+original that changes which cell an object is put in); the registers
+`0E:C22F` hands a pair's handler (A = the handler, X = `$7B`, Y = the
+index, N/Z/C/V); and, since verify compares them, A/X/Y and N/Z/C/V as a
+failed box test leaves them. Writing it found two things the literal
+version got right only because its helpers copied the 65816's behaviour:
+a stray object (at `$002C`, seen on level 11) has fields over the
+variables being written, so the writes must stay in the original's order;
+and the pair table index can carry an `abs,y` read into bank `$7F`
+(`7E:FB68` + `$786` = `7F:02EE`). The pair handlers (`combat.c`) are next;
+each must end with the carry the original's leaves, for the same reason.
+
 ### Coverage
 
 Verification only checks code that runs. For each translation, measure which
@@ -551,11 +575,36 @@ with the routine's own `rts`. In `0E:A1F0`'s helpers only the rope grab from
 `0E:A563` are translated now: busy runs on 19 levels reach each of them, from
 1 to ~300 times).
 
+**Which translated lines never ran** (gcov): build with coverage, run the
+tests with those binaries, then list per C function the lines never
+executed, with the nearest original address from the comments:
+
+```sh
+cmake -S . -B work/build-cov -DCMAKE_C_FLAGS="--coverage -O1 -g" -DKAW_SDL=OFF && cmake --build work/build-cov -j4
+KAW_BUILD=$PWD/work/build-cov KAW_REGRESS_OUT=$PWD/work/regress-cov tests/regress.sh --busy
+python3 tools/analysis/natcov.py work/build-cov --min 3          # --list: the lines; --all: the new features' files too
+```
+
+The coverage binaries are several times slower (the full `--busy` run
+takes hours). `GCOV_PREFIX=DIR` gives one run its own counts (copy the
+build's `.gcno` files next to them, then point `natcov.py` at
+`DIR/<build path>`): that's how a forced run or a `kaw-explore` find is
+shown to reach a branch. Lines never run get a forced run in
+`tests/forced.txt` (`tests/regress.sh` part 8), a find that reaches them, or
+stay listed here as unreached.
+
 Long busy runs: `kaw-headless -N verify -R SEED -l LEVEL -n 7000` adds random
 input (like the MAME monkey script); ten such levels checked ~750,000 calls with
 no difference.
 
 Lessons so far:
+- A screen script step that calls a routine which waits for frames (the
+  "call" command, `04:B75A`, `jml [$07D3]`) must have that routine listed in
+  `screen_jsl_waits` (`loading.c`): otherwise verify mode checks the whole
+  step, and the routine with it, as one call whose reference run never
+  returns ("the original didn't return"), so the natives inside it (the
+  ending, `0E:E3BD`) are never entered on their own. With it listed, the
+  step stays original and the routine's natives are checked.
 - Native code that calls an original routine must give it the registers and
   flags the original call had: `0E:C107` misbehaved until A/X/Y and the flags
   matched (the verifier pinpointed the fields it wrote differently).

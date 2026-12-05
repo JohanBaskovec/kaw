@@ -108,6 +108,84 @@ static void op_text(Regs *r) {
 }
 RTS_NATIVE(kaw_script_text, op_text(r))
 
+/* 0D:F229 (jsl): the tile buffer's offset (7E:2000) for column dp $08,
+ * row $0A: (row * 256 + column) * 2, flags from the last asl */
+static void text_cell(Regs *r) {
+  op_lda(r, rd_dp(r, 0x0A));
+  for (int i = 0; i < 8; i++) op_asl(r);
+  op_clc(r); op_adc(r, rd_dp(r, 0x08)); op_asl(r);
+}
+static void iny(Regs *r) { r->y = (uint16_t)(r->y + 1); nat_nz16(r->s, r->y); }
+
+/* 0D:F1E8 (jsl): the text at [$0C] into the tile buffer (7E:2000) from
+ * column dp $08, row $0A: a byte each, 0 the end; 1 takes the next word
+ * as the attribute (7F:6469); a character's tile is 00:91C1 + it, | the
+ * attribute. The credits' text (the ending's script, 0E:E71E). */
+static void credits_text(Regs *r) {
+  text_cell(r); wr_dp(r, 0x2B, r->a);
+  op_ldy(r, 0);
+  for (;;) {
+    uint32_t text = rd_dp(r, 0x0C) | ((uint32_t)nat_r8(r->s, (uint16_t)(r->d + 0x0E)) << 16);
+    op_lda(r, nat_r16(r->s, (text + r->y) & 0xFFFFFF)); op_and(r, 0x00FF);   /* lda [$0c],y */
+    op_cmp(r, 0x0001);
+    if (f_z(r)) {                                              /* F21E */
+      iny(r);
+      op_lda(r, nat_r16(r->s, (text + r->y) & 0xFFFFFF));
+      nat_w16(r->s, 0x7F6469, r->a);
+      iny(r); iny(r);
+      continue;
+    }
+    op_cmp(r, 0x0000);
+    if (f_z(r)) return;                                        /* F21D: rtl */
+    op_tax(r); op_lda(r, rd_long(r, 0x0091C1, r->x)); op_and(r, 0x00FF);
+    op_ldx(r, rd_dp(r, 0x2B));
+    op_ora(r, nat_r16(r->s, 0x7F6469));
+    nat_w16(r->s, (0x7E2000 + r->x) & 0xFFFFFF, r->a);
+    op_inc_dp(r, 0x08);
+    text_cell(r); wr_dp(r, 0x2B, r->a);
+    iny(r);
+  }
+}
+void kaw_credits_text(Snes *s) { Regs rr = regs_enter(s), *r = &rr; credits_text(r); regs_leave(r); nat_rtl(s); }
+void kaw_text_cell(Snes *s) { Regs rr = regs_enter(s), *r = &rr; text_cell(r); regs_leave(r); nat_rtl(s); }
+
+/* 0E:E71E: 0E:EAB9, then the credits' text (0D:F1E8); next step (+10) */
+static void op_credits_text(Regs *r) {
+  jsr_keep(r, 0xEAB9);
+  credits_text(r);
+  advance_by(r, 10);
+}
+RTS_NATIVE(kaw_script_credits_text, op_credits_text(r))
+
+/* 0E:E673 / 0E:E677: a new object from the template the operand names
+ * (0E:BD56; its speeds $14-$1A cleared) or a unit of the type it names
+ * (0E:B7E5; dp $0E = 1), at the operands' x and y, with its $0A and $0C
+ * from the next two (none free: nothing); next step (+12). The ending's
+ * parade. */
+static void op_spawn(Regs *r, bool unit) {
+  if (unit) { op_lda(r, 0x0001); wr_dp(r, 0x0E, r->a); }
+  else wr_dp(r, 0x0E, 0);
+  op_lda(r, operand(r, 0)); op_tay(r);
+  op_lda(r, operand(r, 2)); wr_dp(r, 0x2B, r->a);
+  op_lda(r, operand(r, 4)); wr_dp(r, 0x2F, r->a);
+  op_lda(r, operand(r, 6)); wr_dp(r, 0x0A, r->a);
+  op_lda(r, operand(r, 8)); wr_dp(r, 0x0C, r->a);
+  r->x = r->y; nat_nz16(r->s, r->x);                         /* tyx */
+  op_lda(r, rd_dp(r, 0x0E));
+  jsr_keep(r, unit ? 0xB7E5 : 0xBD56);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (!f_z(r)) {
+    if (!unit) for (uint16_t f = 0x14; f <= 0x1A; f += 2) wr_f(r, r->x, f, 0);
+    op_lda(r, rd_dp(r, 0x2B)); wr_f(r, r->x, 0x00, r->a);
+    op_lda(r, rd_dp(r, 0x2F)); wr_f(r, r->x, 0x04, r->a);
+    op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x0A, r->a);
+    op_lda(r, rd_dp(r, 0x0C)); wr_f(r, r->x, 0x0C, r->a);
+  }
+  advance_by(r, 12);
+}
+RTS_NATIVE(kaw_script_spawn_object, op_spawn(r, false))
+RTS_NATIVE(kaw_script_spawn_unit, op_spawn(r, true))
+
 /* 0E:E75B and 0E:EF96: jsr $e75f ; rtl */
 void kaw_clear_text_long(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;

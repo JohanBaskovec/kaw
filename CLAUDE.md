@@ -105,7 +105,7 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/game/blood.c` | Blood when units (both sides, creatures) are hit and die: drops, stains on the map and units (an overlay the front end draws; `docs/ARCHITECTURE.md`) |
 | `src/game/glue.c` | The calls, jumps and returns left between translated pieces (a table) and the small tests around them |
 | `src/game/sandbox.c` | Debugging sandbox: commands that change a running level (`kaw-headless -e`, `docs/SANDBOX.md`) |
-| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus, recordings in `recordings/`), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/faithful_mouse.cjs`, `web/menus.cjs`, `web/rts.cjs`, `web/touch.cjs`, `web/editor.cjs`, `web/saves.cjs`, `web/record.cjs` (Playwright) |
+| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus, recordings in `recordings/`, forced rare paths in `forced.txt`), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/faithful_mouse.cjs`, `web/menus.cjs`, `web/rts.cjs`, `web/touch.cjs`, `web/editor.cjs`, `web/saves.cjs`, `web/record.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |
 | `wrangler.jsonc`, `tools/cloudflare-build.sh` | Web deploy to Cloudflare (Workers static assets); `main` = production |
 
@@ -128,6 +128,7 @@ tools/explore/baseline.sh && tools/explore/run_all.sh 180 work/explore -v 120   
 build/kaw-headless rom/kaw.sfc -N verify -l 1 ... # check translated code on one level
 python3 tools/analysis/profile.py prof.bin        # what to translate next (-p prof.bin)
 python3 tools/analysis/coverage.py OFF.bin ON.bin  # share of used instructions translated
+python3 tools/analysis/natcov.py work/build-cov     # translated C lines never run (a coverage build's test runs; docs/TRANSLATION.md)
 tools/compare/compare_mame.sh "300 900 1500"      # vs MAME (needs tools/setup_mame.sh)
 source /home/user/emscripten-core/emsdk/emsdk_env.sh   # if installed in this container
 emcmake cmake -S . -B build-web && cmake --build build-web -j4

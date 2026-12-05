@@ -839,6 +839,66 @@ void kaw_menu_script(Snes *s) {
   jump_to(s, 0x04B633);
 }
 
+/* ---- the ending (0E:E3BD): the credits and the parade, between waits ---- */
+
+/* 0E:E3DE: input mode and the scene script's command (0E:E598), with the
+ * leader (dp $FC) kept on the stack; the frame's work (timers, the
+ * per-frame tables, the units, objects, lists, the grid, sprites); then
+ * the end when the script's state (7F:6577) is 2 or 3 (0E:E445, rtl), else
+ * the VBlank wait (0E:E41D) */
+static void ending_frame(Snes *s) {
+  Cpu *c = &s->cpu;
+  nat_call_long(s, 0x04C111);
+  nat_call_near(s, 0xE598);
+  uint16_t v = dp_get(s, DP_LEADER);
+  c->a = v; nat_nz16(s, v);
+  nat_push8(s, (uint8_t)(v >> 8)); nat_push8(s, (uint8_t)v);   /* pha */
+  nat_call_near(s, 0x82CE);
+  nat_call_long(s, 0x04CCD9);
+  nat_call_long(s, 0x04CBC1);
+  nat_call_long(s, 0x04D200);
+  nat_call_long(s, 0x04B80A);
+  nat_call_near(s, 0xE258);
+  nat_call_near(s, 0x875F);
+  nat_call_long(s, 0x04C564);
+  nat_call_long(s, 0x04B915);
+  nat_call_near(s, 0x84F3);
+  v = nat_pull8(s); v |= (uint16_t)(nat_pull8(s) << 8);       /* pla : sta $fc */
+  dp_set(s, DP_LEADER, v);
+  uint16_t st = nat_r16(s, 0x7F6577);
+  c->a = st;
+  if (st == 2) { nat_setp(s, FLAG_C, true); nat_nz16(s, 0); jump_to(s, 0x0EE445); return; }
+  nat_setp(s, FLAG_C, st >= 3); nat_nz16(s, (uint16_t)(st - 3));  /* cmp #$0003 */
+  jump_to(s, st == 3 ? 0x0EE445 : 0x0EE41D);
+}
+
+/* 0E:E3BD: dp $DC, the brightness, $AC/$AE/$B0 and the VBlank count 0, the
+ * script 7F:6575 = $016A (state 7F:6577 0), 7F:6477 = 1; its first frame */
+void kaw_ending_start(Snes *s) {
+  dp_set(s, 0xDC, 0); dp_set(s, DP_BRIGHTNESS, 0);
+  dp_set(s, 0xAC, 0); dp_set(s, 0xAE, 0); dp_set(s, 0xB0, 0); dp_set(s, DP_VBLANK_COUNT, 0);
+  nat_w16(s, 0x7F6575, 0x016A); nat_w16(s, 0x7F6577, 0);
+  nat_w16(s, 0x7F6477, 1);
+  s->cpu.a = 1; nat_nz16(s, 1);                              /* (lda #1 ; sta) */
+  ending_frame(s);
+}
+
+/* 0E:E424 (after the wait, every second frame): the camera at ($24, $24)
+ * with the 0 high words ($9E/$A0, $A2/$A4), the camera's map address and
+ * scroll values (0F:ECA7, 0F:F3E1), $B6 = $B2, the VBlank count 0, $8C = 1;
+ * the next frame (0E:E3DE) */
+void kaw_ending_next_frame(Snes *s) {
+  dp_set(s, 0x9E, 0x24); dp_set(s, 0xA0, 0x24);
+  dp_set(s, 0xA2, 0); dp_set(s, 0xA4, 0);
+  nat_call_long(s, 0x0FECA7);
+  nat_call_long(s, 0x0FF3E1);
+  dp_set(s, 0xB6, dp_get(s, 0xB2));
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  s->cpu.a = 1; nat_nz16(s, 1);
+  dp_set(s, 0x8C, 1);
+  ending_frame(s);
+}
+
 /* 0E:E4FA: timers, the two per-frame tables, the selected unit, the grid
  * cleared; then the first VBlank wait (0E:E50D) */
 void kaw_scene_first_half(Snes *s) {
@@ -1126,7 +1186,7 @@ static const FrameWait frame_waits[] = {
   { 0x0E822F, 1, 0 }, { 0x0E8273, 2, 0 }, { 0x0E828D, 2, 0 }, { 0x0E82BD, 5, 0 },
   { 0x0E93B5, 2, 0 }, { 0x0E93C7, 2, 0 }, { 0x0E93DF, 2, 0 },
   { 0x0EBC6C, 10, 1 },
-  { 0x0EE50D, 1, 0 }, { 0x0EE577, 2, 0 }, { 0x0EE953, 0, 0 }, { 0x0EEF84, 3, 0 },
+  { 0x0EE41D, 2, 0 }, { 0x0EE50D, 1, 0 }, { 0x0EE577, 2, 0 }, { 0x0EE953, 0, 0 }, { 0x0EEF84, 3, 0 },
 };
 enum { WAIT_PASS_BEQ = 54, WAIT_PASS_CMP = 78, WAIT_PASS_CMP8 = 62 };   /* master cycles per pass (slow ROM, WRAM) */
 static uint16_t wait_len(const FrameWait *w) { return w->n ? (w->m8 ? 6 : 7) : 4; }   /* the loop's bytes */

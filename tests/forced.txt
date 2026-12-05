@@ -1,0 +1,72 @@
+# Forced rare paths (tests/regress.sh part 8): branches of translated code that
+# play never takes, forced with sandbox commands (-e FRAME:force:..., poke;
+# docs/SANDBOX.md, docs/TRANSLATION.md) and checked in verify mode. Each run
+# must end without differences, and the native named must have been checked
+# at least once. Each was confirmed to reach its branch with a coverage build
+# (tools/analysis/natcov.py).
+#
+# NAME  LEVEL  FRAMES  NATIVE  ARGS...
+#  LEVEL: a level (-l; random input seeded with it, Start pressed from frame
+#   700), - (no level: from power-on, Start pressed), or an input file in
+#   tests/forced/: a kaw-explore find, its forces as pN! commands in it;
+#   replayed exactly by kaw-explore -I -t 0 -a (natives off), every
+#   5-second stretch checked in verify mode from the states along it
+#   (docs/EXPLORE.md; FRAMES, NATIVE and ARGS unused)
+#  NATIVE: the address of a native that must have been checked (hex), or -
+spawn_full     3  3000 0E9014 -e 1:force:0E9014:-:7F62B1:3FF:9000 -e 1:force:0E9014:-:7F62B3:3FF:9000 -e 1:force:0E9014:-:7F62B5:3FF:9000 -e 1:force:0E9014:-:7F62B7:3FF:9000
+spawn_none     3  1800 0E9014 -e 1:force:0E9014:-:1FAD:FFFF:9000 -e 1:force:0E9014:-:7F6417:0:9000 -e 1:force:0E9014:-:7F6261:3FF:9000 -e 1:force:0E9014:-:7F6263:3FF:9000 -e 1:force:0E9014:-:7F6265:3FF:9000 -e 1:force:0E9014:-:7F6267:3FF:9000
+map_put_kept   1  1500 0EDBD8 -e 1:force:0EDBD8:y:0:1234:1500 -e 1:force:0EDBD8:-:7DB:1234:1500
+block_kept     1  1500 0EDA38 -e 1:force:0EDA38:-:7DB:1812:1500 -e 1:force:0EDA38:-:7E5:182E:1500
+leader_panel   1  1500 0E830B -e 1:force:00801E:-:92F:8:1500
+status_icon8   1  3000 04CED4 -e 1:force:04CED4:dFC:12:8:9000
+fall_blocks    1  3000 0E890B -e 1:force:0E890B:x:0E:200:9000
+script_wait    1  3000 0EE598 -e 1:force:0EE598:-:7F6577:A:1700
+roll_back_1    1  3000 0EBB2F -e 300:force:0EBB2F:x:14:FFFF:2700
+roll_back_26  26  3000 0EBB2F -e 300:force:0EBB2F:x:14:FFFF:2700
+roll_break    26  3000 0EBB2F -e 1500:force:0EBB2F:x:14:FFFE:10
+shooter       1  3000 0EC2BE -e 300:force:0EC2BE:d7B:26:12:2700
+anim_right_12 12  3000 0ED2E0 -e 300:force:0ED2E0:x:22:4000:2700
+action_done    1  3000 0E85D1 -e 300:force:0E85D1:-:7EF346:0844:2700 -e 300:force:0E85D1:-:7EF348:0844:2700 -e 300:force:0E85D1:-:7EF34A:0844:2700 -e 300:force:0E85D1:-:7EF34C:0844:2700 -e 300:force:0E85D1:-:7EF34E:0844:2700 -e 300:force:0E85D1:-:7EF350:0844:2700 -e 300:force:0E85D1:-:7EF352:0844:2700 -e 300:force:0E85D1:-:7EF354:0844:2700
+counts_type_1  1  2500 04D0C6 -e 1500:force:0E94F9:-:E4:x:2
+counts_type_12 12 3000 04D0C6 -e 1500:force:0E94F9:-:E4:x:2
+counts_type_5  5  3000 04D0C6 -e 1600:force:0E94F9:-:E4:x:2 -e 1600:poke:7F646F:1
+df65a_1        1  5000 -      -e 1400:force:0DF65A:x:12:200:3600
+df65a_3        3  5000 -      -e 1400:force:0DF65A:x:12:200:3600
+cast_enemy    11  3000 0E957B -e 1:force:0E957B:x:12:1:9000 -e 1:force:0E957B:x:1E:0:9000
+step_8d67     12  3000 0E86BD -e 1:force:0E86BD:x:12:1:9000
+fire_again    15  3000 0E8AFE -e 300:force:0E8AFE:-:7EE100:0800:2700
+wait_near_22  22  3000 0E9425 -e 300:force:0E9425:-:E4:x:2700
+pair_b0a9_5    5  3000 0EB0A9 -e 300:force:0EB0A9:d7B:36:0:2700 -e 300:force:0EB0A9:d79:36:0:2700 -e 300:force:0EB0A9:-:7D:0:2700
+pair_b0a9_8    8  3000 0EB0A9 -e 300:force:0EB0A9:d7B:36:1:2700 -e 300:force:0EB0A9:d79:36:1:2700 -e 300:force:0EB0A9:-:7D:0:2700
+wait_1e       24  3000 0EC66D -e 300:force:0EC66D:x:1E:3:2700
+wait_1e_list  24  3000 0EC66D -e 1400:force:0EC66D:x:1E:3:2 -e 1500:force:0EC66D:x:1E:2:2 -e 1600:force:0EC66D:x:1E:5:2 -e 1600:force:0EC66D:-:7F65FD:20:2
+level_units    5  1500 04D3C6 -e 1:force:04D3C6:-:5D:A8:1500
+spawn_points   5  1500 0DE752 -e 0:force:0EBD56:-:5D:A8:1500
+music_1        5  2500 0E81B4 -e 1:force:0E81B4:-:7F65E7:0:3000
+fall_to_8      5  3000 -      -e 300:force:0EB3EC:-:7EE70A:0008:2200
+fall_to_8000   5  3000 -      -e 300:force:0EB3EC:-:7EE70A:8000:2200
+fall_to_790    5  3000 -      -e 300:force:0EB3EC:-:7EE790:0008:2200
+pieces_full    6  3000 0EC857 -e 300:force:0EC857:-:5D:A2:4700
+grid_dead_end  7  3000 0DF2A8 -e 1:force:0DF2A8:x:04:10:9000 -e 1:force:0DF2A8:x:0C:10:9000 -e 1:force:0DF2A8:x:3C:2:9000
+grid_stop      7  3000 0DF2A8 -e 1:force:0DF2A8:x:3C:2:9000
+critter_caught 4  3000 0EF406 -e 1:force:0EF406:x:2E:1EA2:9000
+hammer_fire   11  3000 0EF75F -e 1:force:0EF75F:-:78F:0:9000 -e 1:force:0EF75F:x:1E:0:9000 -e 1:force:0EF79A:-:78F:0:9000 -e 1:force:0EF79A:x:1E:0:9000
+cc85_hurt_11  11  3000 0EC107 -e 1:force:0ECC85:d79:12:1:9000 -e 1:force:0ECC85:d7B:12:1:9000
+cc85_hurt_21  21  3000 0EC107 -e 1:force:0ECC85:d79:12:1:9000 -e 1:force:0ECC85:d7B:12:1:9000 -e 1:force:0ECC85:-:FE:4:9000
+bosses_21     21  3000 0EC107 -e 1:force:0ECC85:d79:12:1:9000 -e 1:force:0ECC85:d7B:12:1:9000 -e 1:force:0ECF4D:d79:36:0:9000 -e 1:force:0ECF4D:d7B:36:0:9000 -e 1:force:0ECFEE:-:78F:0:9000 -e 1:force:0ECE6F:d79:38:0:9000
+# the ending (level 21 won by the poke; Start skips the victory pages): its loop, the credits, the parade
+ending        21 12500 0EE445 -e 1800:poke:7F6465:2 -i 2500:S -i 2504:- -i 4000:S -i 4004:- -i 6000:S -i 6004:- -i 9000:S -i 9004:-
+pair_cd7c     11  3000 0EC107 -e 1:force:0EC107:-:FC24:CD7C:9000 -e 1:force:0EC107:-:FD24:CD7C:9000 -e 1:force:0EC107:-:102EC:CD7C:9000 -e 1:force:0EC107:-:102F4:CD7C:9000 -e 1:force:0ECD7C:d79:12:1:9000 -e 1:force:0ECD7C:d7B:12:1:9000
+pair_cfee     11  3000 0EC107 -e 1:force:0EC107:-:FC24:CFEE:9000 -e 1:force:0EC107:-:FD24:CFEE:9000 -e 1:force:0EC107:-:102EC:CFEE:9000 -e 1:force:0EC107:-:102F4:CFEE:9000 -e 1:force:0ECFEE:-:78F:0:9000 -e 1:force:0ECFEE:d79:12:1:9000 -e 1:force:0ECFEE:d7B:12:1:9000
+roller_slow   26  3000 0EC107 -e 1:force:0EC7A2:d79:14:2:9000 -e 1:force:0EC7A2:d7B:14:2:9000 -e 1:force:0EC7A2:d79:12:4:9000 -e 1:force:0EC7A2:d7B:12:4:9000
+roller_killed 26  3000 0EC107 -e 1:force:0EC7A2:d79:14:2:9000 -e 1:force:0EC7A2:d7B:14:2:9000 -e 1:force:0EC7A2:d79:12:0:9000 -e 1:force:0EC7A2:d7B:12:0:9000 -e 1:force:0EC7A2:d79:36:5:9000 -e 1:force:0EC7A2:d7B:36:5:9000
+menu_0356      -  2500 0EE8AF -e 1:force:0EE8AF:-:7F6601:0356:3000
+menu_02cc      -  2500 0EE8AF -e 1:force:0EE8AF:-:7F6601:02CC:3000
+menu_0380      -  2500 0EE8AF -e 1:force:0EE8AF:-:7F6601:0380:3000
+king_spells    king_l13.inp 0 -
+held          held_l8.inp           0 -
+pair_c47a     pair_c47a_l3.inp      0 -
+option_digits option_digits_l12.inp 0 -
+restart       restart_l11.inp       0 -
+script_wait10 wait10_l21.inp        0 -
+spread        spread_l6.inp         0 -

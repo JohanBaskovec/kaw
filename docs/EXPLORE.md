@@ -92,8 +92,13 @@ is no substitute: the find was played with the translated code off, and
 with it on the game's timing differs (translated code takes less CPU
 time), so a long replay can drift off the path the explorer took (the
 level's random events, a lag frame) and not reach the new code at all.
-`-N off` replays are exact. To check new translations on old finds, run a
-new round with `-v` (it rediscovers the same code), or force the path
+Verify mode drifts too: it holds the NMI back while it checks a call, so
+its timing never quite matches a plain run (WRAM differs from the first
+frames on). `-N off` replays are exact. To check new translations on an old
+find, give it to `kaw-explore -I FIND.inp -t 0 -a -v SECONDS` (below): it
+replays the find exactly (natives off, its level and its cheats too) and
+checks every 5-second stretch in verify mode from the states along it. Or
+run a new round with `-v` (it rediscovers the same code), or force the path
 (`kaw-headless -e force:...`, `docs/SANDBOX.md`).
 
 ## Recording a playthrough
@@ -128,6 +133,8 @@ build/kaw-explore rom/kaw.sfc -o work/explore/rec -I REC.inp -t 600 -c -v 300 -b
 ```
 
 `kaw-explore -I` replays the recording first (its new code counts as found,
+and a find file works as a recording: its `level` line and its `pN!`
+sandbox commands are replayed as `kaw-headless -I` does),
 with a find file every 5 seconds of it that ran new code), keeps a state
 every 5 seconds along it, then explores from all of them. Its finds replay
 from power-on like any other. `tests/web/record.cjs` records in the browser

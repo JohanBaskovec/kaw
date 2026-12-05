@@ -175,6 +175,13 @@ void kaw_scroll_accumulators(Snes *s); /* 0D:F009 */
 void kaw_follow_waypoint(Snes *s);     /* 0E:A257 */
 void kaw_update_objects(Snes *s);      /* 0E:875F */
 void kaw_unit_walk(Snes *s);           /* 0E:A1F0, object state handler */
+void kaw_script_credits_text(Snes *s);  /* 0E:E71E */
+void kaw_script_spawn_object(Snes *s);  /* 0E:E673 */
+void kaw_script_spawn_unit(Snes *s);    /* 0E:E677 */
+void kaw_credits_text(Snes *s);         /* 0D:F1E8 */
+void kaw_text_cell(Snes *s);            /* 0D:F229 */
+void kaw_ending_start(Snes *s);         /* 0E:E3BD */
+void kaw_ending_next_frame(Snes *s);    /* 0E:E424 */
 void kaw_collide(Snes *s);             /* 0E:C107 */
 void kaw_random(Snes *s);              /* 0E:9379 */
 void kaw_hud_update(Snes *s);          /* 04:CD69 */

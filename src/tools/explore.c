@@ -19,8 +19,9 @@
  *                  stretch of input replayed from the state it started from
  *                  in verify mode (docs/TRANSLATION.md), for up to SECONDS;
  *                  DIR/verify.txt; exit code 3 if verify found differences
- *     -I FILE      start from a recording (the front end's faithful mode, F10):
- *                  replayed from power-on, a state kept every 5 seconds of it
+ *     -I FILE      start from a recording (the front end's faithful mode, F10)
+ *                  or an input file (a find: its level and sandbox commands
+ *                  too): replayed from power-on, a state kept every 5 seconds
  *     -u           then replay the finds (and the recording) with the translated
  *                  code on: DIR/untranslated.bin, a profile of what still ran
  *                  as original code (tools/analysis/profile.py ranks it)
@@ -257,7 +258,8 @@ static int add_cell(Snes *s, int parent, const Ev *ev, int nev, const Cmd *cmd, 
 }
 /* -I: a recording (the front end's, docs/EXPLORE.md) played from power-on as
  * the first states: its joypad by reads, as kaw-headless -I */
-static struct { uint32_t poll; uint16_t b; } *rec_in; static int rec_n, rec_frames;
+static struct { uint32_t poll; uint16_t b; } *rec_in; static int rec_n, rec_frames, rec_level;
+static Cmd *rec_cmd; static int rec_ncmd;  /* its sandbox commands (pN!...: a find's cheats), by reads */
 static uint16_t rec_b;                     /* what the last latch got */
 static uint16_t rec_source(void *user, uint32_t poll) {
   (void)user;
@@ -272,6 +274,7 @@ static bool read_recording(const char *path) {
   while (fgets(line, sizeof line, f)) {
     unsigned p; char t[64];
     if (sscanf(line, "frames %d", &rec_frames) == 1) continue;
+    if (sscanf(line, "level %d", &rec_level) == 1) continue;  /* (a find from -l: warped there, as kaw-headless -I) */
     if (sscanf(line, "p%u:%63s", &p, t) == 2) {
       uint16_t b = 0;
       for (const char *c = t; *c; c++)
@@ -280,9 +283,10 @@ static bool read_recording(const char *path) {
              *c == 'A' ? SNES_PAD_A : *c == 'X' ? SNES_PAD_X : *c == 'l' ? SNES_PAD_L : *c == 'r' ? SNES_PAD_R : 0;
       if (rec_n == cap) { cap = cap ? cap * 2 : 1024; rec_in = realloc(rec_in, cap * sizeof *rec_in); }
       rec_in[rec_n].poll = p; rec_in[rec_n].b = b; rec_n++;
-    } else if (line[0] == 'p' && strchr(line, '!')) {
-      fprintf(stderr, "%s: commands (pN!...) aren't supported in a recording\n", path);
-      fclose(f); return false;
+    } else if (sscanf(line, "p%u!%39[^\r\n]", &p, t) == 2) {
+      rec_cmd = realloc(rec_cmd, (rec_ncmd + 1) * sizeof *rec_cmd);
+      rec_cmd[rec_ncmd] = (Cmd){ 0, p, "" };
+      snprintf(rec_cmd[rec_ncmd].cmd, sizeof rec_cmd[0].cmd, "%.39s", t); rec_ncmd++;
     }
   }
   fclose(f);
@@ -376,7 +380,7 @@ int main(int argc, char **argv) {
   }
   if (rec_path) {
     if (!read_recording(rec_path)) { fprintf(stderr, "%s: can't read it (an input file with frames and pN: lines)\n", rec_path); return 1; }
-    warp_level = 0;                                  /* (it starts from power-on) */
+    warp_level = rec_level;                          /* (it starts from power-on; its own inputs get into the level) */
   }
   if (!out) { fprintf(stderr, "-o DIR is needed\n"); return 2; }
   FILE *f = fopen(argv[1], "rb");
@@ -421,7 +425,7 @@ int main(int argc, char **argv) {
   static Ev ev[100000]; static Cmd cmd[1000];
   int nev = 0, ncmd = 0;
   uint16_t b = 0;
-  if (warp_level) {
+  if (warp_level && !rec_n) {
     for (int fr = 1; fr < 20000; fr++) {
       if (fr >= 700 && kaw_in_level(s) && snes_wram(s)[0x96] == 15) break;
       uint16_t nb = fr >= 700 && (fr - 700) % 40 < 3 ? SNES_PAD_START : 0;
@@ -439,19 +443,24 @@ int main(int argc, char **argv) {
     snes_set_pad_source(s, rec_source, NULL);
     cur = -1;
     int rec_new = 0;
+    int kc = 0;
     for (int fr = 1; fr <= rec_frames; fr++) {
       run_frame(s);
       bool changed = rec_b != b || fr == 1;
       b = rec_b;
       if (changed) ev[nev++] = (Ev){ fr, snes_pad_polls(s), b };
+      while (kc < rec_ncmd && rec_cmd[kc].poll <= snes_pad_polls(s) && ncmd < 1000) {   /* (as kaw-headless -I) */
+        cmd[ncmd] = rec_cmd[kc++]; cmd[ncmd].frame = fr;
+        kaw_sandbox_command(s, cmd[ncmd++].cmd);
+      }
       if (fr % 300 && fr < rec_frames && nev < 99000) continue;
       int n = scan(ncells);
-      int c = add_cell(s, cur, ev, nev, cmd, 0, b, cell_key(s));
+      int c = add_cell(s, cur, ev, nev, cmd, ncmd, b, cell_key(s));
       cells[c].newcode = n;
       memcpy(cells[c].sample, last_new, sizeof last_new); cells[c].nsample = nlast_new;
       if (n) { snprintf(path, sizeof path, "%s/finds/%05d.inp", out, c); write_inp(path, c); }
       rec_new += n;
-      cur = c; nev = 0;
+      cur = c; nev = 0; ncmd = 0;
     }
     snes_set_pad_source(s, NULL, NULL);
     rec_states = ncells;

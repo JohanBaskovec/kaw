@@ -18,17 +18,23 @@
 #  7. recorded playthroughs (tests/recordings/*.inp, docs/EXPLORE.md): the
 #     replay (-N off) reaches the recorded state, and every 5-second stretch
 #     of it passes verify mode (kaw-explore -I -a; skipped without kaw-explore)
+#  8. forced rare paths (tests/forced.txt): branches play never takes, forced
+#     with sandbox commands, pass verify mode
 # The runs are independent: they go through one pool, as many at a time as
 # there are CPUs, and are checked once all have finished (~3 min on 4 CPUs).
 #  --quick [LEVEL...]: only 1 and 2, on the given levels (default 1 6 14) and
 #     the menus (~1 min): for iterating; run the full set before pushing
 #  --busy: also verify with random input on every level (slow, ~1 min per level)
+#  --forced: only 8
 #  --update: record new frame hashes (only after checking against MAME)
-# usage: tests/regress.sh [--update | --busy | --quick [LEVEL...]]
+# KAW_BUILD=DIR: the binaries from another build (e.g. a coverage build);
+# KAW_REGRESS_OUT=DIR: where the runs' output goes (default work/regress).
+# usage: tests/regress.sh [--update | --busy | --forced | --quick [LEVEL...]]
 set -e
 root="$(cd "$(dirname "$0")/.." && pwd)"
-bin="$root/build/kaw-headless"; rom="$root/rom/kaw.sfc"
-out="$root/work/regress"; mkdir -p "$out"
+build="${KAW_BUILD:-$root/build}"
+bin="$build/kaw-headless"; rom="$root/rom/kaw.sfc"
+out="${KAW_REGRESS_OUT:-$root/work/regress}"; mkdir -p "$out"
 rm -f "$out"/*.log "$out"/*.rc "$out"/*.out
 mode="${1:-}"
 levels="24 23 25 22 29 30 31 32 26 1 2 3 4 5 6 7 8 11 12 13 14 15 16 17 18 21"
@@ -49,8 +55,43 @@ run_explore() {      # the same with kaw-explore
   ( rc=0; timeout "$limit" "$explore" "$rom" "$@" > "$out/$name.out" 2>&1 || rc=$?; echo $rc > "$out/$name.rc" ) &
   while [ "$(jobs -r | wc -l)" -ge "$jobs" ]; do wait -n || true; done
 }
-explore="$root/build/kaw-explore"
+explore="$build/kaw-explore"
 rc_of() { cat "$out/$1.rc" 2>/dev/null || echo missing; }
+
+# 8. forced rare paths: one run per line of tests/forced.txt (NAME LEVEL
+# FRAMES NATIVE ARGS...), checked by forced_check
+forced_runs() {
+  local name level frames native args
+  while read -r name level frames native args; do
+    case "$name" in ""|"#"*) continue;; esac
+    case "$level" in
+      -) run forced_$name 900 -N verify -n "$frames" $start $args;;
+      *.inp) [ -x "$explore" ] && run_explore forced_$name 1800 -o "$out/forced_$name" -I "$root/tests/forced/$level" -t 0 -a -v 1500;;
+      *) run forced_$name 900 -N verify -l "$level" -n "$frames" -R "$level" $start $args;;
+    esac
+  done < "$root/tests/forced.txt"
+}
+forced_check() {
+  local name level frames native args n=0 bad=0
+  while read -r name level frames native args; do
+    case "$name" in ""|"#"*) continue;; esac
+    n=$((n + 1))
+    case "$level" in *.inp) if [ ! -x "$explore" ]; then echo "forced $name: skipped (no kaw-explore)"; continue
+      elif ! grep -q "(0 not, out of time): 0 with differences" "$out/forced_$name/verify.txt" 2>/dev/null; then
+        echo "forced $name: translated code differs from the original, or not all checked (see $out/forced_$name/verify.txt)"; bad=1; continue; fi;; esac
+    if [ "$(rc_of forced_$name)" != 0 ]; then
+      echo "forced $name: translated code differs from the original, or the run failed (see $out/forced_$name.out)"; bad=1
+    elif [ "$native" != - ] && ! grep -Eq "^verify $native [a-z0-9_]+ +calls +[0-9]+ +verified +[1-9][0-9]* +mismatches 0" "$out/forced_$name.out"; then
+      echo "forced $name: native $native never checked"; bad=1
+    fi
+  done < "$root/tests/forced.txt"
+  [ $bad = 0 ] && echo "forced rare paths: OK ($n runs)" || fail=1
+}
+if [ "$mode" = "--forced" ]; then
+  forced_runs; wait; fail=0; forced_check
+  [ $fail = 0 ] && echo "REGRESSION TEST (FORCED) PASSED" || { echo "REGRESSION TEST (FORCED) FAILED"; exit 1; }
+  exit 0
+fi
 
 # 1. frame hashes (in the pool too)
 frames="60 150 300 600 900 1100 1500 2400"
@@ -66,6 +107,7 @@ if [ "$mode" != "--quick" ]; then
     [ -x "$explore" ] && run_explore rec_verify_$n 1800 -o "$out/rec_$n" -I "$r" -t 0 -a -v 1500
     run rec_$n 300 -N off -I "$r" -S
   done
+  forced_runs
   for level in $levels; do run busy_on_$level 600 -N on -l $level -n 7000 -R $level $start; done
   # the SNES Mouse in levels with random input (clicks on every row of the screen)
   for level in 1 12; do run busy_mouse_$level 600 -N on -l $level -n 5000 -R $level $start -M 1600; done
@@ -629,6 +671,8 @@ if [ "$mode" != "--quick" ]; then
     else echo "recording $n: verify skipped (no build/kaw-explore: it needs zlib)"; fi
   done
   [ $fail = 0 ] && echo "recordings: OK"
+  # 8.
+  forced_check
 fi
 if [ "$mode" = "--busy" ]; then
   for level in $levels; do run busy_verify_$level 1800 -N verify -l $level -n 7000 -R $level $start; done
