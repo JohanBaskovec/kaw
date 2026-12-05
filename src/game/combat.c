@@ -1272,14 +1272,14 @@ void kaw_puff_below(Snes *s) { Regs rr = regs_enter(s), *r = &rr; puff_below(r);
 /* the unit's type's word in a table (phx ; lda $20,x ; and #$ff ; tax ;
  * lda table,x ; plx) */
 static uint16_t type_word(Snes *s, uint16_t o, uint32_t table) {
-  return nat_r16(s, table + (obj_get(s, o, OBJ_UNIT) & 0x00FF));
+  return long_get(s, table, obj_get(s, o, OBJ_UNIT) & 0x00FF);
 }
 
 /* 0E:9BF6 (X = a unit): its palette bits (9-11 of $22) back to its type's
  * (7E:F340, then 04:9EBA; dp $0E = them). Returns the new $22 (the native
  * leaves it in A, N / Z from it, X and Y kept: some callers can't be traced) */
 static uint16_t type_palette(Snes *s, uint16_t o) {
-  dp_set(s, 0x0E, nat_r16(s, 0x049EBA + type_word(s, o, 0x7EF340)) & ATTR_PALETTE);
+  dp_set(s, 0x0E, long_get(s, 0x049EBA, type_word(s, o, 0x7EF340)) & ATTR_PALETTE);
   uint16_t a = (uint16_t)((obj_get(s, o, OBJ_ATTR) & ~ATTR_PALETTE) | dp_get(s, 0x0E));
   obj_set(s, o, OBJ_ATTR, a);
   return a;

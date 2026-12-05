@@ -57,9 +57,9 @@ static bool exit_at_marker(Snes *s) {
   /* A563: count the exit in the type's tent count (7F:FF0D, through
    * 7E:F340 and 04:9EA8); the first one back refreshes the panel boxes
    * (0D:EF4B; $21 = 7 becomes 5). Then the unit leaves and is freed (A5C2). */
-  uint16_t k = nat_r16(s, 0x049EA8 + nat_r16(s, 0x7EF340 + (obj_get(s, o, OBJ_UNIT) & 0x00FF)));
-  uint16_t n = (uint16_t)(nat_r16(s, 0x7FFF0D + k) + 1);
-  nat_w16(s, 0x7FFF0D + k, n);
+  uint16_t k = long_get(s, 0x049EA8, long_get(s, 0x7EF340, obj_get(s, o, OBJ_UNIT) & 0x00FF));
+  uint16_t n = (uint16_t)(long_get(s, 0x7FFF0D, k) + 1);
+  nat_w16(s, (0x7FFF0D + k) & 0xFFFFFF, n);
   if (n == 1) {
     nat_call_long(s, 0x0DEF4B);                                /* (reads no register) */
     if (dp_get(s, 0x21) == 0x0007) dp_set(s, 0x21, 0x0005);
@@ -204,7 +204,7 @@ static void start_climb(Snes *s, uint16_t o, uint16_t row, uint16_t row2, uint16
   obj_set(s, o, OBJ_HANDLER2, 0x877D);
   obj_set(s, o, OBJ_VY_FRAC, 0);
   obj_set(s, o, OBJ_VY, dir);
-  obj_set(s, o, OBJ_PARTS, nat_r16(s, 0x7EF250 + (obj_get(s, o, OBJ_UNIT) & 0x00FF)));   /* the type's climbing pictures */
+  obj_set(s, o, OBJ_PARTS, long_get(s, 0x7EF250, obj_get(s, o, OBJ_UNIT) & 0x00FF));   /* the type's climbing pictures */
   obj_set(s, o, OBJ_DRAW, 0x0020);
   obj_set(s, o, OBJ_ANIM_STEP, 0x0020);
   obj_set(s, o, OBJ_ANIM_PERIOD, 0x0080);
@@ -270,10 +270,10 @@ static void enter_pipe(Snes *s) {
   if ((obj_get(s, o, OBJ_X) & 0x0007) != 0x0004) return;
   if (!pair_bit9(s, tile_under(s, o), false, 0x08)) return;    /* the pair in dp $08, $0A */
   /* look the pair up in the level's list of pushable spots (6-byte records) */
-  for (uint16_t i = nat_r16(s, 0x7F6605);; i += 6) {
-    uint16_t a = nat_r16(s, 0x03F9CA + i);
+  for (uint16_t i = nat_r16(s, 0x7F6605);; i = (uint16_t)(i + 6)) {
+    uint16_t a = long_get(s, 0x03F9CA, i);
     if (!a) return;
-    if (a == dp_get(s, 0x08) && nat_r16(s, 0x03F9CC + i) == dp_get(s, 0x0A)) break;
+    if (a == dp_get(s, 0x08) && long_get(s, 0x03F9CC, i) == dp_get(s, 0x0A)) break;
   }
   o = cur(s);
   obj_set(s, o, OBJ_MOVE, (obj_get(s, o, OBJ_MOVE) & 0x3FFF) | 0x0082);

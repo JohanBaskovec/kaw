@@ -223,6 +223,12 @@ static inline void dp_set(Snes *s, int off, uint16_t v) { nat_set_dp16(s, (uint8
 static inline uint16_t wram_get(Snes *s, uint32_t off) { return nat_wram16(s, off); }
 static inline void wram_set(Snes *s, uint32_t off, uint16_t v) { nat_set_wram16(s, off, v); }
 /* continue at a code address (native code that leaves by a jump) */
+/* lda table,x (long): an index past the table can read open bus, which
+ * returns the operand's bank byte (the last byte fetched) */
+static inline uint16_t long_get(Snes *s, uint32_t table, uint16_t idx) {
+  s->mdr = (uint8_t)(table >> 16);
+  return nat_r16(s, (table + idx) & 0xFFFFFF);
+}
 static inline void obj_and(Snes *s, uint16_t obj, int field, uint16_t m) { obj_set(s, obj, field, obj_get(s, obj, field) & m); }
 static inline void obj_or(Snes *s, uint16_t obj, int field, uint16_t m) { obj_set(s, obj, field, obj_get(s, obj, field) | m); }
 /* a unit stops and waits, or walks on: MOVE_STOPPED and TILE_WAITING together */

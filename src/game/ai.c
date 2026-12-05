@@ -19,7 +19,8 @@
  *   (above / below by more than $12), both cleared when level with it.
  * Called with X = object. Plain C: its one caller (0E:A1F0) reads no
  * register after it (SNES_NATIVE_AXY_DEAD). */
-static uint16_t waypoint(Snes *s, uint16_t field, uint16_t wp) { return nat_r16(s, WAYPOINTS + field + wp); }
+/* a waypoint's word (an offset past the ROM reads open bus, as on level 12) */
+static uint16_t waypoint(Snes *s, uint16_t field, uint16_t wp) { return long_get(s, WAYPOINTS + field, wp); }
 static uint16_t cur(Snes *s) { return dp_get(s, DP_CUR_OBJ); }
 
 static void next_waypoint(Snes *s) {                     /* A348 */
