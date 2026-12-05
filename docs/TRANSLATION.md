@@ -654,7 +654,11 @@ exit `0E:A549` (its callers test Z, and use X when the unit stays:
 palette `0E:9BF6` (callers not all found: its exit is the original's, A =
 the new `$22`). The end of the object loop (`plb ; plp ; rts`) is shown dead
 for A and the flags as above, so a code path that runs on into it doesn't
-make a register live.
+make a register live. Table reads in plain C go through `long_get` (`kaw_mem.h`):
+an `lda table,x` whose index runs past the ROM reads open bus, the
+operand's bank byte, and the waypoints of level 12 do that
+(`tests/forced.txt`: `waypoint_bus`, no force needed; the 1,700-frame
+verify run of level 12 doesn't get there).
 
 ```sh
 build/kaw-headless rom/kaw.sfc -l 5 -n 3000 -J work/handlers/5.txt   # handlers run (counts)
