@@ -260,14 +260,14 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0EA061, kaw_spawn_offset, "spawn_offset", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EDB82, kaw_puff_below, "puff_below", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E9BF6, kaw_type_palette, "type_palette", SNES_NATIVE_RTS);
-  snes_set_native(s, 0x0EAFCD, kaw_effects, "effects", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EAFCD, kaw_effects, "effects", SNES_NATIVE_RTS | SNES_NATIVE_A_DEAD | SNES_NATIVE_FLAGS_DEAD);
   snes_set_native(s, 0x0EAFE7, kaw_turn_flag, "turn_flag", SNES_NATIVE_RTS);
-  snes_set_native(s, 0x0E9B87, kaw_effect_health, "effect_health", SNES_NATIVE_RTS);
-  snes_set_native(s, 0x0E9BB9, kaw_effect_strength, "effect_strength", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E9B87, kaw_effect_health, "effect_health", SNES_NATIVE_RTS | SNES_NATIVE_A_DEAD | SNES_NATIVE_FLAGS_DEAD);
+  snes_set_native(s, 0x0E9BB9, kaw_effect_strength, "effect_strength", SNES_NATIVE_RTS | SNES_NATIVE_A_DEAD | SNES_NATIVE_FLAGS_DEAD);
   snes_set_native(s, 0x0EA136, kaw_start_dying, "start_dying", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E9D32, kaw_kill, "kill", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EAA1F, kaw_troop_unit_at, "troop_unit_at", SNES_NATIVE_RTS);
-  snes_set_native(s, 0x0EA549, kaw_exit_at_marker, "exit_at_marker", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EA549, kaw_exit_at_marker, "exit_at_marker", SNES_NATIVE_RTS | SNES_NATIVE_CV_DEAD);
   snes_set_native(s, 0x0BECEE, kaw_push_limit, "push_limit", SNES_NATIVE_RTL);
   {
     static const uint32_t next[] = { 0x0E877D };
@@ -705,7 +705,7 @@ void kaw_install_natives(Snes *s) {
   snes_set_native_jump(s, 0x0E890B, kaw_fall, "fall", SNES_NATIVE_AXY_DEAD, fall_exits, 2);
   snes_set_native(s, 0x0E8D29, kaw_move, "move", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E875F, kaw_update_objects, "update_objects", SNES_NATIVE_RTS);
-  snes_set_native(s, 0x0EA257, kaw_follow_waypoint, "follow_waypoint", SNES_NATIVE_RTS | SNES_NATIVE_FLAGS_DEAD);
+  snes_set_native(s, 0x0EA257, kaw_follow_waypoint, "follow_waypoint", SNES_NATIVE_RTS | SNES_NATIVE_AXY_DEAD);
   snes_set_native(s, 0x0DF009, kaw_scroll_accumulators, "scroll_accumulators", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04B80A, kaw_grid_clear, "grid_clear", SNES_NATIVE_RTL);
   snes_set_native(s, 0x04B915, kaw_grid_mark, "grid_mark", SNES_NATIVE_RTL | SNES_NATIVE_AXY_DEAD);

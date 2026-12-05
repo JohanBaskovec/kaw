@@ -6,11 +6,20 @@ compare it (SNES_NATIVE_AXY_DEAD / _FLAGS_DEAD) and the native can be plain
 C that doesn't keep it (docs/TRANSLATION.md, "Clean subsystems").
 
 usage: liveness.py ROM [--m 0|1] [--x 0|1] [--defined A,X,Y,C,Z,N,V]
-                       [--handlers FILE] [--writes] ADDR ...
+                       [--handlers FILE] [--writes] [--after] ADDR ...
   ADDR: 24-bit hex entry points (e.g. 0EA1F0). --handlers FILE adds the
   object handlers listed by kaw-headless -J (both kinds) and those the code
   sets with lda #imm ; sta $24,x / $1C,x. Registers in --defined are
   treated as set at entry (default X,Y: the handler dispatch sets them).
+--after: for each ADDR (a routine), what the code after each call to it
+reads (is the routine's exit state dead?): its callers are found by a byte
+scan of the ROM for jsr (same bank) and jsl to it (data can match too, so
+there may be extra callers: conservative), each return site is analysed
+with nothing defined, and a site whose code returns (rts/rtl) with a
+register not yet written is flagged: that register's liveness is then the
+enclosing routine's callers' (check them). Tail jumps to ADDR (jmp / jml)
+are listed, not followed; calls from translated C (nat_call_near) aren't
+seen: check those by hand.
 --writes also prints what each entry may leave changed at its return
 (a register written on some path and not pulled back), e.g. whether a
 callee keeps X. Prints, per entry, what it reads before writing (and where); calls are
@@ -111,6 +120,10 @@ def size(mn, m, x):
     return 2 if mn in ("phd", "pld", "pea", "pei", "per") else 1
 
 class Analyzer:
+    # a plp past the pushes seen: the flags as the code before pushed them.
+    # For a routine's own exit state that is "not changed" (False); for the
+    # code after a call (--after) it overwrites the callee's flags (True).
+    pull_writes = False
     def __init__(self, rom):
         self.rom = rom
         self.memo = {}      # (addr, m, x, written) -> (reads: {reg: pc}, mustwrite set)
@@ -213,7 +226,7 @@ class Analyzer:
                         for reg in KIND[pk](pm, px) - was: reads.setdefault(reg, ppc)
                         if pn > n_: ps = ps + (("o", pn - n_, frozenset(), pm, px, ppc),)
                         n_ -= pn
-                    if k == "P": wr = wr - set(FLAGS) if n_ > 0 else wr | set(FLAGS)
+                    if k == "P": wr = wr - set(FLAGS) if n_ > 0 and not self.pull_writes else wr | set(FLAGS)
                     elif k in "AXY": wr = wr | KIND[k](m_, x_) | NZ
                     else: wr = wr | NZ
             if mn in ("rep", "sep"):
@@ -247,6 +260,8 @@ class Analyzer:
                 if mn in ("bra", "brl"): continue
             stack.append((nxt, m_, x_, wr, ps))
         rets = [o for o in outs if not (isinstance(o, tuple) and o and o[0] == "indirect")]
+        self.returns = getattr(self, "returns", {})
+        self.returns[key] = bool(rets)
         must = set(REGS)
         for o in rets: must &= set(o)
         if not rets: must = set()
@@ -261,7 +276,7 @@ def main():
     if not args: print(__doc__); sys.exit(1)
     rom = open(args[0], "rb").read()
     if len(rom) % 0x8000 == 0x200: rom = rom[0x200:]
-    m = x = 0; defined = {"X", "Y"}; entries = []; i = 1; writes = False
+    m = x = 0; defined = {"X", "Y"}; entries = []; i = 1; writes = False; after = False
     while i < len(args):
         a = args[i]
         if a == "--m": m = int(args[i + 1]); i += 2
@@ -272,6 +287,7 @@ def main():
                 defined |= {"AL", "AH"} if t == "A" else {t}
             i += 2
         elif a == "--writes": writes = True; i += 1
+        elif a == "--after": after = True; i += 1
         elif a == "--handlers":
             hs = set()
             for line in open(args[i + 1]):
@@ -284,6 +300,11 @@ def main():
             i += 2
         else: entries.append(int(a, 16)); i += 1
     an = Analyzer(rom)
+    if after:
+        an.pull_writes = True
+        for e in entries:
+            after_calls(rom, an, e, m, x)
+        return
     live = {}
     for e in entries:
         reads, _ = an.run(e, m, x, frozenset(defined))
@@ -302,6 +323,101 @@ def main():
         print("warning: calls nested more than 12 deep were not followed")
     if getattr(an, "unknown_calls", None):
         print("indirect calls not followed:", " ".join("%06X" % a for a in sorted(an.unknown_calls)))
+
+def rom_addr(i):
+    """LoROM address of file offset i"""
+    return ((i // 0x8000) << 16) | 0x8000 | (i % 0x8000)
+
+def scan_calls(rom):
+    """every jsr abs / jsl / jmp abs / jml in the ROM (a byte scan: data can
+    match): {target: [(kind, at, return site)]}"""
+    calls = {}
+    for i in range(len(rom) - 3):
+        b = rom[i]
+        if b not in (0x20, 0x4C, 0x22, 0x5C): continue
+        a = rom_addr(i)
+        if b in (0x20, 0x4C):
+            tgt, n = (a & 0xFF0000) | rom[i + 1] | rom[i + 2] << 8, 3
+        else:
+            tgt, n = rom[i + 1] | rom[i + 2] << 8 | rom[i + 3] << 16, 4
+        if tgt & 0xFFFF < 0x8000: continue
+        kind = "call" if b in (0x20, 0x22) else "tail"
+        calls.setdefault(tgt, []).append((kind, a, (a & 0xFF0000) | ((a + n) & 0xFFFF)))
+    return calls
+
+def reaches(an, entry, target, m, x, limit=4000):
+    """does code from entry (branches and calls stepped over, not into)
+    reach the instruction at target?"""
+    seen, stack = set(), [(entry, m, x)]
+    while stack and len(seen) < limit:
+        pc, m_, x_ = stack.pop()
+        if pc == target: return True
+        if (pc, m_, x_) in seen or an.read(pc) is None: continue
+        seen.add((pc, m_, x_))
+        ins = decode(an.read, pc, m_, x_)
+        mn, mode, n = ins["mn"], ins["mode"], ins["len"]
+        nxt = (pc & 0xFF0000) | ((pc + n) & 0xFFFF)
+        if mn in ("rep", "sep"):
+            v = ins["operand"]
+            if v & 0x20: m_ = 1 if mn == "sep" else 0
+            if v & 0x10: x_ = 1 if mn == "sep" else 0
+        if mn in ("rts", "rtl", "rti", "stp", "brk", "cop"): continue
+        if mn in ("jmp", "jml"):
+            if mode == "abs": stack.append(((pc & 0xFF0000) | ins["operand"], m_, x_))
+            elif mode == "absl": stack.append((ins["operand"], m_, x_))
+            continue
+        if mode in ("rel8", "rel16"):
+            stack.append((ins["target"], m_, x_))
+            if mn in ("bra", "brl"): continue
+        stack.append((nxt, m_, x_))
+    return False
+
+def enclosing(an, calls, at, m, x):
+    """the routine (a jsr / jsl target) whose code reaches the call at `at`"""
+    cands = sorted((e for e in calls if e >> 16 == at >> 16 and e <= at and at - e < 0x800
+                    and any(k == "call" for k, _, _ in calls[e])), reverse=True)
+    for e in cands:
+        if reaches(an, e, at, m, x): return e
+    return None
+
+def live_after(rom, an, calls, e, m, x, regs, depth, out, seen):
+    """what of `regs` code after the calls to e reads; prints the details"""
+    pad = "  " * depth
+    if (e, frozenset(regs)) in seen: return set()
+    seen.add((e, frozenset(regs)))
+    sites = [c for c in calls.get(e, []) if c[0] == "call"]
+    live = set()
+    out.append("%s%06X: %d calls (looking for %s)" % (pad, e, len(sites), ",".join(sorted(regs))))
+    for kind, a, s in calls.get(e, []):
+        if kind == "tail": out.append("%s  tail jump at %06X (not followed)" % (pad, a))
+    for _, a, s in sites:
+        key = (s, m, x, frozenset())
+        reads, must = an.run(s, m, x, frozenset())
+        rd = set(reads) & regs
+        live |= rd
+        msg = []
+        if rd: msg.append("reads " + ", ".join("%s (at %06X)" % (k, reads[k]) for k in sorted(rd)))
+        up = (regs - must - set(reads)) if an.returns.get(key) else set()
+        if an.indirect.get(s): msg.append("indirect jumps at " + " ".join("%06X" % j for j in an.indirect[s]))
+        if up:
+            enc = enclosing(an, calls, a, m, x) if depth < 4 else None
+            if enc is None:
+                msg.append("returns with %s unwritten, enclosing routine not found: LIVE?" % ",".join(sorted(up)))
+                live |= {r + "?" for r in up}
+            else:
+                msg.append("returns with %s unwritten: in %06X" % (",".join(sorted(up)), enc))
+        if msg: out.append("%s  call at %06X: %s" % (pad, a, "; ".join(msg)))
+        if up and enc is not None:
+            live |= live_after(rom, an, calls, enc, m, x, up, depth + 2, out, seen)
+    return live
+
+def after_calls(rom, an, e, m, x):
+    calls = getattr(an, "calls", None) or scan_calls(rom)
+    an.calls = calls
+    out = []
+    live = live_after(rom, an, calls, e, m, x, set(REGS), 0, out, set())
+    print("\n".join(out))
+    print("%06X: read after some call: %s" % (e, ", ".join(sorted(live)) or "nothing"))
 
 if __name__ == "__main__":
     main()

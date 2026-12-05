@@ -32,8 +32,6 @@
 #define TURN        0xB38E   /* 0E:B38E: turn around */
 #define TILE_ADDR   0xAFB0   /* 0E:AFB0: Y = map address under the object (native) */
 
-static uint16_t obj(Regs *r) { return rd_dp(r, DP_CUR_OBJ); }
-static void ldx_obj(Regs *r) { op_ldx(r, obj(r)); }
 /* lda $nn,x / sta $nn,x / stz $nn,x */
 static uint16_t lda_f(Regs *r, uint16_t off) { return op_lda(r, rd_f(r, r->x, off)); }
 static void sta_f(Regs *r, uint16_t off) { wr_f(r, r->x, off, r->a); }
@@ -43,62 +41,43 @@ static void and_f(Regs *r, uint16_t off, uint16_t m) { lda_f(r, off); op_and(r, 
 
 /* 0E:A549  Target is a marker ($8000/$FFFF in $08): when the unit is at the
  * marked spot ($E6/$E8), or off screen, it leaves (counted per type, 0E:A5C2
- * frees it). Returns A = 1 (gone) or 0. */
-static void exit_at_marker(Regs *r) {
-  ldx_obj(r);
-  lda_f(r, OBJ_TARGET);
-  op_cmp(r, 0x8000);
-  if (!f_z(r)) {
-    op_cmp(r, 0xFFFF);
-    if (!f_z(r)) { op_lda(r, 0); return; }
-  }
-  lda_f(r, OBJ_X); op_cmp(r, rd_dp(r, DP_FOCUS_X));
-  if (f_z(r)) { lda_f(r, OBJ_Y); op_cmp(r, rd_dp(r, DP_FOCUS_Y)); }
-  if (!f_z(r)) {
+ * frees it): true. X = the unit when it stays. */
+static uint16_t cur(Snes *s);
+static void free_obj(Snes *s, uint16_t o);
+static bool exit_at_marker(Snes *s) {
+  uint16_t o = cur(s), t = obj_get(s, o, OBJ_TARGET);
+  s->cpu.x = o;
+  if (t != 0x8000 && t != 0xFFFF) return false;
+  uint16_t x = obj_get(s, o, OBJ_X), y = obj_get(s, o, OBJ_Y);
+  if (x != dp_get(s, DP_FOCUS_X) || y != dp_get(s, DP_FOCUS_Y)) {
     /* A59E: still on screen (with a 16-pixel margin)? then nothing yet */
-    lda_f(r, OBJ_X); op_sec(r); op_sbc(r, rd_dp(r, DP_CAMERA_X)); op_clc(r); op_adc(r, 0x0010);
-    if (!f_n(r)) {
-      op_cmp(r, 0x0110);
-      if (!f_c(r)) {
-        lda_f(r, OBJ_Y); op_sec(r); op_sbc(r, rd_dp(r, DP_CAMERA_Y)); op_clc(r); op_adc(r, 0x0010);
-        if (!f_n(r)) {
-          op_cmp(r, 0x00B0);
-          if (!f_c(r)) { op_lda(r, 0); return; }
-        }
-      }
-    }
+    uint16_t sx = (uint16_t)(x - dp_get(s, DP_CAMERA_X) + 0x10), sy = (uint16_t)(y - dp_get(s, DP_CAMERA_Y) + 0x10);
+    if (!(sx & 0x8000) && sx < 0x0110 && !(sy & 0x8000) && sy < 0x00B0) return false;
   }
   /* A563: count the exit in the type's tent count (7F:FF0D, through
    * 7E:F340 and 04:9EA8); the first one back refreshes the panel boxes
    * (0D:EF4B; $21 = 7 becomes 5). Then the unit leaves and is freed (A5C2). */
-  lda_f(r, OBJ_UNIT); op_and(r, 0x00FF);
-  op_push16(r, r->x);
-  op_tax(r);
-  op_lda(r, rd_long(r, 0x7EF340, r->x)); op_tax(r);
-  op_lda(r, rd_long(r, 0x049EA8, r->x)); op_tax(r);
-  op_lda(r, rd_long(r, 0x7FFF0D, r->x)); op_inc(r);
-  nat_w16(r->s, (0x7FFF0D + r->x) & 0xFFFFFF, r->a);
-  op_cmp(r, 0x0001);
-  if (f_z(r)) {
-    jsl_keep(r, 0x0DEF4B);
-    op_lda(r, rd_dp(r, 0x21)); op_cmp(r, 0x0007);
-    if (f_z(r)) { op_lda(r, 0x0005); wr_dp(r, 0x21, r->a); }
+  uint16_t k = nat_r16(s, 0x049EA8 + nat_r16(s, 0x7EF340 + (obj_get(s, o, OBJ_UNIT) & 0x00FF)));
+  uint16_t n = (uint16_t)(nat_r16(s, 0x7FFF0D + k) + 1);
+  nat_w16(s, 0x7FFF0D + k, n);
+  if (n == 1) {
+    nat_call_long(s, 0x0DEF4B);                                /* (reads no register) */
+    if (dp_get(s, 0x21) == 0x0007) dp_set(s, 0x21, 0x0005);
   }
-  op_ldx(r, op_pull16(r));
-  ldx_obj(r);                                                   /* A5C2 */
-  jsr_keep(r, 0x8D67);                                          /* unit_leave */
-  jsr_keep(r, 0x8D44);
-  ldx_obj(r);
-  op_ldy(r, rd_abs(r, 0x0114, 0));
-  jsr_keep(r, 0x8FF9);                                          /* obj_free */
-  op_lda(r, 0x0001);
+  o = cur(s);
+  s->cpu.x = o;
+  nat_call_near(s, 0x8D67);                                    /* unit_leave (keeps X) */
+  nat_call_near(s, 0x8D44);
+  free_obj(s, cur(s));                                         /* (X, Y as 0E:8FF9 leaves them) */
+  return true;
 }
 
-/* 0E:A549 as a native (the climbing handler, 0E:87F5, calls it) */
+/* 0E:A549 as a native (the climbing handler, 0E:87F5, calls it; its
+ * callers read A / Z, and X when it stays: SNES_NATIVE_CV_DEAD) */
 void kaw_exit_at_marker(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  exit_at_marker(r);
-  regs_leave(r);
+  bool gone = exit_at_marker(s);
+  s->cpu.a = gone;
+  nat_nz16(s, gone);
   nat_rts(s);
 }
 
@@ -109,11 +88,6 @@ void kaw_exit_at_marker(Snes *s) {
  * AFB0, and A = 2 too for 0E:C271; 0E:AC25, AC73 and AE6D read nothing. */
 static uint16_t cur(Snes *s) { return dp_get(s, DP_CUR_OBJ); }
 static uint16_t at_db(Snes *s, uint16_t a, uint16_t idx) { return nat_r16(s, (((uint32_t)s->cpu.db << 16) + a + idx) & 0xFFFFFF); }
-static void obj_and(Snes *s, uint16_t o, uint16_t f, uint16_t m) { obj_set(s, o, f, obj_get(s, o, f) & m); }
-static void obj_or(Snes *s, uint16_t o, uint16_t f, uint16_t m) { obj_set(s, o, f, obj_get(s, o, f) | m); }
-/* waiting: bit 1 of $0E and bit 5 of $10 */
-static void wait_off(Snes *s, uint16_t o) { obj_and(s, o, OBJ_MOVE, 0xFFFD); obj_and(s, o, OBJ_TILE, 0xFFDF); }
-static void wait_on(Snes *s, uint16_t o) { obj_or(s, o, OBJ_MOVE, 0x0002); obj_or(s, o, OBJ_TILE, 0x0020); }
 /* 0E:AFB0: the map address under the object */
 static uint16_t tile_under(Snes *s, uint16_t o) { s->cpu.x = o; nat_call_near(s, TILE_ADDR); return s->cpu.y; }
 /* a map tile's attributes (DB:$E100) */
@@ -127,7 +101,7 @@ static void drop_finished_target(Snes *s) {
   bool leader = t == dp_get(s, 0xFC);                           /* A4CA */
   o = cur(s);
   obj_set(s, o, OBJ_TARGET, 0);
-  wait_off(s, o);
+  unit_wait(s, o, false);
   if (leader) dp_set(s, 0xFC, o);
 }
 
@@ -138,7 +112,7 @@ static bool stop_waiting(Snes *s) {
   if (!(obj_get(s, o, OBJ_MOVE) & 0x0002)) return false;
   uint16_t t = obj_get(s, o, OBJ_TARGET);
   if (!t || (t & 0x8000) || (obj_get(s, t, OBJ_MOVE) & 0x0002)) return false;
-  wait_off(s, o);
+  unit_wait(s, o, false);
   obj_set(s, o, OBJ_PARTS, 0);
   return true;
 }
@@ -163,7 +137,7 @@ static void target_point(Snes *s) {
       dp_set(s, 0x47, obj_get(s, t, OBJ_Y));
       if (dp_get(s, 0xDC) & 0x0001) {                          /* A484: arrived when level with it */
         o = cur(s);
-        if (obj_get(s, o, OBJ_X) == dp_get(s, 0x45)) wait_on(s, o);
+        if (obj_get(s, o, OBJ_X) == dp_get(s, 0x45)) unit_wait(s, o, true);
         return;
       }
       if (!(obj_get(s, t, OBJ_MOVE) & 0x0002)) {
@@ -208,7 +182,7 @@ static void face_target(Snes *s) {
   uint16_t o = cur(s);
   if (!dp_get(s, 0x08)) return;
   uint16_t x = obj_get(s, o, OBJ_X), px = dp_get(s, 0x45);
-  if (x == px) { wait_on(s, o); return; }
+  if (x == px) { unit_wait(s, o, true); return; }
   if (!(obj_get(s, o, OBJ_VX_FRAC) | obj_get(s, o, OBJ_VX))) return;
   bool facing = obj_get(s, o, OBJ_ATTR) & 0x4000;
   if (x >= px ? facing : !facing) { s->cpu.x = o; nat_call_near(s, TURN); }
@@ -353,9 +327,7 @@ static void snake_pipes(Snes *s) {
  * terrain. */
 void kaw_unit_walk(Snes *s) {                                 /* (clean C: registers dead but X at 878A) */
   nat_call_near(s, 0xAFCD);                                    /* state effects (X = the unit, as entered) */
-  s->cpu.x = cur(s);
-  nat_call_near(s, 0xA549);                                    /* gone at its marker? */
-  if (s->cpu.a) { jump_to(s, 0x0E0000 | NEXT_VIA_1C); return; }
+  if (exit_at_marker(s)) { jump_to(s, 0x0E0000 | NEXT_VIA_1C); return; }   /* gone at its marker? */
   drop_finished_target(s);
   if (stop_waiting(s)) { jump_to(s, 0x0E0000 | NEXT_VIA_1C); return; }
   uint16_t o = cur(s);

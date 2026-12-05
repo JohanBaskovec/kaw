@@ -45,8 +45,9 @@ In `verify` mode, at each call of a translated function the core:
 2. runs the original routine until it returns. Line events and NMIs are held
    back, so the routine runs uninterrupted, just as native code does;
 3. restores the snapshot and runs the C function;
-4. compares CPU registers (and flags, unless the function is marked
-   `SNES_NATIVE_FLAGS_DEAD`), all of WRAM, VRAM, CGRAM, OAM, the WRAM port,
+4. compares CPU registers and flags (less what the function's flags say its
+   callers never read: `SNES_NATIVE_FLAGS_DEAD` the flags, `_CV_DEAD` C and V,
+   `_A_DEAD` A, `_AXY_DEAD` A, X, Y and the flags), all of WRAM, VRAM, CGRAM, OAM, the WRAM port,
    VRAM address, APU ports, DMA and CPU I/O registers, and reports every
    difference (first ones listed in detail);
 5. continues from the **original's** result, so verifying never changes how
@@ -158,7 +159,8 @@ it with `-N on` to see what's left to translate.
    next byte). Track the carry where results depend on it. Comment each block
    with the original address.
 3. Register it in `kaw_game.c` with `SNES_NATIVE_RTL` or `SNES_NATIVE_RTS`.
-   Add `SNES_NATIVE_FLAGS_DEAD` only when no caller reads the flags.
+   Add `SNES_NATIVE_FLAGS_DEAD` (or `_CV_DEAD`, `_A_DEAD`, `_AXY_DEAD`)
+   only when no caller reads them (`liveness.py --after`, below).
 4. Run verify mode on several levels, then `tests/regress.sh`.
 5. Later, once a subsystem is entirely native, its code can be rewritten
    freely (clearer data structures, no 65816 quirks), still checked against
@@ -635,10 +637,30 @@ Cavern 1's hook, carried, then let go with up), and so are the snake pipes
 pipe's mouth, rides it and comes out at the other end, walking right from
 one pipe and left from the other).
 
+**Routines that return (`rts`) have callers to check.** `liveness.py
+--after ADDR` finds every `jsr` / `jsl` to a routine by a byte scan of the
+ROM (data can match, which only adds callers) and reports what the code
+after each call reads; where that code returns first with a register still
+unwritten, it follows the enclosing routine's callers in turn. Callers
+reached only through jump tables (the collision pair handlers, the object
+handlers) can't be found that way and are reported as `LIVE?`, and calls
+from translated C (`nat_call_near`) aren't seen at all, so those are
+checked by hand. The busiest literal routines were done this way: the
+effects `0E:AFCD` (with `9B87` / `9BB9`, which it only tail-jumps to; its
+callers read X, kept: `SNES_NATIVE_A_DEAD | _FLAGS_DEAD`), the waypoints
+`0E:A257` (one caller, `0E:A1F0`, reads nothing: `_AXY_DEAD`), the marker
+exit `0E:A549` (its callers test Z, and use X when the unit stays:
+`_CV_DEAD`, A = 1 / 0 and X kept as the original leaves them) and the
+palette `0E:9BF6` (callers not all found: its exit is the original's, A =
+the new `$22`). The end of the object loop (`plb ; plp ; rts`) is shown dead
+for A and the flags as above, so a code path that runs on into it doesn't
+make a register live.
+
 ```sh
 build/kaw-headless rom/kaw.sfc -l 5 -n 3000 -J work/handlers/5.txt   # handlers run (counts)
 python3 tools/analysis/liveness.py rom/kaw.sfc --handlers work/handlers/5.txt
 python3 tools/analysis/liveness.py rom/kaw.sfc --defined "" 0E8257  # what code after an address reads
+python3 tools/analysis/liveness.py rom/kaw.sfc --after 0EAFCD     # what the routine's callers read after it
 ```
 
 ### Coverage

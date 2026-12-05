@@ -1269,76 +1269,61 @@ void kaw_puff_below(Snes *s) { Regs rr = regs_enter(s), *r = &rr; puff_below(r);
 
 /* ---- a unit's temporary effects ---- */
 
-/* phx ; lda $20,x ; and #$ff ; tax ; lda table,x ; plx */
-static void type_value(Regs *r, uint32_t table) {
-  op_push16(r, r->x);
-  op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_tax(r);
-  op_lda(r, rd_long(r, table, r->x));
-  op_ldx(r, op_pull16(r));
+/* the unit's type's word in a table (phx ; lda $20,x ; and #$ff ; tax ;
+ * lda table,x ; plx) */
+static uint16_t type_word(Snes *s, uint16_t o, uint32_t table) {
+  return nat_r16(s, table + (obj_get(s, o, OBJ_UNIT) & 0x00FF));
 }
 
 /* 0E:9BF6 (X = a unit): its palette bits (9-11 of $22) back to its type's
- * (7E:F340, then 04:9EBA) */
-static void type_palette(Regs *r) {
-  op_push16(r, r->x);
-  op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_tax(r);
-  op_lda(r, rd_long(r, 0x7EF340, r->x)); op_tax(r);
-  op_lda(r, rd_long(r, 0x049EBA, r->x));
-  op_ldx(r, op_pull16(r));
-  op_and(r, 0x0E00); wr_dp(r, 0x0E, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xF1FF); op_ora(r, rd_dp(r, 0x0E));
-  wr_f(r, r->x, OBJ_ATTR, r->a);
+ * (7E:F340, then 04:9EBA; dp $0E = them). Returns the new $22 (the native
+ * leaves it in A, N / Z from it, X and Y kept: some callers can't be traced) */
+static uint16_t type_palette(Snes *s, uint16_t o) {
+  dp_set(s, 0x0E, nat_r16(s, 0x049EBA + type_word(s, o, 0x7EF340)) & ATTR_PALETTE);
+  uint16_t a = (uint16_t)((obj_get(s, o, OBJ_ATTR) & ~ATTR_PALETTE) | dp_get(s, 0x0E));
+  obj_set(s, o, OBJ_ATTR, a);
+  return a;
 }
-void kaw_type_palette(Snes *s) { Regs rr = regs_enter(s), *r = &rr; type_palette(r); regs_leave(r); nat_rts(s); }
+void kaw_type_palette(Snes *s) {
+  uint16_t a = type_palette(s, s->cpu.x);
+  s->cpu.a = a;
+  nat_nz16(s, a);
+  nat_rts(s);
+}
 
 /* 0E:AFCD (jsr, X = a unit, each frame): its effects (bits 1-5 of $12).
  * Bit 2 (0E:9B87): a countdown in $3C (bits 1 up, bit 0 set while it
- * runs) flips its palette (bits 9-10 of $22) each step, its health capped
- * at half its type's (7E:F2F0); when it ends, bit 2 goes and the palette
- * is the type's again. Bit 1 (0E:9BB9): the same, its strength ($3A) is
- * twice its type's + 1 meanwhile (7E:F318), and the type's when it ends. */
-static void effect_step(Regs *r, bool health);
-static void effects(Regs *r) {
-  op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x003E);
-  if (f_z(r)) return;
-  op_and(r, 0x0004);
-  bool health = !f_z(r);
-  if (!health) {
-    op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0002);
-    if (f_z(r)) return;
-  }
-  effect_step(r, health);                                    /* (jmp $9b87 / $9bb9) */
-}
-void kaw_effects(Snes *s) { Regs rr = regs_enter(s), *r = &rr; effects(r); regs_leave(r); nat_rts(s); }
-
-/* 0E:9B87 / 0E:9BB9: one step of the health / strength effect (above) */
-static void effect_step(Regs *r, bool health) {
-  op_lda(r, rd_f(r, r->x, OBJ_LAYER)); op_lsr(r); op_lda(r, (uint16_t)(r->a - 1));
-  if (!f_n(r)) {
-    op_asl(r); op_ora(r, 0x0001); wr_f(r, r->x, OBJ_LAYER, r->a);
-    op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_eor(r, 0x0600); wr_f(r, r->x, OBJ_ATTR, r->a);
+ * runs) flips its palette (bits 9-10 of $22) each step, its health raised
+ * to half its type's (7E:F2F0) when below; when it ends, bit 2 goes and the
+ * palette is the type's again. Bit 1 (0E:9BB9): the same, its strength
+ * ($3A) is twice its type's + 1 meanwhile (7E:F318), and the type's when it
+ * ends. Plain C: the callers read X only (kept), not A or the flags
+ * (SNES_NATIVE_A_DEAD | SNES_NATIVE_FLAGS_DEAD). */
+static void effect_step(Snes *s, uint16_t o, bool health) {
+  uint16_t t = (uint16_t)((obj_get(s, o, OBJ_LAYER) >> 1) - 1);
+  if (!(t & 0x8000)) {                                       /* still running */
+    obj_set(s, o, OBJ_LAYER, (uint16_t)(t << 1 | 1));
+    obj_set(s, o, OBJ_ATTR, obj_get(s, o, OBJ_ATTR) ^ 0x0600);
     if (health) {
-      type_value(r, 0x7EF2F0);
-      op_lsr(r); op_cmp(r, rd_f(r, r->x, OBJ_HEALTH));
-      if (f_c(r)) wr_f(r, r->x, OBJ_HEALTH, r->a);
-    } else {                                                 /* (inc ; asl before the plx) */
-      op_push16(r, r->x);
-      op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_tax(r);
-      op_lda(r, rd_long(r, 0x7EF318, r->x));
-      op_lda(r, (uint16_t)(r->a + 1)); op_asl(r);
-      op_ldx(r, op_pull16(r));
-      wr_f(r, r->x, OBJ_STRENGTH, r->a);
+      uint16_t half = type_word(s, o, 0x7EF2F0) >> 1;
+      if (half >= obj_get(s, o, OBJ_HEALTH)) obj_set(s, o, OBJ_HEALTH, half);
+    } else {
+      obj_set(s, o, OBJ_STRENGTH, (uint16_t)((type_word(s, o, 0x7EF318) + 1) << 1));
     }
     return;
   }
-  op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, health ? 0xFFFB : 0xFFFD); wr_f(r, r->x, OBJ_STATE, r->a);
-  if (!health) { type_value(r, 0x7EF318); wr_f(r, r->x, OBJ_STRENGTH, r->a); }
-  op_push16(r, health ? 0x9BB7 : 0x9BF4);                    /* (jsr $9bf6: its return address) */
-  type_palette(r);
-  r->s->cpu.s += 2;
+  obj_and(s, o, OBJ_STATE, health ? 0xFFFB : 0xFFFD);       /* it ends */
+  if (!health) obj_set(s, o, OBJ_STRENGTH, type_word(s, o, 0x7EF318));
+  type_palette(s, o);
 }
-void kaw_effect_health(Snes *s) { Regs rr = regs_enter(s), *r = &rr; effect_step(r, true); regs_leave(r); nat_rts(s); }
-void kaw_effect_strength(Snes *s) { Regs rr = regs_enter(s), *r = &rr; effect_step(r, false); regs_leave(r); nat_rts(s); }
+void kaw_effects(Snes *s) {
+  uint16_t o = s->cpu.x, st = obj_get(s, o, OBJ_STATE);
+  if (st & 0x0004) effect_step(s, o, true);                  /* (jmp $9b87) */
+  else if (st & 0x0002) effect_step(s, o, false);            /* (jmp $9bb9) */
+  nat_rts(s);
+}
+void kaw_effect_health(Snes *s) { effect_step(s, s->cpu.x, true); nat_rts(s); }
+void kaw_effect_strength(Snes *s) { effect_step(s, s->cpu.x, false); nat_rts(s); }
 
 /* 0E:AFE7 (X = a unit): bit 8 of $12 cleared, then set again unless it's
  * turning (bit 1 of $0E) */

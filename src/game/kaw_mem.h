@@ -223,6 +223,13 @@ static inline void dp_set(Snes *s, int off, uint16_t v) { nat_set_dp16(s, (uint8
 static inline uint16_t wram_get(Snes *s, uint32_t off) { return nat_wram16(s, off); }
 static inline void wram_set(Snes *s, uint32_t off, uint16_t v) { nat_set_wram16(s, off, v); }
 /* continue at a code address (native code that leaves by a jump) */
+static inline void obj_and(Snes *s, uint16_t obj, int field, uint16_t m) { obj_set(s, obj, field, obj_get(s, obj, field) & m); }
+static inline void obj_or(Snes *s, uint16_t obj, int field, uint16_t m) { obj_set(s, obj, field, obj_get(s, obj, field) | m); }
+/* a unit stops and waits, or walks on: MOVE_STOPPED and TILE_WAITING together */
+static inline void unit_wait(Snes *s, uint16_t obj, bool on) {
+  if (on) { obj_or(s, obj, OBJ_MOVE, MOVE_STOPPED); obj_or(s, obj, OBJ_TILE, TILE_WAITING); }
+  else { obj_and(s, obj, OBJ_MOVE, (uint16_t)~MOVE_STOPPED); obj_and(s, obj, OBJ_TILE, (uint16_t)~TILE_WAITING); }
+}
 static inline void jump_to(Snes *s, uint32_t addr) { s->cpu.pb = (uint8_t)(addr >> 16); s->cpu.pc = (uint16_t)addr; }
 
 #endif

@@ -174,6 +174,8 @@ enum {
   SNES_NATIVE_AXY_DEAD = 4,   /* callers don't read A, X, Y or N/V/Z/C after the return */
   SNES_NATIVE_ALWAYS = 8,     /* an enhancement, not a translation: runs in every mode
                                  (OFF included) and is never verified */
+  SNES_NATIVE_A_DEAD = 16,    /* callers don't read A after the return (X, Y are compared) */
+  SNES_NATIVE_CV_DEAD = 32,   /* callers don't read C or V after the return (N, Z are compared) */
 };
 void snes_set_native(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, unsigned flags);
 /* For code entered and left by jumps (object state handlers): the function

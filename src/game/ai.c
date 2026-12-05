@@ -11,110 +11,82 @@
  * offset, 0 = none).
  *   $0C: frames left before re-deciding the direction ($FFFF = waiting,
  *        $2C counts the wait down); when it runs out, a new random delay
- *        (120-375 frames) is picked and the object turns to face the target.
+ *        (120-376 frames) is picked and the object turns to face the target.
  *   Reaching the target's x (or when $00B0's low 12 bits are $FA0) picks the
  *   next waypoint at random from the waypoint's list, or waits there when its
  *   parameter byte is 1.
  *   $0E bits 14/15 are set from the vertical position relative to the target
  *   (above / below by more than $12), both cleared when level with it.
- * Called with X = object; registers reproduced (callers ignore the flags). */
-static void next_waypoint(Regs *r);
+ * Called with X = object. Plain C: its one caller (0E:A1F0) reads no
+ * register after it (SNES_NATIVE_AXY_DEAD). */
+static uint16_t waypoint(Snes *s, uint16_t field, uint16_t wp) { return nat_r16(s, WAYPOINTS + field + wp); }
+static uint16_t cur(Snes *s) { return dp_get(s, DP_CUR_OBJ); }
 
-static void at_waypoint(Regs *r) {                       /* A30B */
-  r->x = rd_dp(r, 0x45);
-  r->a = rd_long(r, WAYPOINTS + 4, r->x);
-  wr_dp(r, 0x0E, r->a);
-  if (r->a == 0) { next_waypoint(r); return; }
-  r->a &= 0x00FF;
-  if (r->a != 1) { next_waypoint(r); return; }
-  r->x = rd_dp(r, DP_CUR_OBJ);
-  r->a = rd_f(r, r->x, OBJ_PARTS);
-  if (r->a) { next_waypoint(r); return; }
-  wr_f(r, r->x, OBJ_MOVE, rd_f(r, r->x, OBJ_MOVE) | 0x0002);   /* stop and wait */
-  wr_f(r, r->x, OBJ_TILE, rd_f(r, r->x, OBJ_TILE) | 0x0020);
-  r->a = (rd_dp(r, 0x0E) >> 8) & 0x00FF;
-  wr_f(r, r->x, OBJ_ANIM_PERIOD, r->a);
-  r->a = 0xFFFF;
-  wr_f(r, r->x, OBJ_GOAL_Y, r->a);
-}
-
-static void next_waypoint(Regs *r) {                     /* A348 */
-  call_near(r, RANDOM);
-  r->a = (uint16_t)((r->a & 0x000F) + 1);
-  wr_dp(r, 0x0E, r->a);
-  r->x = rd_dp(r, 0x45);
-  r->a = rd_long(r, WAYPOINTS + 6, r->x);
-  if (r->a == 0) {                                       /* no exits: stop */
-    r->x = rd_dp(r, DP_CUR_OBJ);
-    wr_f(r, r->x, OBJ_GOAL_X, 0);
-    wr_f(r, r->x, OBJ_GOAL_Y, 0);
+static void next_waypoint(Snes *s) {                     /* A348 */
+  nat_call_near(s, RANDOM);                              /* (reads no register) */
+  dp_set(s, 0x0E, (uint16_t)((s->cpu.a & 0x000F) + 1));
+  uint16_t i = dp_get(s, 0x45);
+  if (!waypoint(s, 6, i)) {                              /* no exits: stop */
+    obj_set(s, cur(s), OBJ_GOAL_X, 0);
+    obj_set(s, cur(s), OBJ_GOAL_Y, 0);
     return;
   }
   for (;;) {                                             /* the n-th exit, cycling */
-    uint16_t n = (uint16_t)(rd_dp(r, 0x0E) - 1);
-    wr_dp(r, 0x0E, n);
-    if (n == 0) break;
-    r->x = (uint16_t)(r->x + 2);
-    r->a = rd_long(r, WAYPOINTS + 6, r->x);
-    if (r->a == 0) r->x = rd_dp(r, 0x45);
+    uint16_t n = (uint16_t)(dp_get(s, 0x0E) - 1);
+    dp_set(s, 0x0E, n);
+    if (!n) break;
+    i = (uint16_t)(i + 2);
+    if (!waypoint(s, 6, i)) i = dp_get(s, 0x45);
   }
-  r->a = rd_long(r, WAYPOINTS + 6, r->x);
-  r->x = rd_dp(r, DP_CUR_OBJ);
-  wr_f(r, r->x, OBJ_GOAL_X, r->a);
-  wr_f(r, r->x, OBJ_GOAL_Y, 0);
+  uint16_t o = cur(s);
+  obj_set(s, o, OBJ_GOAL_X, waypoint(s, 6, i));
+  obj_set(s, o, OBJ_GOAL_Y, 0);
+}
+
+static void at_waypoint(Snes *s) {                       /* A30B */
+  uint16_t prm = waypoint(s, 4, dp_get(s, 0x45));
+  dp_set(s, 0x0E, prm);
+  uint16_t o = cur(s);
+  if ((prm & 0x00FF) != 1 || obj_get(s, o, OBJ_PARTS)) { next_waypoint(s); return; }
+  unit_wait(s, o, true);                                 /* stop and wait $0F frames */
+  obj_set(s, o, OBJ_ANIM_PERIOD, dp_get(s, 0x0E) >> 8);
+  obj_set(s, o, OBJ_GOAL_Y, 0xFFFF);
 }
 
 void kaw_follow_waypoint(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  r->a = rd_f(r, r->x, OBJ_GOAL_X);
-  if (r->a == 0) { regs_leave(r); nat_rts(s); return; }
-  wr_dp(r, 0x45, r->a);
-  r->x = r->a;
-  wr_dp(r, 0x08, rd_long(r, WAYPOINTS + 0, r->x));       /* target x, y */
-  wr_dp(r, 0x0A, rd_long(r, WAYPOINTS + 2, r->x));
-  r->a = nat_r16(s, 0x0000B0) & 0x0FFF;
-  if (r->a == 0x0FA0) { at_waypoint(r); goto done; }
-  r->x = rd_dp(r, DP_CUR_OBJ);
-  r->a = rd_f(r, r->x, OBJ_GOAL_Y);
-  if (r->a == 0xFFFF) {                                  /* waiting */
-    r->a = rd_f(r, r->x, OBJ_ANIM_PERIOD);
-    if (r->a) { wr_f(r, r->x, OBJ_ANIM_PERIOD, (uint16_t)(r->a - 1)); goto done; }
-    wr_f(r, r->x, OBJ_GOAL_Y, 0);
-    r->a = rd_f(r, r->x, OBJ_MOVE) & 0xFFFD; wr_f(r, r->x, OBJ_MOVE, r->a);
-    r->a = rd_f(r, r->x, OBJ_TILE) & 0xFFDF; wr_f(r, r->x, OBJ_TILE, r->a);
-    next_waypoint(r);
-    goto done;
+  uint16_t i = obj_get(s, s->cpu.x, OBJ_GOAL_X);
+  if (!i) { nat_rts(s); return; }
+  dp_set(s, 0x45, i);
+  dp_set(s, 0x08, waypoint(s, 0, i));                    /* target x, y */
+  dp_set(s, 0x0A, waypoint(s, 2, i));
+  if ((nat_r16(s, 0x0000B0) & 0x0FFF) == 0x0FA0) { at_waypoint(s); nat_rts(s); return; }
+  uint16_t o = cur(s), wait = obj_get(s, o, OBJ_GOAL_Y);
+  if (wait == 0xFFFF) {                                  /* waiting */
+    uint16_t n = obj_get(s, o, OBJ_ANIM_PERIOD);
+    if (n) obj_set(s, o, OBJ_ANIM_PERIOD, (uint16_t)(n - 1));
+    else {
+      obj_set(s, o, OBJ_GOAL_Y, 0);
+      unit_wait(s, o, false);
+      next_waypoint(s);
+    }
+    nat_rts(s);
+    return;
   }
-  r->a = rd_f(r, r->x, OBJ_X);
-  if (r->a == rd_dp(r, 0x08)) { at_waypoint(r); goto done; }
-  r->a = rd_f(r, r->x, OBJ_GOAL_Y);
-  if (r->a) {
-    wr_f(r, r->x, OBJ_GOAL_Y, (uint16_t)(r->a - 1));
-  } else {
-    /* new delay; face the target */
-    call_near(r, RANDOM);
-    r->a = (uint16_t)((r->a & 0x00FF) + 0x0078 + carry(r));
-    wr_f(r, r->x, OBJ_GOAL_Y, r->a);
-    r->a = rd_f(r, r->x, OBJ_X);
-    bool right_of = r->a >= rd_dp(r, 0x08);
-    r->a = rd_f(r, r->x, OBJ_ATTR) & 0x4000;
-    if (right_of ? r->a != 0 : r->a == 0) call_near(r, TURN);
+  if (obj_get(s, o, OBJ_X) == dp_get(s, 0x08)) { at_waypoint(s); nat_rts(s); return; }
+  if (wait) obj_set(s, o, OBJ_GOAL_Y, (uint16_t)(wait - 1));
+  else {                                                 /* a new delay; face the target */
+    nat_call_near(s, RANDOM);                            /* (keeps X; its adc's carry is added too) */
+    obj_set(s, o, OBJ_GOAL_Y, (uint16_t)((s->cpu.a & 0x00FF) + 0x0078 + ((s->cpu.p & FLAG_C) != 0)));
+    bool right_of = obj_get(s, o, OBJ_X) >= dp_get(s, 0x08);
+    bool facing_right = obj_get(s, o, OBJ_ATTR) & 0x4000;
+    if (right_of == facing_right) { s->cpu.x = o; nat_call_near(s, TURN); }
   }
   /* A2D6: vertical relation to the target */
-  {
-    uint16_t y12 = (uint16_t)(rd_f(r, r->x, OBJ_Y) + 0x0012);
-    uint16_t ty = rd_dp(r, 0x0A);
-    if (y12 < ty) {
-      r->a = (uint16_t)((rd_f(r, r->x, OBJ_MOVE) & 0x3FFF) | 0x8000);
-    } else if ((uint16_t)(y12 - 0x0024) >= ty) {
-      r->a = (uint16_t)((rd_f(r, r->x, OBJ_MOVE) & 0x3FFF) | 0x4000);
-    } else {
-      r->a = rd_f(r, r->x, OBJ_MOVE) & 0x3FFF;
-    }
-    wr_f(r, r->x, OBJ_MOVE, r->a);
-  }
-done:
-  regs_leave(r);
+  uint16_t y12 = (uint16_t)(obj_get(s, o, OBJ_Y) + 0x0012), ty = dp_get(s, 0x0A);
+  uint16_t mv = obj_get(s, o, OBJ_MOVE) & 0x3FFF;
+  if (y12 < ty) mv |= 0x8000;
+  else if ((uint16_t)(y12 - 0x0024) >= ty) mv |= 0x4000;
+  obj_set(s, o, OBJ_MOVE, mv);
   nat_rts(s);
 }
 
