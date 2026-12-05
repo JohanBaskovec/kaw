@@ -593,6 +593,17 @@ shown to reach a branch. Lines never run get a forced run in
 `tests/forced.txt` (`tests/regress.sh` part 8), a find that reaches them, or
 stay listed here as unreached.
 
+Result of the full `--busy` run with forced paths (before the ending was
+translated): 12,584 translated lines with code, 376 never run (3.0%). The
+largest gaps: the pair handlers `pair_c47a`, `pair_cfee`, `pair_cf4d`,
+`pair_cc85` (rare collision pairs; the `pair_c47a_l3.inp` find reaches most
+of `c47a`), branches of the leader's panel (`kaw_leader_panel`), doors
+opened by builders, `kaw_read_tiles` (a tile reader no level calls),
+`kaw_mouse_pick`, the ram dropping out, `kaw_burst_to_8cba`, the password
+screen's `option_step` and `kaw_password_flip`, and the ending's
+`kaw_screen_05fe` / `kaw_won_last` (now run by the `ending` forced entry).
+Everything else is a few lines per function (error paths, full pools).
+
 Long busy runs: `kaw-headless -N verify -R SEED -l LEVEL -n 7000` adds random
 input (like the MAME monkey script); ten such levels checked ~750,000 calls with
 no difference.
