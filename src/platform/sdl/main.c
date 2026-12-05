@@ -15,7 +15,7 @@
  * held, F5 = music at normal speed / everything
  * sped up, F6 = widescreen on / off, F7 = blood on / off, F8 = the minimap on / off (a click
  * on it looks there), F9 = health bars and troop sizes on / off, mouse wheel or = / - = zoom in / out,
- * 0 = zoom back to normal, Esc = quit (desktop).
+ * 0 = zoom back to normal, F10 = save a recording (faithful mode), Esc = quit (desktop).
  * Widescreen (on by default) widens the view to the window's shape;
  * KAW_WIDE=off | fit | <pixels per side> sets it from the environment, and
  * KAW_ZOOM=<zoom> the starting zoom.
@@ -29,7 +29,10 @@
  * music speed, keys); settings are saved (desktop: settings.txt in the
  * user's preferences folder; web: the browser's storage).
  * --faithful (before the ROM path) runs the original game only: no
- * translated code, widescreen, zoom or new menus.
+ * translated code, widescreen, zoom or new menus. It records joypad 1 from
+ * power-on; F10 saves the recording as a kaw-headless input file (in the
+ * preferences folder; web: a download), which `kaw-headless ROM -N off -I
+ * FILE` replays exactly (docs/EXPLORE.md).
  */
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
@@ -157,6 +160,7 @@ static bool minimap_at(float x, float y, int *mx, int *my) {
 static void set_mouse_mode(bool on);
 static void set_input(int v);
 static void install_menus(void);
+static void rec_reset(void);
 static bool start_rom(const uint8_t *data, size_t size) {
   KawRomCheck c = kaw_check_rom(data, size);
   if (c != KAW_ROM_OK) {
@@ -180,6 +184,7 @@ static bool start_rom(const uint8_t *data, size_t size) {
   }
   app.running = true;
   app.frames_run = 0;
+  rec_reset();
   app.start_ticks = SDL_GetTicksNS();
   app.last_ticks = app.start_ticks;
   app.frame_acc = app.sample_acc = 0;
@@ -246,6 +251,8 @@ EMSCRIPTEN_KEEPALIVE void kaw_web_test_blood(int obj) { if (app.running) kaw_blo
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_wide(int on) { if (!app.faithful) app.wide = on ? WIDE_FIT : WIDE_OFF; }
 /* before the game starts: the original game only (no extras) */
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_faithful(int on) { if (!app.running) app.faithful = on != 0; }
+static void rec_save(void);
+EMSCRIPTEN_KEEPALIVE void kaw_web_save_recording(void) { rec_save(); }
 EMSCRIPTEN_KEEPALIVE int kaw_web_menu_screen(void) { return app.running ? kaw_menu_screen(app.snes) : -1; }   /* tests */
 EMSCRIPTEN_KEEPALIVE int kaw_web_capturing_key(void) { return app.capture_key; }                            /* tests */
 EMSCRIPTEN_KEEPALIVE int kaw_web_menu_pointer_y(void) { int x = 0, y = 0; if (app.running) kaw_menu_pointer(app.snes, &x, &y); return y; }   /* tests */
@@ -361,6 +368,127 @@ static uint16_t gamepad_buttons(void) {
 static void show_message(const char *m, double seconds) {
   SDL_strlcpy(app.message, m, sizeof app.message);
   app.message_until = SDL_GetTicksNS() + (uint64_t)(seconds * 1e9);
+}
+
+/* ---- recordings (faithful mode) ----
+ * In faithful mode joypad 1 is recorded from power-on, keyed by the game's
+ * joypad reads (snes_pad_polls), and F10 (web: the page's button) saves it as
+ * a kaw-headless input file (docs/EXPLORE.md): `kaw-headless ROM -N off -I
+ * FILE -S` replays it exactly and prints the WRAM hash written in the file.
+ * Only button presses: no ROM data, so recordings can be shared. Faithful
+ * mode keeps the sound processor in step when sped up (no "music at normal
+ * speed"), or the replay would drift. */
+typedef struct { uint32_t poll; uint16_t b; } RecEvent;
+static struct {
+  RecEvent *ev; size_t n, cap;
+  uint16_t last;
+  bool started, mouse;     /* a frame recorded; the SNES Mouse was used (not recorded) */
+} rec;
+
+static void rec_reset(void) { rec.n = 0; rec.started = false; rec.mouse = false; }
+
+static void rec_frame(uint16_t b) {      /* after each frame: what joypad 1 held */
+  if (!app.faithful) return;
+  if (app.mouse_mode) rec.mouse = true;
+  if (rec.started && b == rec.last) return;
+  if (rec.n == rec.cap) {
+    size_t cap = rec.cap ? rec.cap * 2 : 4096;
+    RecEvent *ev = SDL_realloc(rec.ev, cap * sizeof *ev);
+    if (!ev) return;
+    rec.ev = ev; rec.cap = cap;
+  }
+  rec.ev[rec.n++] = (RecEvent){ snes_pad_polls(app.snes), b };   /* (keyed by the reads at the latch that took it) */
+  rec.last = b;
+  rec.started = true;
+}
+
+static void rec_buttons(uint16_t b, char *out) {     /* kaw-headless's letters */
+  static const struct { uint16_t bit; char c; } m[] = {
+    { SNES_PAD_B, 'B' }, { SNES_PAD_Y, 'Y' }, { SNES_PAD_SELECT, 's' }, { SNES_PAD_START, 'S' },
+    { SNES_PAD_UP, 'U' }, { SNES_PAD_DOWN, 'D' }, { SNES_PAD_LEFT, 'L' }, { SNES_PAD_RIGHT, 'R' },
+    { SNES_PAD_A, 'A' }, { SNES_PAD_X, 'X' }, { SNES_PAD_L, 'l' }, { SNES_PAD_R, 'r' } };
+  int n = 0;
+  for (size_t k = 0; k < SDL_arraysize(m); k++) if (b & m[k].bit) out[n++] = m[k].c;
+  if (!n) out[n++] = '-';
+  out[n] = 0;
+}
+
+/* the recording so far as text (SDL_free it), and a file name for it */
+static char *rec_text(size_t *len, char *name, size_t name_size) {
+  SDL_Time t = 0;
+  SDL_DateTime d;
+  SDL_GetCurrentTime(&t);
+  if (!SDL_TimeToDateTime(t, &d, true)) SDL_zero(d);
+  snprintf(name, name_size, "kaw-%04d%02d%02d-%02d%02d%02d.inp", d.year, d.month, d.day, d.hour, d.minute, d.second);
+  uint64_t h = 1469598103934665603ull;               /* FNV-1a of WRAM, as kaw-headless -S */
+  const uint8_t *w = snes_wram(app.snes);
+  for (int i = 0; i < 0x20000; i++) h = (h ^ w[i]) * 1099511628211ull;
+  size_t cap = 512 + rec.n * 16;
+  char *s = SDL_malloc(cap);
+  if (!s) return NULL;
+  size_t n = (size_t)snprintf(s, cap,
+    "# King Arthur's World: a recording of the original game (joypad 1 from power-on)\n"
+    "# replay: kaw-headless ROM -N off -I %s -S (prints the wram hash below)\n"
+    "%s"
+    "# wram %016llx\n"
+    "frames %llu\npolls %u\n", name,
+    rec.mouse ? "# the SNES Mouse was used: it isn't recorded, so the replay drifts from there\n" : "",
+    (unsigned long long)h, (unsigned long long)app.frames_run, snes_pad_polls(app.snes));
+  for (size_t i = 0; i < rec.n; i++) {
+    char b[16];
+    rec_buttons(rec.ev[i].b, b);
+    n += (size_t)snprintf(s + n, cap - n, "p%u:%s\n", rec.ev[i].poll, b);
+  }
+  *len = n;
+  return s;
+}
+
+#ifdef __EMSCRIPTEN__
+EM_JS(void, web_text_download, (const char *name, const char *data, int n), {
+  const blob = new Blob([HEAPU8.slice(data, data + n)], { type: "text/plain" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = UTF8ToString(name);
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  if (Module.kawRecordingSaved) Module.kawRecordingSaved(UTF8ToString(name), UTF8ToString(data, n));
+});
+#endif
+
+static void rec_save(void) {
+  if (!app.running) return;
+  if (!app.faithful) {
+#ifdef __EMSCRIPTEN__
+    show_message("To record, tick Faithful mode before starting the game", 4);
+#else
+    show_message("To record, start the game with --faithful", 4);
+#endif
+    return;
+  }
+  char name[64], msg[160];
+  size_t n = 0;
+  char *s = rec_text(&n, name, sizeof name);
+  if (!s) return;
+#ifdef __EMSCRIPTEN__
+  web_text_download(name, s, (int)n);
+  snprintf(msg, sizeof msg, "Recording saved (downloaded): %s", name);
+#else
+  char *dir = SDL_GetPrefPath("kaw", "King Arthur's World");
+  char *path = NULL;
+  if (dir) SDL_asprintf(&path, "%s%s", dir, name);
+  SDL_IOStream *io = path ? SDL_IOFromFile(path, "wb") : NULL;
+  bool ok = io && SDL_WriteIO(io, s, n) == n;
+  if (io && !SDL_CloseIO(io)) ok = false;
+  if (ok) {
+    SDL_Log("recording saved: %s", path);
+    snprintf(msg, sizeof msg, "Recording saved: %s (settings folder)", name);
+  } else {
+    snprintf(msg, sizeof msg, "Couldn't save the recording");
+  }
+  SDL_free(path);
+  SDL_free(dir);
+#endif
+  SDL_free(s);
+  show_message(msg, 5);
 }
 
 /* the computer's pointer drives the SNES Mouse while captured */
@@ -1514,7 +1642,7 @@ static void draw_lines(bool shown) {
 static void apply_speed(void) {
   double sp = current_speed();
   if (sp == app.applied_speed && app.music_normal == app.applied_music_normal) return;
-  bool decouple = sp != 1.0 && app.music_normal;
+  bool decouple = sp != 1.0 && app.music_normal && !app.faithful;   /* (faithful: in step, for recordings) */
   snes_set_audio_decoupled(app.snes, decouple);
   /* "everything sped up": play the faster stream faster (and higher) */
   if (app.audio) SDL_SetAudioStreamFrequencyRatio(app.audio, decouple ? 1.0f : (float)sp);
@@ -1547,10 +1675,12 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
     if (frames > 12) frames = 12;
     for (int i = 0; i < frames; i++) {
       draw_lines(i == frames - 1);
+      uint16_t pad = 0;
       if (editing()) snes_set_joypad(app.snes, 0, 0);          /* (the level editor: the game gets no input) */
-      else if (!app.mouse_mode) snes_set_joypad(app.snes, 0, keyboard_buttons() | gamepad_buttons() | app.touch_buttons);
+      else if (!app.mouse_mode) snes_set_joypad(app.snes, 0, pad = keyboard_buttons() | gamepad_buttons() | app.touch_buttons);
       rts_frame_input();
       snes_run_frame(app.snes);
+      rec_frame(pad);
       app.frames_run++;
       pump_audio();
     }
@@ -1627,6 +1757,7 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
       set_input(((app.rts ? 2 : app.mouse_mode ? 1 : 0) + 1) % (app.faithful ? 2 : 3));
       settings_save();
     }
+    if (e->key.scancode == SDL_SCANCODE_F10) rec_save();       /* faithful mode: save the recording so far */
     if (e->key.scancode == SDL_SCANCODE_F3) app.square_pixels = !app.square_pixels;
     if (e->key.scancode == SDL_SCANCODE_F4) {
       static const double levels[] = {1.0, 1.5, 2.0, 3.0, 5.0, 8.0};

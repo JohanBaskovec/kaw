@@ -87,6 +87,43 @@ whether the new code was reached again. `verify.txt` lists each find: the
 differences verify reported (the same lines as `kaw-headless -N verify`),
 and how many of up to 8 samples of the new code ran.
 
+## Recording a playthrough
+
+Random input rarely gets far into the game: the later worlds, a boss
+beaten, the ending. A person playing does, and a recording of it is a
+starting point for the explorer.
+
+- **Play in faithful mode**: desktop `kaw --faithful rom.sfc`; web: tick
+  **Faithful mode** on the start screen before Play. Faithful mode records
+  joypad 1 (keyboard or gamepad) from power-on, all the time, in memory.
+- **Save it** whenever you like, as often as you like: **F10** (web: the
+  toolbar's **Save recording** button, or F10). Each save holds everything
+  from power-on to that moment. Desktop: `kaw-YYYYMMDD-HHMMSS.inp` in the
+  preferences folder (where `settings.txt` is: `~/.local/share/kaw/King
+  Arthur's World/` on Linux, `%APPDATA%\kaw\King Arthur's World\` on Windows,
+  `~/Library/Application Support/kaw/King Arthur's World/` on macOS; the
+  game prints the path). Web: a download.
+- Speed (F4, Tab, the toolbar) is fine: recordings count the game's joypad
+  reads, not time. Faithful mode keeps the sound processor in step when sped
+  up, for that reason. The SNES Mouse isn't recorded (the file says so if it
+  was used): play with the joypad.
+- Starting another ROM or reloading the page starts a new recording.
+
+The file is a `kaw-headless` input file (above), a few KB per hour of play:
+only button presses, no game data, so it can be shared and committed.
+
+```sh
+build/kaw-headless rom/kaw.sfc -N off -I kaw-20261205-120000.inp -S       # replay: prints the file's "# wram" hash
+build/kaw-headless rom/kaw.sfc -N off -I REC.inp -p prof.bin              # what the playthrough ran
+build/kaw-explore rom/kaw.sfc -o work/explore/rec -I REC.inp -t 600 -c -v 300 -b work/explore/baseline.bin
+```
+
+`kaw-explore -I` replays the recording first (its new code counts as found,
+with a find file every 5 seconds of it that ran new code), keeps a state
+every 5 seconds along it, then explores from all of them. Its finds replay
+from power-on like any other. `tests/web/record.cjs` records in the browser
+and checks that the replays reach the same state.
+
 ## Use
 
 ```sh
@@ -100,7 +137,7 @@ build/kaw-headless rom/kaw.sfc -N off -I work/explore/l5/finds/00119.inp -S   # 
 
 `kaw-explore` options: `-l LEVEL`, `-t SECONDS`, `-r SEED`, `-b
 coverage.bin` (what counts as known), `-c` (cheats), `-v SECONDS` (check the
-finds). About 700 frames a second on one core; verify mode checks a find in
+finds), `-I recording.inp` (start from a recording, above). About 700 frames a second on one core; verify mode checks a find in
 about 2 seconds. `kaw-headless -Q` stops a replay at the file's `polls`
 rather than its `frames` (the same point in the game whatever the timing).
 
@@ -123,7 +160,7 @@ on 4 cores).
 
 The explorer covers in half an hour what random play per level misses, but
 it's still far from the ~55-60 KB of code the game has (`docs/ROM_ANALYSIS.md`):
-longer runs, playthroughs as starting points, and more targeted cheats
+longer runs, recorded playthroughs as starting points (`-I`), and more targeted cheats
 (bosses beaten, the password screen) are the next steps.
 
 ## Limits
@@ -131,8 +168,8 @@ longer runs, playthroughs as starting points, and more targeted cheats
 - Random input finds code; it doesn't judge whether the game behaves right.
   Verify mode does that, on the finds (`-v`).
 - Long chains of deliberate actions (build a ladder, then send a particular
-  unit up it) are unlikely by chance. Recorded playthroughs, or a find from
-  one as the starting state, would get past those.
+  unit up it) are unlikely by chance. Recorded playthroughs (`-I`) get past
+  those.
 - Cheated states can be ones the game never makes. Code reached only through
   a cheat is still worth translating, but a difference found there may be
   the cheat's doing (as with the open-bus reads in `docs/TRANSLATION.md`).

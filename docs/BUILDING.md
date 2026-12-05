@@ -164,6 +164,7 @@ code on it: `docs/EXPLORE.md`.
 | `tests/web/editor.cjs` | The level editor: main menu > Editor > New Real World, a house placed and partly erased, Save (browser storage), Download, Test, pause > Back to the editor, Exit, My levels, Open a level file | ROM, Playwright |
 | `tests/web/rts.cjs` | Mouse & keyboard in the browser: toolbar Input, the tent and a troop, select, right click walks, A / Space / middle drag move the camera, no context menu | ROM, Playwright |
 | `tests/web/mouse.cjs` | SNES Mouse in the browser: toggle plugs it in, pointer lock, moves reach the game, motion scaled to game pixels | ROM, Playwright |
+| `tests/web/record.cjs` | Recordings: faithful mode, play into a level (partly at ×2), Save recording and F10; `kaw-headless -N off -I` replays both to the same WRAM hash. Optional 4th argument: the native build directory (default `build`) | ROM, Playwright, native build |
 | `tests/web/faithful_mouse.cjs` | SNES Mouse in faithful mode: the right button held at the screen's edges scrolls the view (the page keeps the buttons held) | ROM, Playwright |
 | `tests/web/zoom.cjs` | Zoom in the browser: buttons zoom out/in/back, picture at each zoom, 60 fps kept | ROM, Playwright |
 | `tests/web/wide.cjs` | Widescreen in the browser: plays into a level, side columns hold picture, 16:9 stage; off gives 4:3 again | ROM, Playwright |

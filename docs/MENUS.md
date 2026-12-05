@@ -86,6 +86,13 @@ on the web start screen (remembered). It runs the original game only: no
 translated code, no widescreen or zoom, no new menus (the original main menu
 and pause). The toolbar's widescreen and zoom controls are hidden.
 
+Faithful mode also **records** joypad 1 from power-on: F10 (web: the
+toolbar's **Save recording**) saves it as a small input file that
+`kaw-headless -N off -I` replays exactly ([EXPLORE.md](EXPLORE.md),
+"Recording a playthrough"). So that replays stay exact, the sound processor
+stays in step with the game when it's sped up (the "music at normal speed"
+option is hidden in faithful mode).
+
 ## How it's done
 
 Found while building it (bank `0E` unless noted):

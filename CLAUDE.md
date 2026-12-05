@@ -84,7 +84,7 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/core/native.c`, `snes_native.h` | Native-function dispatch, verify mode, API for translated code |
 | `src/game/` | Translated game code (`kaw_game.c` registry, one file per subsystem) |
 | `src/game/kaw_mem.h` | Names for the game's memory (object fields, variables, code addresses) and accessors |
-| `src/platform/sdl/main.c` | SDL3 front end (desktop + web), SDL callback model |
+| `src/platform/sdl/main.c` | SDL3 front end (desktop + web), SDL callback model; faithful mode records the joypad (F10 saves, `docs/EXPLORE.md`) |
 | `src/platform/web/index.html` | Web page: ROM picker, IndexedDB, canvas |
 | `src/tools/headless.c` | `kaw-headless`: screenshots, CPU traces, audio dumps, input-file replays (`-I`) |
 | `src/tools/explore.c`, `tools/explore/` | `kaw-explore`: coverage-guided explorer that finds code no test runs, with cheats, and checks the translated code on what it finds (`docs/EXPLORE.md`) |
@@ -105,7 +105,7 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/game/blood.c` | Blood when units (both sides, creatures) are hit and die: drops, stains on the map and units (an overlay the front end draws; `docs/ARCHITECTURE.md`) |
 | `src/game/glue.c` | The calls, jumps and returns left between translated pieces (a table) and the small tests around them |
 | `src/game/sandbox.c` | Debugging sandbox: commands that change a running level (`kaw-headless -e`, `docs/SANDBOX.md`) |
-| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/faithful_mouse.cjs`, `web/menus.cjs`, `web/rts.cjs`, `web/touch.cjs`, `web/editor.cjs`, `web/saves.cjs` (Playwright) |
+| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/faithful_mouse.cjs`, `web/menus.cjs`, `web/rts.cjs`, `web/touch.cjs`, `web/editor.cjs`, `web/saves.cjs`, `web/record.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |
 | `wrangler.jsonc`, `tools/cloudflare-build.sh` | Web deploy to Cloudflare (Workers static assets); `main` = production |
 
@@ -142,6 +142,7 @@ node tests/web/rts.cjs build-web rom/kaw.sfc work/web
 node tests/web/touch.cjs build-web rom/kaw.sfc work/web
 node tests/web/editor.cjs build-web rom/kaw.sfc work/web
 node tests/web/saves.cjs build-web rom/kaw.sfc work/web
+node tests/web/record.cjs build-web rom/kaw.sfc work/web build   # faithful-mode recording, replayed by kaw-headless
 ```
 
 In a fresh cloud container: SDL3 isn't packaged on Ubuntu 24.04, so either let

@@ -198,6 +198,40 @@ static int add_cell(Snes *s, int parent, const Ev *ev, int nev, const Cmd *cmd, 
   c->z = realloc(c->z, c->zn);
   return ncells++;
 }
+/* -I: a recording (the front end's, docs/EXPLORE.md) played from power-on as
+ * the first states: its joypad by reads, as kaw-headless -I */
+static struct { uint32_t poll; uint16_t b; } *rec_in; static int rec_n, rec_frames;
+static uint16_t rec_b;                     /* what the last latch got */
+static uint16_t rec_source(void *user, uint32_t poll) {
+  (void)user;
+  static int k;
+  while (k < rec_n && rec_in[k].poll <= poll) rec_b = rec_in[k++].b;
+  return rec_b;
+}
+static bool read_recording(const char *path) {
+  FILE *f = fopen(path, "r");
+  if (!f) return false;
+  char line[256]; int cap = 0;
+  while (fgets(line, sizeof line, f)) {
+    unsigned p; char t[64];
+    if (sscanf(line, "frames %d", &rec_frames) == 1) continue;
+    if (sscanf(line, "p%u:%63s", &p, t) == 2) {
+      uint16_t b = 0;
+      for (const char *c = t; *c; c++)
+        b |= *c == 'B' ? SNES_PAD_B : *c == 'Y' ? SNES_PAD_Y : *c == 's' ? SNES_PAD_SELECT : *c == 'S' ? SNES_PAD_START :
+             *c == 'U' ? SNES_PAD_UP : *c == 'D' ? SNES_PAD_DOWN : *c == 'L' ? SNES_PAD_LEFT : *c == 'R' ? SNES_PAD_RIGHT :
+             *c == 'A' ? SNES_PAD_A : *c == 'X' ? SNES_PAD_X : *c == 'l' ? SNES_PAD_L : *c == 'r' ? SNES_PAD_R : 0;
+      if (rec_n == cap) { cap = cap ? cap * 2 : 1024; rec_in = realloc(rec_in, cap * sizeof *rec_in); }
+      rec_in[rec_n].poll = p; rec_in[rec_n].b = b; rec_n++;
+    } else if (line[0] == 'p' && strchr(line, '!')) {
+      fprintf(stderr, "%s: commands (pN!...) aren't supported in a recording\n", path);
+      fclose(f); return false;
+    }
+  }
+  fclose(f);
+  return rec_frames > 0;
+}
+
 static void load_cell(Snes *s, int i) {
   uLongf n = snap_size;
   uncompress(snap, &n, cells[i].z, cells[i].zn);
@@ -267,8 +301,8 @@ static uint16_t random_buttons(int *hold, uint16_t b, bool start_ok) {
 }
 
 int main(int argc, char **argv) {
-  if (argc < 2) { fprintf(stderr, "usage: %s ROM -o DIR [-l LEVEL] [-t SECONDS] [-r SEED] [-b coverage.bin] [-c] [-v SECONDS]\n", argv[0]); return 2; }
-  const char *out = NULL, *base_path = NULL;
+  if (argc < 2) { fprintf(stderr, "usage: %s ROM -o DIR [-l LEVEL] [-t SECONDS] [-r SEED] [-b coverage.bin] [-c] [-v SECONDS] [-I recording.inp]\n", argv[0]); return 2; }
+  const char *out = NULL, *base_path = NULL, *rec_path = NULL;
   double seconds = 600, verify_seconds = 0;
   int cheats = 0;
   for (int i = 2; i < argc; i++) {
@@ -279,6 +313,11 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "-b") && i + 1 < argc) base_path = argv[++i];
     else if (!strcmp(argv[i], "-c")) cheats = 1;
     else if (!strcmp(argv[i], "-v") && i + 1 < argc) verify_seconds = atof(argv[++i]);
+    else if (!strcmp(argv[i], "-I") && i + 1 < argc) rec_path = argv[++i];
+  }
+  if (rec_path) {
+    if (!read_recording(rec_path)) { fprintf(stderr, "%s: can't read it (an input file with frames and pN: lines)\n", rec_path); return 1; }
+    warp_level = 0;                                  /* (it starts from power-on) */
   }
   if (!out) { fprintf(stderr, "-o DIR is needed\n"); return 2; }
   FILE *f = fopen(argv[1], "rb");
@@ -335,9 +374,37 @@ int main(int argc, char **argv) {
     }
     if (!kaw_in_level(s)) { fprintf(stderr, "level %d: didn't get in\n", warp_level); return 1; }
   }
-  int root_new = scan(0);
-  int cur = add_cell(s, -1, ev, nev, cmd, 0, b, cell_key(s));
-  cells[cur].newcode = root_new;
+  int cur;
+  if (rec_n) {
+    /* the recording: a state every 5 seconds along it, each a starting point */
+    snes_set_pad_source(s, rec_source, NULL);
+    cur = -1;
+    int rec_new = 0;
+    for (int fr = 1; fr <= rec_frames; fr++) {
+      run_frame(s);
+      bool changed = rec_b != b || fr == 1;
+      b = rec_b;
+      if (changed) ev[nev++] = (Ev){ fr, snes_pad_polls(s), b };
+      if (fr % 300 && fr < rec_frames && nev < 99000) continue;
+      int n = scan(ncells);
+      int c = add_cell(s, cur, ev, nev, cmd, 0, b, cell_key(s));
+      cells[c].newcode = n;
+      memcpy(cells[c].sample, last_new, sizeof last_new); cells[c].nsample = nlast_new;
+      if (n) { snprintf(path, sizeof path, "%s/finds/%05d.inp", out, c); write_inp(path, c); }
+      rec_new += n;
+      cur = c; nev = 0;
+    }
+    snes_set_pad_source(s, NULL, NULL);
+    long cov = 0;
+    for (long i = 0; i < rom_size; i++) cov += known[i];
+    printf("recording %s: %d frames, %d states, %d instructions new%s (%ld run in all), wram %016llx at the end\n", rec_path,
+           rec_frames, ncells, rec_new, base_path ? " over the baseline" : "", cov, (unsigned long long)cells[cur].wram);
+    fflush(stdout);
+  } else {
+    int root_new = scan(0);
+    cur = add_cell(s, -1, ev, nev, cmd, 0, b, cell_key(s));
+    cells[cur].newcode = root_new;
+  }
 
   time_t t0 = time(NULL), last = t0;
   uint64_t frames = 0;
@@ -353,7 +420,7 @@ int main(int argc, char **argv) {
     cur = from; nev = 0; ncmd = 0;
     b = cells[from].buttons;
     int hold = 0, len = 60 + rnd() % 240, since = 0, found = 0;
-    bool start_ok = !warp_level || rnd() % 8 == 0;          /* (Start pauses: rarely in a level) */
+    bool start_ok = !(warp_level || rec_n) || rnd() % 8 == 0;          /* (Start pauses: rarely in a level) */
     for (int k = 1; k <= len; k++) {
       uint16_t nb = random_buttons(&hold, b, start_ok);
       bool changed = nb != b;
@@ -408,6 +475,7 @@ int main(int argc, char **argv) {
   if (!r) return 1;
   long cov = 0, extra = 0;
   for (long i = 0; i < rom_size; i++) { cov += known[i]; extra += known[i] && !base_cov[i]; }
+  if (rec_path) fprintf(r, "from the recording %s (%d frames)\n", rec_path, rec_frames);
   fprintf(r, "level %d, %.0f s, %d states, %u tries (%u crashed), %llu frames, cheats %s\n", warp_level, seconds, ncells, segments,
           crashes, (unsigned long long)frames, cheats ? "on" : "off");
   fprintf(r, "instructions run: %ld, new (not in the baseline): %ld\n\nnew code (bank:start-end, instructions, found by state):\n", cov, extra);
