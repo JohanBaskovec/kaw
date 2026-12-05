@@ -85,15 +85,15 @@ void kaw_home_action(Snes *s) {
   for (int i = 0; i < n; i++) {                               /* the units: free of the troop, on their way */
     uint16_t u = ids[i];
     if (obj_get(s, u, OBJ_HANDLER) == 0xE38A) {               /* still coming out of the tent: out now (0E:E38A's end, */
-      obj_set(s, u, 0x38, 1);                                 /* without its "the head becomes the leader", $FC) */
+      obj_set(s, u, OBJ_COLLIDE, 1);                                 /* without its "the head becomes the leader", $FC) */
       obj_set(s, u, OBJ_HANDLER, 0xA1F0);
     }
     obj_set(s, u, OBJ_UNIT, (uint16_t)(0xFF00 | g));
     obj_set(s, u, OBJ_TARGET, 0);
     obj_set(s, u, OBJ_HANDLER2, 0x877D);
-    obj_set(s, u, 0x0A, 0); obj_set(s, u, 0x0C, 0); obj_set(s, u, 0x2E, 0); obj_set(s, u, 0x32, 0);
+    obj_set(s, u, OBJ_GOAL_X, 0); obj_set(s, u, OBJ_GOAL_Y, 0); obj_set(s, u, OBJ_PARTS, 0); obj_set(s, u, OBJ_DRAW, 0);
     obj_set(s, u, OBJ_MOVE, (uint16_t)(obj_get(s, u, OBJ_MOVE) & ~0x00C0));   /* (no intents, no leaving flag) */
-    obj_set(s, u, 0x10, (uint16_t)(obj_get(s, u, 0x10) & ~0x0020));
+    obj_set(s, u, OBJ_TILE, (uint16_t)(obj_get(s, u, OBJ_TILE) & ~0x0020));
     kaw_rts_ghost_add(s, u);
   }
   uint16_t leader_now = dp_get(s, DP_LEADER);

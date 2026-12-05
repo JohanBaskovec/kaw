@@ -61,6 +61,10 @@ enum {
                              menu button: argument */
   OBJ_RECOVER = 0x3A,     /* use: counts up to 0 while negative */
   OBJ_LAYER = 0x3C,       /* bit 0: sprite size; collision layer */
+  OBJ_HEALTH = 0x36,      /* units and creatures: health (below 0 = dead); others use
+                             it as OBJ_COUNTDOWN or for their own values */
+  OBJ_STRENGTH = 0x3A,    /* units and creatures: strength (what a hit takes off the
+                             other's health); others: OBJ_RECOVER */
   OBJ_SIZE = 0x3E,        /* bytes per object */
 };
 

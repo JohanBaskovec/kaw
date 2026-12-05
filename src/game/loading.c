@@ -1323,8 +1323,8 @@ void kaw_level_title(Snes *s) {
 void kaw_menu_pointer_place(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_ldx(r, wram_get(s, W7F(0x65F7)));
-  op_lda(r, wram_get(s, W7F(0x65F1))); op_sec(r); op_sbc(r, 0x000C); wr_f(r, r->x, 0x00, r->a);
-  op_lda(r, wram_get(s, W7F(0x65F3))); op_clc(r); op_adc(r, 0x0004); wr_f(r, r->x, 0x04, r->a);
+  op_lda(r, wram_get(s, W7F(0x65F1))); op_sec(r); op_sbc(r, 0x000C); wr_f(r, r->x, OBJ_X, r->a);
+  op_lda(r, wram_get(s, W7F(0x65F3))); op_clc(r); op_adc(r, 0x0004); wr_f(r, r->x, OBJ_Y, r->a);
   regs_leave(r); nat_rtl(s);
 }
 

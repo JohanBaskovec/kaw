@@ -66,7 +66,7 @@ void kaw_info_step(Snes *s) {
     uint16_t o = wram_get(s, W_ACTIVE_LIST + i);
     if (o < W_OBJ_POOL || o >= W_OBJ_POOL + SLOTS * 0x40 || !is_unit(s, o)) continue;
     int k = slot_of(o);
-    int16_t hp = sx16(obj_get(s, o, 0x36));
+    int16_t hp = sx16(obj_get(s, o, OBJ_HEALTH));
     uint16_t id = obj_get(s, o, OBJ_UNIT);
     if (I.id[k] != id || I.seen[k] + 2 < I.step) { I.id[k] = id; I.max_hp[k] = hp; }   /* (a new unit in that slot) */
     if (hp > I.max_hp[k]) I.max_hp[k] = hp;
@@ -94,7 +94,7 @@ int kaw_info_marks(Snes *s, KawMark *out, int max) {
     uint16_t o = wram_get(s, W_ACTIVE_LIST + i);
     if (o < W_OBJ_POOL || o >= W_OBJ_POOL + SLOTS * 0x40 || !is_unit(s, o)) continue;
     int k = slot_of(o);
-    int16_t hp = sx16(obj_get(s, o, 0x36));
+    int16_t hp = sx16(obj_get(s, o, OBJ_HEALTH));
     if (I.seen[k] != I.step || I.max_hp[k] <= 0 || hp <= 0) continue;
     KawMark *e = &out[m++];
     e->x = (int16_t)(sx16(obj_get(s, o, OBJ_X)) - cx); e->y = (int16_t)(sx16(obj_get(s, o, OBJ_Y)) - cy);
@@ -219,7 +219,7 @@ bool kaw_info_minimap(Snes *s, KawMinimap *m) {
   uint16_t na = dp_get(s, DP_ACTIVE_COUNT2), leader = dp_get(s, DP_LEADER);
   for (uint16_t i = 2; i < na && i < 0x100; i += 2) {
     uint16_t o = wram_get(s, W_ACTIVE_LIST + i);
-    if (o < W_OBJ_POOL || o >= 0x2000 || !is_unit(s, o) || sx16(obj_get(s, o, 0x36)) <= 0) continue;
+    if (o < W_OBJ_POOL || o >= 0x2000 || !is_unit(s, o) || sx16(obj_get(s, o, OBJ_HEALTH)) <= 0) continue;
     uint16_t id = obj_get(s, o, OBJ_UNIT);
     uint32_t c = !players(s, o) ? 0xFFFF4030u : (id & 0xFF) == 6 ? 0xFFFFFFFFu : o == leader ? 0xFFC0FF60u : 0xFF40E040u;
     dot(m, sx16(obj_get(s, o, OBJ_X)), sx16(obj_get(s, o, OBJ_Y)), c);

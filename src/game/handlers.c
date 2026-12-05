@@ -615,25 +615,25 @@ static void fall_stick(Regs *r) {
   op_lda(r, rd_long(r, 0x7F670B, r->x)); op_ora(r, 0x2000);
   nat_w16(r->s, (0x7F670B + r->x) & 0xFFFFFF, r->a);
   op_ldx(r, op_pull16(r));
-  op_lda(r, rd_dp(r, 0x0E)); wr_f(r, r->x, 0x08, r->a);
-  op_lda(r, 0x000F); wr_f(r, r->x, 0x1E, r->a);
-  op_lda(r, 0x09CB); wr_f(r, r->x, 0x2E, r->a);
-  op_lda(r, 0x0030); wr_f(r, r->x, 0x32, r->a);
-  op_lda(r, 0x000A); wr_f(r, r->x, 0x2A, r->a);
-  op_lda(r, 0x0014); wr_f(r, r->x, 0x2C, r->a);
-  wr_f(r, r->x, 0x28, 0);
-  op_lda(r, 0x8AFE); wr_f(r, r->x, 0x24, r->a);
-  op_lda(r, rd_f(r, r->x, 0x00)); op_and(r, 0xFFF8); op_adc(r, 0x0004); wr_f(r, r->x, 0x00, r->a);
-  op_lda(r, rd_f(r, r->x, 0x04)); op_and(r, 0xFFF8); wr_f(r, r->x, 0x04, r->a);
-  op_lda(r, 0x0002); wr_f(r, r->x, 0x0E, r->a);
-  wr_f(r, r->x, 0x22, 0);
+  op_lda(r, rd_dp(r, 0x0E)); wr_f(r, r->x, OBJ_TARGET, r->a);
+  op_lda(r, 0x000F); wr_f(r, r->x, OBJ_COUNTER, r->a);
+  op_lda(r, 0x09CB); wr_f(r, r->x, OBJ_PARTS, r->a);
+  op_lda(r, 0x0030); wr_f(r, r->x, OBJ_DRAW, r->a);
+  op_lda(r, 0x000A); wr_f(r, r->x, OBJ_ANIM_STEP, r->a);
+  op_lda(r, 0x0014); wr_f(r, r->x, OBJ_ANIM_PERIOD, r->a);
+  wr_f(r, r->x, OBJ_ANIM_TIME, 0);
+  op_lda(r, 0x8AFE); wr_f(r, r->x, OBJ_HANDLER, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_X)); op_and(r, 0xFFF8); op_adc(r, 0x0004); wr_f(r, r->x, OBJ_X, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_Y)); op_and(r, 0xFFF8); wr_f(r, r->x, OBJ_Y, r->a);
+  op_lda(r, 0x0002); wr_f(r, r->x, OBJ_MOVE, r->a);
+  wr_f(r, r->x, OBJ_ATTR, 0);
 }
 
 /* 0E:8A99 (in 0E:890B): it hit something solid: freed, or with bit 9 of
  * its $0E first 0E:8ACE, a sound ($9C), a burst (size 31, 0E:95F3) and
  * three pieces (0E:8EDF) */
 static void fall_hit(Regs *r) {
-  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0200);
+  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x0200);
   if (!f_z(r)) {
     jsr_keep(r, 0x8ACE);
     op_lda(r, 0x009C); jsr_keep(r, 0xC005);
@@ -1053,7 +1053,7 @@ static void rope_turn(Regs *r) {
   }
   if (i == 4) return;
   op_lda(r, c[i].idx);                                        /* A876 */
-  op_clc(r); op_adc(r, rd_f(r, r->x, 0x0A)); op_adc(r, rd_f(r, r->x, 0x0A));
+  op_clc(r); op_adc(r, rd_f(r, r->x, OBJ_GOAL_X)); op_adc(r, rd_f(r, r->x, OBJ_GOAL_X));
   op_tax(r);
   op_lda(r, rd_long(r, 0x0EA889, r->x)); wr_dp(r, 0x08, r->a);
   ldx_obj(r);

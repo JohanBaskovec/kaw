@@ -176,10 +176,10 @@ static void op_spawn(Regs *r, bool unit) {
   op_cmp_v(r, r->x, 0xFFFF);
   if (!f_z(r)) {
     if (!unit) for (uint16_t f = 0x14; f <= 0x1A; f += 2) wr_f(r, r->x, f, 0);
-    op_lda(r, rd_dp(r, 0x2B)); wr_f(r, r->x, 0x00, r->a);
-    op_lda(r, rd_dp(r, 0x2F)); wr_f(r, r->x, 0x04, r->a);
-    op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x0A, r->a);
-    op_lda(r, rd_dp(r, 0x0C)); wr_f(r, r->x, 0x0C, r->a);
+    op_lda(r, rd_dp(r, 0x2B)); wr_f(r, r->x, OBJ_X, r->a);
+    op_lda(r, rd_dp(r, 0x2F)); wr_f(r, r->x, OBJ_Y, r->a);
+    op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, OBJ_GOAL_X, r->a);
+    op_lda(r, rd_dp(r, 0x0C)); wr_f(r, r->x, OBJ_GOAL_Y, r->a);
   }
   advance_by(r, 12);
 }
@@ -338,32 +338,32 @@ void kaw_menu_button(Snes *s) {
   }
   op_ldx(r, 0x1238);
   jsr_keep(r, 0xBD56);
-  wr_f(r, r->x, 0x12, 0);
-  op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x00, r->a);
-  op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x04, r->a);
-  op_lda(r, rd_dp(r, 0x0C)); wr_f(r, r->x, 0x10, r->a);
+  wr_f(r, r->x, OBJ_STATE, 0);
+  op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, OBJ_X, r->a);
+  op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, OBJ_Y, r->a);
+  op_lda(r, rd_dp(r, 0x0C)); wr_f(r, r->x, OBJ_TILE, r->a);
   op_lda(r, rd_dp(r, 0x0C)); op_and(r, 0x1C00);
-  if (!f_z(r)) wr_f(r, r->x, 0x22, r->a);
-  op_lda(r, rd_dp(r, 0x2B)); wr_f(r, r->x, 0x38, r->a);
-  op_lda(r, rd_dp(r, 0x2F)); wr_f(r, r->x, 0x0A, r->a);
-  wr_f(r, r->x, 0x0C, 0);
+  if (!f_z(r)) wr_f(r, r->x, OBJ_ATTR, r->a);
+  op_lda(r, rd_dp(r, 0x2B)); wr_f(r, r->x, OBJ_COLLIDE, r->a);
+  op_lda(r, rd_dp(r, 0x2F)); wr_f(r, r->x, OBJ_GOAL_X, r->a);
+  wr_f(r, r->x, OBJ_GOAL_Y, 0);
   op_lda(r, rd_dp(r, 0x2F)); op_cmp(r, 0x0003);
   bool value = f_z(r);
-  if (value) { op_lda(r, 0x0020); wr_f(r, r->x, 0x26, r->a); }
+  if (value) { op_lda(r, 0x0020); wr_f(r, r->x, OBJ_KIND, r->a); }
   else { op_cmp(r, 0x0001); value = f_z(r); }
   if (value) {
     op_push16(r, r->x);
-    op_lda(r, rd_f(r, r->x, 0x38)); op_tax(r);
+    op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_tax(r);
     op_lda(r, rd_long(r, 0x7F641B, r->x)); op_and(r, 0x00FF);
     op_ldx(r, op_pull16(r));
-    op_eor(r, 0x0001); wr_f(r, r->x, 0x0C, r->a);
+    op_eor(r, 0x0001); wr_f(r, r->x, OBJ_GOAL_Y, r->a);
     if (!f_z(r)) {
-      op_lda(r, rd_f(r, r->x, 0x10)); op_clc(r); op_adc(r, 0x0002); wr_f(r, r->x, 0x10, r->a);
+      op_lda(r, rd_f(r, r->x, OBJ_TILE)); op_clc(r); op_adc(r, 0x0002); wr_f(r, r->x, OBJ_TILE, r->a);
     }
   }
-  op_lda(r, rd_dp(r, 0x0E)); wr_f(r, r->x, 0x1C, r->a);
-  wr_f(r, r->x, 0x2E, 0);
-  wr_f(r, r->x, 0x32, 0);
+  op_lda(r, rd_dp(r, 0x0E)); wr_f(r, r->x, OBJ_HANDLER2, r->a);
+  wr_f(r, r->x, OBJ_PARTS, 0);
+  wr_f(r, r->x, OBJ_DRAW, 0);
   advance_by(r, 14);
   menu_loop(r);
 }

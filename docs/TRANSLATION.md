@@ -481,7 +481,15 @@ store to `$4200` (`04:B6FE`), left to the original on purpose so that an
 NMI it enables comes right after the store. What's left is a long
 tail of small blocks (each 1-2% of the remaining instructions: the mouse
 code's rarer paths, object handlers, cutscene pieces), natives that charge the original's time (they count as original here), and the code that runs only in faithful mode or hands over on
-paths never seen. About 475 routines have natives,
+paths never seen.
+
+December 2026, after the ending: profiles with natives on (`-N on -p`)
+from power-on through the title and menus, and six levels (1, 5, 9, 14,
+18, 26) with random play, 7,000 frames each, have **no original code
+left but the waits' own loops**, the menu fade's loop (`0E:E96F`) and the
+`$4200` store (`04:B6FE`): every instruction normal play runs there is
+native. What remains original is in rare paths (the explorer's finds,
+`docs/EXPLORE.md`) and in faithful mode. About 660 entry points have natives (and 90 glue entries; about 475 when the analyser count below was taken),
 of roughly 500 entry points the analyser knows (286 functions, 221
 jump-table targets; it only knows code that ran in traces).
 

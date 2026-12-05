@@ -333,7 +333,7 @@ static bool pick_mode(Snes *s) {
  * 7F:646F: 2 -> 1 when dp $21 = 7; else 2, dp $21 = 5, unless dp $D2) */
 static void status_click(Snes *s, uint16_t leader) {
   Cpu *c = &s->cpu;
-  uint16_t k = (uint16_t)((obj_get(s, leader, 0x20) & 0x00FF) << 2);
+  uint16_t k = (uint16_t)((obj_get(s, leader, OBJ_UNIT) & 0x00FF) << 2);
   nat_setp(s, FLAG_C, false);                              /* (asl) */
   c->x = k;
   uint16_t x = m16(s, M_X), n = 6;

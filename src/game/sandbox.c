@@ -105,7 +105,7 @@ static void cmd_list(Snes *s) {
     say("  %04X x=%5d y=%4d unit=%04X kind=%04X handler=%04X state=%04X move=%04X target=%04X health=%5d%s",
         o, (int16_t)obj_get(s, o, OBJ_X), (int16_t)obj_get(s, o, OBJ_Y), obj_get(s, o, OBJ_UNIT),
         obj_get(s, o, OBJ_KIND), obj_get(s, o, OBJ_HANDLER), obj_get(s, o, OBJ_STATE), obj_get(s, o, OBJ_MOVE),
-        obj_get(s, o, OBJ_TARGET), (int16_t)obj_get(s, o, 0x36),
+        obj_get(s, o, OBJ_TARGET), (int16_t)obj_get(s, o, OBJ_HEALTH),
         in_groups(s, o) ? " G" : is_enemy(s, o) ? " E" : "");
   }
 }
@@ -201,7 +201,7 @@ static void cmd_catapults(Snes *s) {
   for (uint16_t i = 2; i < end && i < 0x100; i += 2) {
     uint16_t o = w16(s, W_ACTIVE_LIST + i);
     if (obj_get(s, o, OBJ_HANDLER) != 0xD80D) continue;
-    say("catapult at %d %d angle %04X builder %04X", (int16_t)obj_get(s, o, OBJ_X), (int16_t)obj_get(s, o, OBJ_Y), obj_get(s, o, 0x0C), obj_get(s, o, OBJ_TARGET));
+    say("catapult at %d %d angle %04X builder %04X", (int16_t)obj_get(s, o, OBJ_X), (int16_t)obj_get(s, o, OBJ_Y), obj_get(s, o, OBJ_GOAL_Y), obj_get(s, o, OBJ_TARGET));
     n++;
   }
   say("%d catapults", n);

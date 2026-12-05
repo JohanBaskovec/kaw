@@ -387,29 +387,29 @@ void kaw_send_type(Snes *s) {
  * already faced that way (not turning) or was turning, bit 1 of $0E is
  * cleared. */
 static void negate_speed(Regs *r) {                        /* the 32-bit $14:$16 negated */
-  op_lda(r, rd_f(r, r->x, 0x16)); op_eor(r, 0xFFFF); op_clc(r); op_adc(r, 0x0001); wr_f(r, r->x, 0x16, r->a);
-  op_lda(r, rd_f(r, r->x, 0x14)); op_eor(r, 0xFFFF); op_adc(r, 0x0000); wr_f(r, r->x, 0x14, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_VX_FRAC)); op_eor(r, 0xFFFF); op_clc(r); op_adc(r, 0x0001); wr_f(r, r->x, OBJ_VX_FRAC, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_VX)); op_eor(r, 0xFFFF); op_adc(r, 0x0000); wr_f(r, r->x, OBJ_VX, r->a);
 }
 static void turn(Regs *r, bool left) {
-  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0002);
+  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x0002);
   bool turning = !f_z(r);
   if (!turning) {
-    op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0x4000);
+    op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0x4000);
     if (left ? f_z(r) : !f_z(r)) goto done;                  /* (already facing that way) */
-    op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0002); wr_f(r, r->x, 0x0E, r->a);
-    op_lda(r, rd_f(r, r->x, 0x10)); op_ora(r, 0x0020); wr_f(r, r->x, 0x10, r->a);
+    op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_ora(r, 0x0002); wr_f(r, r->x, OBJ_MOVE, r->a);
+    op_lda(r, rd_f(r, r->x, OBJ_TILE)); op_ora(r, 0x0020); wr_f(r, r->x, OBJ_TILE, r->a);
   } else {
-    op_lda(r, rd_f(r, r->x, 0x10)); op_and(r, 0xFFDF); wr_f(r, r->x, 0x10, r->a);
+    op_lda(r, rd_f(r, r->x, OBJ_TILE)); op_and(r, 0xFFDF); wr_f(r, r->x, OBJ_TILE, r->a);
   }
-  op_lda(r, 0x91D5); wr_f(r, r->x, 0x16, r->a);
-  wr_f(r, r->x, 0x14, 0);
+  op_lda(r, 0x91D5); wr_f(r, r->x, OBJ_VX_FRAC, r->a);
+  wr_f(r, r->x, OBJ_VX, 0);
   if (left) negate_speed(r);
-  op_lda(r, rd_f(r, r->x, 0x22));
+  op_lda(r, rd_f(r, r->x, OBJ_ATTR));
   if (left) op_and(r, 0xBFFF); else op_ora(r, 0x4000);
-  wr_f(r, r->x, 0x22, r->a);
+  wr_f(r, r->x, OBJ_ATTR, r->a);
   if (!turning) return;                                      /* (bra to the rts) */
 done:
-  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0xFFFD); wr_f(r, r->x, 0x0E, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0xFFFD); wr_f(r, r->x, OBJ_MOVE, r->a);
 }
 void kaw_turn_right(Snes *s) { Regs rr = regs_enter(s), *r = &rr; turn(r, false); regs_leave(r); nat_rts(s); }
 void kaw_turn_left(Snes *s) { Regs rr = regs_enter(s), *r = &rr; turn(r, true); regs_leave(r); nat_rts(s); }
@@ -417,7 +417,7 @@ void kaw_turn_left(Snes *s) { Regs rr = regs_enter(s), *r = &rr; turn(r, true); 
 /* 04:C029 / 04:C034 (from the joypad routine: right / left, X = the
  * leader): turn it, unless bit 7 or 11 of $0E is set */
 static void joypad_turn(Regs *r, bool left) {
-  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0880);
+  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x0880);
   if (f_z(r)) {
     op_push16(r, left ? 0xC03D : 0xC032);                    /* (the jsr's return address) */
     turn(r, left);
@@ -431,9 +431,9 @@ void kaw_joypad_left(Snes *s) { Regs rr = regs_enter(s), *r = &rr; joypad_turn(r
  * set, its climbing intent (bits 15 / 14 of $0E) becomes up ($4000) /
  * down ($8000) */
 static void joypad_intent(Regs *r, uint16_t bit) {
-  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0800);
+  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x0800);
   if (!f_z(r)) return;
-  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x3FFF); op_ora(r, bit); wr_f(r, r->x, 0x0E, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x3FFF); op_ora(r, bit); wr_f(r, r->x, OBJ_MOVE, r->a);
 }
 void kaw_joypad_up(Snes *s) { Regs rr = regs_enter(s), *r = &rr; joypad_intent(r, 0x4000); regs_leave(r); nat_rts(s); }
 void kaw_joypad_down(Snes *s) { Regs rr = regs_enter(s), *r = &rr; joypad_intent(r, 0x8000); regs_leave(r); nat_rts(s); }
@@ -464,10 +464,10 @@ void kaw_jl_down_right(Snes *s) { joypad_pair(s, 0xBFFE, 0xC017, 0xC029); }
 void kaw_leader_stop(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_ldx(r, rd_dp(r, 0xFC));
-  op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0880);
+  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x0880);
   if (f_z(r)) {
-    op_lda(r, rd_f(r, r->x, 0x10)); op_ora(r, 0x0020); wr_f(r, r->x, 0x10, r->a);
-    op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0002); wr_f(r, r->x, 0x0E, r->a);
+    op_lda(r, rd_f(r, r->x, OBJ_TILE)); op_ora(r, 0x0020); wr_f(r, r->x, OBJ_TILE, r->a);
+    op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_ora(r, 0x0002); wr_f(r, r->x, OBJ_MOVE, r->a);
   }
   regs_leave(r); nat_rtl(s);
 }
@@ -482,11 +482,11 @@ static void make_king(Regs *r) {
   op_lda(r, 0x000A); wr_dp(r, 0xD4, r->a);
   op_ldx(r, 0x0006); jsr_keep(r, 0xE272);
   op_ldx(r, 0x0304); jsr_keep(r, 0xBD56);
-  op_lda(r, 0x0026); wr_f(r, r->x, 0x10, r->a);
-  op_lda(r, rd_dp(r, 0xE6)); op_clc(r); op_adc(r, 0x0016); wr_f(r, r->x, 0x00, r->a);
-  op_lda(r, rd_dp(r, 0xE8)); wr_f(r, r->x, 0x04, r->a);
-  wr_f(r, r->x, 0x0A, 0); wr_f(r, r->x, 0x0C, 0); wr_f(r, r->x, 0x08, 0);
-  op_lda(r, rd_dp(r, 0xD4)); wr_f(r, r->x, 0x20, r->a);
+  op_lda(r, 0x0026); wr_f(r, r->x, OBJ_TILE, r->a);
+  op_lda(r, rd_dp(r, 0xE6)); op_clc(r); op_adc(r, 0x0016); wr_f(r, r->x, OBJ_X, r->a);
+  op_lda(r, rd_dp(r, 0xE8)); wr_f(r, r->x, OBJ_Y, r->a);
+  wr_f(r, r->x, OBJ_GOAL_X, 0); wr_f(r, r->x, OBJ_GOAL_Y, 0); wr_f(r, r->x, OBJ_TARGET, 0);
+  op_lda(r, rd_dp(r, 0xD4)); wr_f(r, r->x, OBJ_UNIT, r->a);
   op_tay(r);
   op_lda(r, 0x0001); wr_abs(r, 0x0729, r->y, r->a);
   op_lda(r, 0x0007); wr_abs(r, 0x0721, r->y, r->a);
@@ -494,9 +494,9 @@ static void make_king(Regs *r) {
   op_txa(r); wr_abs(r, 0x0739, r->y, r->a);
   wr_dp(r, DP_LEADER, r->x); wr_dp(r, 0xE4, r->x);
   op_txa(r); nat_w16(r->s, 0x7F6475, r->a);
-  op_lda(r, rd_f(r, r->x, 0x36)); wr_dp(r, 0x08, r->a);
-  op_lda(r, rd_f(r, r->x, 0x3A)); wr_dp(r, 0x0C, r->a);
-  op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); op_tax(r);
+  op_lda(r, rd_f(r, r->x, OBJ_HEALTH)); wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_STRENGTH)); wr_dp(r, 0x0C, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_tax(r);
   op_lda(r, rd_dp(r, 0x08)); nat_w16(r->s, (0x7EF2F0 + r->x) & 0xFFFFFF, r->a);
   op_lda(r, rd_dp(r, 0x0C)); nat_w16(r->s, (0x7EF318 + r->x) & 0xFFFFFF, r->a);
 }
@@ -545,8 +545,8 @@ static void spawn_typed(Regs *r) {
   }
   op_lda(r, rd_dp(r, 0x0C));
   op_ldx(r, rd_dp(r, 0x59));
-  wr_f(r, r->x, 0x20, r->a);
-  op_lda(r, 0x0001); wr_f(r, r->x, 0x12, r->a);
+  wr_f(r, r->x, OBJ_UNIT, r->a);
+  op_lda(r, 0x0001); wr_f(r, r->x, OBJ_STATE, r->a);
 }
 void kaw_spawn_typed(Snes *s) { Regs rr = regs_enter(s), *r = &rr; spawn_typed(r); regs_leave(r); nat_rts(s); }
 
@@ -561,25 +561,25 @@ void kaw_spawn_typed(Snes *s) { Regs rr = regs_enter(s), *r = &rr; spawn_typed(r
 static bool unit_leave(Regs *r) {
   op_push16(r, r->x);
   wr_dp(r, 0x0C, 0);
-  op_lda(r, rd_f(r, r->x, 0x08)); wr_dp(r, 0x0A, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_TARGET)); wr_dp(r, 0x0A, r->a);
   wr_dp(r, 0x0E, r->x);
   op_lda(r, 0x000A); wr_dp(r, 0x08, r->a);
   for (;;) {
-    op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); op_tay(r);
+    op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_tay(r);
     op_lda(r, rd_dp(r, 0x08)); op_clc(r); op_adc(r, rd_abs(r, 0x0731, r->y)); op_tay(r);
     op_lda(r, rd_abs(r, 0x0739, r->y));
     if (!f_n(r)) {
       op_tax(r);
-      op_lda(r, rd_f(r, r->x, 0x08)); op_cmp(r, rd_dp(r, 0x0E));
+      op_lda(r, rd_f(r, r->x, OBJ_TARGET)); op_cmp(r, rd_dp(r, 0x0E));
       if (f_z(r)) {
-        op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x08, r->a);
+        op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, OBJ_TARGET, r->a);
         wr_dp(r, 0x0C, r->x);
         op_ldx(r, rd_dp(r, 0x0E));
-        op_lda(r, rd_f(r, r->x, 0x08)); op_cmp(r, 0x8000);
+        op_lda(r, rd_f(r, r->x, OBJ_TARGET)); op_cmp(r, 0x8000);
         if (!f_z(r)) op_cmp(r, 0xFFFF);
         if (f_z(r)) {                                        /* 8DA2: the follower is leaving too */
           op_ldx(r, rd_dp(r, 0x0C));
-          op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0080); wr_f(r, r->x, 0x0E, r->a);
+          op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_ora(r, 0x0080); wr_f(r, r->x, OBJ_MOVE, r->a);
         }
         break;
       }
@@ -589,7 +589,7 @@ static bool unit_leave(Regs *r) {
     if (f_n(r)) break;
   }
   op_ldx(r, op_pull16(r));                                   /* 8DB6 */
-  op_lda(r, rd_f(r, r->x, 0x20)); wr_dp(r, 0x08, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_UNIT)); wr_dp(r, 0x08, r->a);
   op_and(r, 0x00FF); op_tay(r);
   op_lda(r, rd_dp(r, 0x08)); op_lda(r, (uint16_t)((r->a >> 8) | (r->a << 8)));   /* xba */
   op_and(r, 0x00FF); op_clc(r); op_adc(r, rd_abs(r, 0x0731, r->y)); op_tay(r);
@@ -598,7 +598,7 @@ static bool unit_leave(Regs *r) {
   op_lda(r, (uint16_t)(rd_abs(r, 0x0729, r->y) - 1)); wr_abs(r, 0x0729, r->y, r->a);
   if (!f_z(r)) return true;
   op_lda(r, 0xFFFF); wr_abs(r, 0x0721, r->y, r->a);          /* 8DDF: the type's last unit */
-  op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); wr_dp(r, 0x2B, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); wr_dp(r, 0x2B, r->a);
   op_push16(r, r->x);
   op_lda(r, nat_r16(r->s, 0x7F645D)); op_tax(r);
   op_lda(r, rd_dp(r, 0x2B)); nat_w16(r->s, (0x7F645F + r->x) & 0xFFFFFF, r->a);
@@ -623,17 +623,17 @@ void kaw_unit_leave(Snes *s) {
  * 0E:B969) also turns for 23 frames (bit 1 of $0E, handler 0E:B3CF,
  * animation $1767 / 4) */
 static void turn_round(Regs *r) {
-  op_lda(r, rd_f(r, r->x, 0x16)); op_eor(r, 0xFFFF); op_clc(r); op_adc(r, 0x0001); wr_f(r, r->x, 0x16, r->a);
-  op_lda(r, rd_f(r, r->x, 0x14)); op_eor(r, 0xFFFF); op_adc(r, 0x0000); wr_f(r, r->x, 0x14, r->a);
-  op_lda(r, rd_f(r, r->x, 0x22)); op_eor(r, 0x4000); wr_f(r, r->x, 0x22, r->a);
-  op_lda(r, rd_f(r, r->x, 0x1C)); op_cmp(r, 0xB969);
+  op_lda(r, rd_f(r, r->x, OBJ_VX_FRAC)); op_eor(r, 0xFFFF); op_clc(r); op_adc(r, 0x0001); wr_f(r, r->x, OBJ_VX_FRAC, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_VX)); op_eor(r, 0xFFFF); op_adc(r, 0x0000); wr_f(r, r->x, OBJ_VX, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_eor(r, 0x4000); wr_f(r, r->x, OBJ_ATTR, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_HANDLER2)); op_cmp(r, 0xB969);
   if (!f_z(r)) return;
-  op_lda(r, rd_f(r, r->x, 0x0E)); op_ora(r, 0x0002); wr_f(r, r->x, 0x0E, r->a);
-  op_lda(r, 0x0017); wr_f(r, r->x, 0x1E, r->a);
-  op_lda(r, 0xB3CF); wr_f(r, r->x, 0x1C, r->a);
-  op_lda(r, 0x1767); wr_f(r, r->x, 0x2E, r->a);
-  op_lda(r, 0x0004); wr_f(r, r->x, 0x2C, r->a);
-  wr_f(r, r->x, 0x28, 0);
+  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_ora(r, 0x0002); wr_f(r, r->x, OBJ_MOVE, r->a);
+  op_lda(r, 0x0017); wr_f(r, r->x, OBJ_COUNTER, r->a);
+  op_lda(r, 0xB3CF); wr_f(r, r->x, OBJ_HANDLER2, r->a);
+  op_lda(r, 0x1767); wr_f(r, r->x, OBJ_PARTS, r->a);
+  op_lda(r, 0x0004); wr_f(r, r->x, OBJ_ANIM_PERIOD, r->a);
+  wr_f(r, r->x, OBJ_ANIM_TIME, 0);
 }
 void kaw_turn_round(Snes *s) { Regs rr = regs_enter(s), *r = &rr; turn_round(r); regs_leave(r); nat_rts(s); }
 
@@ -641,13 +641,13 @@ void kaw_turn_round(Snes *s) { Regs rr = regs_enter(s), *r = &rr; turn_round(r);
  * 0E:B969, not turning, animation $1724 / 3. Next object. */
 void kaw_turning(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
-  uint16_t t = (uint16_t)(rd_f(r, r->x, 0x1E) - 1);
-  wr_f(r, r->x, 0x1E, t); nat_nz16(s, t);
+  uint16_t t = (uint16_t)(rd_f(r, r->x, OBJ_COUNTER) - 1);
+  wr_f(r, r->x, OBJ_COUNTER, t); nat_nz16(s, t);
   if (f_n(r)) {
-    op_lda(r, 0xB969); wr_f(r, r->x, 0x1C, r->a);
-    op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0xFFFD); wr_f(r, r->x, 0x0E, r->a);
-    op_lda(r, 0x1724); wr_f(r, r->x, 0x2E, r->a);
-    op_lda(r, 0x0003); wr_f(r, r->x, 0x2C, r->a);
+    op_lda(r, 0xB969); wr_f(r, r->x, OBJ_HANDLER2, r->a);
+    op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0xFFFD); wr_f(r, r->x, OBJ_MOVE, r->a);
+    op_lda(r, 0x1724); wr_f(r, r->x, OBJ_PARTS, r->a);
+    op_lda(r, 0x0003); wr_f(r, r->x, OBJ_ANIM_PERIOD, r->a);
   }
   regs_leave(r);
   jump_to(s, 0x0E877D);
@@ -733,13 +733,13 @@ static void find_unit_of_type(Regs *r) {
     op_lda(r, rd_abs(r, 0x0739, r->y));
     if (!f_n(r)) {
       op_tax(r);
-      op_lda(r, rd_f(r, r->x, 0x08));
+      op_lda(r, rd_f(r, r->x, OBJ_TARGET));
       if (f_z(r)) {
         op_cmp_v(r, r->x, rd_dp(r, DP_LEADER));
         if (!f_z(r)) {
-          op_lda(r, rd_f(r, r->x, 0x20)); op_and(r, 0x00FF); op_cmp(r, rd_dp(r, 0x08));
+          op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_cmp(r, rd_dp(r, 0x08));
           if (f_z(r)) {
-            op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0800);
+            op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x0800);
             if (f_z(r)) wr_dp(r, 0x45, r->x);
           }
         }
@@ -794,8 +794,8 @@ void kaw_followed_countdown(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   wr_dp(r, 0xFC, r->x);
   op_lda(r, 0x0001); nat_w16(s, 0x7F646F, r->a);
-  uint16_t v = (uint16_t)(rd_f(r, r->x, 0x1E) - 1);
-  wr_f(r, r->x, 0x1E, v); nat_nz16(s, v);
+  uint16_t v = (uint16_t)(rd_f(r, r->x, OBJ_COUNTER) - 1);
+  wr_f(r, r->x, OBJ_COUNTER, v); nat_nz16(s, v);
   if (v & 0x8000) { op_lda(r, 0x0001); nat_w16(s, 0x7F6465, r->a); }
   regs_leave(r);
   jump_to(s, 0x0E877D);
@@ -810,8 +810,8 @@ void kaw_followed_countdown(Snes *s) {
 void kaw_mouse_pick(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_ldx(r, rd_abs(r, 0x1FC2, 0));
-  op_lda(r, rd_f(r, r->x, 0x00)); op_clc(r); op_adc(r, rd_dp(r, 0x9E)); wr_dp(r, 0x2B, r->a);
-  op_lda(r, rd_f(r, r->x, 0x04)); op_clc(r); op_adc(r, rd_dp(r, 0xA2)); wr_dp(r, 0x2F, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_X)); op_clc(r); op_adc(r, rd_dp(r, 0x9E)); wr_dp(r, 0x2B, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_Y)); op_clc(r); op_adc(r, rd_dp(r, 0xA2)); wr_dp(r, 0x2F, r->a);
   op_lda(r, 0xFFFF); wr_dp(r, 0x45, r->a);
   op_lda(r, 0x0012); wr_dp(r, 0x0A, r->a);
   op_ldy(r, 0x002E);
@@ -821,10 +821,10 @@ void kaw_mouse_pick(Snes *s) {
       op_tax(r);
       op_cmp_v(r, r->x, rd_dp(r, 0xFC));
       if (!f_z(r)) {
-        op_lda(r, rd_f(r, r->x, 0x00)); op_sec(r); op_sbc(r, rd_dp(r, 0x2B));
+        op_lda(r, rd_f(r, r->x, OBJ_X)); op_sec(r); op_sbc(r, rd_dp(r, 0x2B));
         if (f_n(r)) op_lda(r, r->a ^ 0xFFFF);
         wr_dp(r, 0x08, r->a);
-        op_lda(r, rd_f(r, r->x, 0x04)); op_sec(r); op_sbc(r, rd_dp(r, 0x2F));
+        op_lda(r, rd_f(r, r->x, OBJ_Y)); op_sec(r); op_sbc(r, rd_dp(r, 0x2F));
         if (f_n(r)) op_lda(r, r->a ^ 0xFFFF);
         op_clc(r); op_adc(r, rd_dp(r, 0x08));
         op_cmp(r, rd_dp(r, 0x0A));
@@ -836,17 +836,17 @@ void kaw_mouse_pick(Snes *s) {
   }
   op_ldx(r, rd_dp(r, 0x45)); op_cmp_v(r, r->x, 0xFFFF);
   if (!f_z(r)) {                                           /* 04:BEE2: found */
-    op_lda(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x08, r->a);
-    op_lda(r, rd_f(r, r->x, 0x04)); wr_dp(r, 0x0A, r->a);
+    op_lda(r, rd_f(r, r->x, OBJ_X)); wr_dp(r, 0x08, r->a);
+    op_lda(r, rd_f(r, r->x, OBJ_Y)); wr_dp(r, 0x0A, r->a);
     op_ldx(r, rd_abs(r, 0x1FC4, 0));                        /* the marker on it */
     op_lda(r, 0x182E); wr_f(r, r->x, OBJ_PARTS, r->a);
-    op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, 0x00, r->a);
-    op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, 0x04, r->a);
+    op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, OBJ_X, r->a);
+    op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, OBJ_Y, r->a);
     op_lda(r, rd_abs(r, 0x1FBB, 0)); op_and(r, 0x0001);
     if (!f_z(r)) {                                         /* clicked: it leads */
       op_ldx(r, rd_dp(r, 0x45));
-      op_lda(r, rd_f(r, r->x, 0x08));
-      if (!f_z(r)) { op_lda(r, rd_f(r, r->x, 0x20)); jsr_keep(r, 0xBF5B); }   /* (04:BF59) */
+      op_lda(r, rd_f(r, r->x, OBJ_TARGET));
+      if (!f_z(r)) { op_lda(r, rd_f(r, r->x, OBJ_UNIT)); jsr_keep(r, 0xBF5B); }   /* (04:BF59) */
       op_ldx(r, rd_dp(r, 0x45)); op_cmp_v(r, r->x, 0xFFFF);
       if (!f_z(r)) wr_dp(r, 0xFC, r->x);
     }
@@ -858,7 +858,7 @@ void kaw_mouse_pick(Snes *s) {
     if (f_z(r)) {
       op_ldx(r, rd_dp(r, 0xFC)); op_cmp_v(r, r->x, 0xFFFF);
       if (!f_z(r)) {
-        op_lda(r, rd_f(r, r->x, 0x26)); op_and(r, 0x0001);
+        op_lda(r, rd_f(r, r->x, OBJ_KIND)); op_and(r, 0x0001);
         if (!f_z(r)) jsl_keep(r, 0x0E9302);                 /* the leader's action */
       }
     }
@@ -899,25 +899,25 @@ static void unit_step_take(Regs *r) { wr_dp(r, 0x45, r->a); wr_dp(r, 0x08, r->x)
 static bool unit_step_test(Regs *r) {
   switch (rd_dp(r, 0x0E)) {
     case 0xC824:                                             /* left */
-      op_lda(r, rd_dp(r, 0x47)); op_sec(r); op_sbc(r, rd_f(r, r->x, 0x00));
+      op_lda(r, rd_dp(r, 0x47)); op_sec(r); op_sbc(r, rd_f(r, r->x, OBJ_X));
       if (f_n(r)) return true;
       op_cmp(r, rd_dp(r, 0x45));
       if (f_z(r) || !carry(r)) unit_step_take(r);
       return true;
     case 0xC838:                                             /* right */
-      op_lda(r, rd_dp(r, 0x47)); op_sec(r); op_sbc(r, rd_f(r, r->x, 0x00));
+      op_lda(r, rd_dp(r, 0x47)); op_sec(r); op_sbc(r, rd_f(r, r->x, OBJ_X));
       if (!f_n(r)) return true;
       op_lda(r, r->a ^ 0xFFFF); op_cmp(r, rd_dp(r, 0x45));
       if (!carry(r)) unit_step_take(r);
       return true;
     case 0xC84D:                                             /* up */
-      op_lda(r, rd_dp(r, 0x2F)); op_sec(r); op_sbc(r, rd_f(r, r->x, 0x04));
+      op_lda(r, rd_dp(r, 0x2F)); op_sec(r); op_sbc(r, rd_f(r, r->x, OBJ_Y));
       if (f_z(r) || f_n(r)) return true;
       op_cmp(r, rd_dp(r, 0x45));
       if (!f_z(r) && !carry(r)) unit_step_take(r);
       return true;
     case 0xC863:                                             /* down */
-      op_lda(r, rd_dp(r, 0x2F)); op_sec(r); op_sbc(r, rd_f(r, r->x, 0x04));
+      op_lda(r, rd_dp(r, 0x2F)); op_sec(r); op_sbc(r, rd_f(r, r->x, OBJ_Y));
       if (!f_n(r)) return true;
       op_lda(r, r->a ^ 0xFFFF); op_cmp(r, rd_dp(r, 0x45));
       if (!f_z(r) && !carry(r)) unit_step_take(r);
@@ -935,22 +935,22 @@ static bool unit_step_test(Regs *r) {
 void kaw_unit_step(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_ldx(r, rd_dp(r, 0xFC));
-  op_lda(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x47, r->a);
-  op_lda(r, rd_f(r, r->x, 0x04)); wr_dp(r, 0x2F, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_X)); wr_dp(r, 0x47, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_Y)); wr_dp(r, 0x2F, r->a);
   op_lda(r, 0xFFFF); wr_dp(r, 0x08, r->a); wr_dp(r, 0x45, r->a);
   op_ldy(r, 0x002E);
   do {
     op_lda(r, rd_abs(r, 0x0739, r->y));
     if (!f_n(r)) {
       op_tax(r);
-      op_lda(r, rd_f(r, r->x, 0x08));
+      op_lda(r, rd_f(r, r->x, OBJ_TARGET));
       bool free_unit = f_z(r);
       if (!free_unit) { op_cmp(r, 0xFEFE); free_unit = f_z(r); }
       if (!free_unit) { op_cmp(r, 0xFFFF); free_unit = f_z(r); }
       if (free_unit) {
         op_cmp_v(r, r->x, rd_dp(r, 0xFC));
         if (!f_z(r)) {
-          op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0x0800);
+          op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x0800);
           if (f_z(r) && !unit_step_test(r)) { regs_leave(r); s->cpu.pc = 0xC813; return; }   /* (another test: original) */
         }
       }
@@ -967,7 +967,7 @@ void kaw_unit_step(Snes *s) {
  * $8000) to the nearest unit (04:D255); X = dp $59 on the first way out */
 void kaw_leader_handover(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
-  op_lda(r, rd_f(r, r->x, 0x08)); op_cmp(r, 0x8000);
+  op_lda(r, rd_f(r, r->x, OBJ_TARGET)); op_cmp(r, 0x8000);
   bool none = f_z(r);
   if (!none) { op_lda(r, rd_dp(r, 0x0C)); none = f_z(r); }
   if (none) {
@@ -1004,8 +1004,8 @@ void kaw_troop_new(Snes *s) {
  * ($FFFF), bit 7 of its $0E cleared */
 void kaw_clear_move_bit7(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
-  op_lda(r, rd_f(r, r->x, 0x08)); op_cmp(r, 0x8000);
+  op_lda(r, rd_f(r, r->x, OBJ_TARGET)); op_cmp(r, 0x8000);
   if (!f_z(r)) op_cmp(r, 0xFFFF);
-  if (!f_z(r)) { op_lda(r, rd_f(r, r->x, 0x0E)); op_and(r, 0xFF7F); wr_f(r, r->x, 0x0E, r->a); }
+  if (!f_z(r)) { op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0xFF7F); wr_f(r, r->x, OBJ_MOVE, r->a); }
   regs_leave(r); nat_rtl(s);
 }

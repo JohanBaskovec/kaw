@@ -159,7 +159,7 @@ void kaw_blood_step(Snes *s) {
     int slot = (o - W_OBJ_POOL) / OBJ_SIZE;
     if (slot >= SLOTS) continue;
     uint16_t id = obj_get(s, o, OBJ_UNIT);
-    int16_t hp = (int16_t)obj_get(s, o, 0x36);
+    int16_t hp = (int16_t)obj_get(s, o, OBJ_HEALTH);
     bool dying = obj_get(s, o, OBJ_HANDLER) == H_DYING;
     if (B.seen[slot] != B.step - 1 || B.id[slot] != id) {   /* (a new object in that slot) */
       B.id[slot] = id; B.hp[slot] = hp; B.dead[slot] = dying;
