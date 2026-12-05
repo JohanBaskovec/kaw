@@ -43,6 +43,14 @@ static void op_wait(Regs *r) {
 }
 RTS_NATIVE(kaw_script_wait, op_wait(r))
 
+/* 0E:E62A: the same wait in state 10 ($0A); next step (+4) */
+static void op_wait10(Regs *r) {
+  op_lda(r, operand(r, 0)); nat_w16(r->s, 0x7F6579, r->a);
+  op_lda(r, 0x000A); nat_w16(r->s, 0x7F6577, r->a);
+  advance_by(r, 4);
+}
+RTS_NATIVE(kaw_script_wait10, op_wait10(r))
+
 /* 0E:E649 / 0E:E651: state 2 / 3 */
 RTS_NATIVE(kaw_script_state2, op_lda(r, 0x0002); nat_w16(r->s, 0x7F6577, r->a))
 RTS_NATIVE(kaw_script_state3, op_lda(r, 0x0003); nat_w16(r->s, 0x7F6577, r->a))
@@ -54,6 +62,43 @@ static void op_leader(Regs *r) {
   advance_by(r, 2);
 }
 RTS_NATIVE(kaw_script_leader, op_leader(r))
+
+/* 0E:E659: 04:BFD9 on the leader; next step (+2) */
+static void op_leader_c034(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_LEADER));
+  jsl_keep(r, 0x04BFD9);
+  advance_by(r, 2);
+}
+RTS_NATIVE(kaw_script_leader_c034, op_leader_c034(r))
+
+/* 0E:E6CF: the tent's spot (dp $E6 / $E8), the box (DB $011A) and dp $DA
+ * from the operands, then the leader sends out that type's units (04:C658,
+ * dp $21 = 7 meanwhile, then 0); next step (+10) */
+static void op_send(Regs *r) {
+  op_lda(r, 0x0007); wr_dp(r, 0x21, r->a);
+  op_lda(r, operand(r, 0)); wr_dp(r, 0xE6, r->a);
+  op_lda(r, operand(r, 2)); wr_dp(r, 0xE8, r->a);
+  op_lda(r, operand(r, 4)); wr_abs(r, 0x011A, 0, r->a);
+  op_lda(r, operand(r, 6)); wr_dp(r, 0xDA, r->a);
+  wr_dp(r, 0x21, 0);
+  op_ldx(r, rd_dp(r, DP_LEADER));
+  jsl_keep(r, 0x04C658);
+  advance_by(r, 10);
+}
+RTS_NATIVE(kaw_script_send, op_send(r))
+
+/* 0E:E6FC: the box (DB $011A) from the operand, run as the leader's action
+ * (0E:9302: it can wait for frames, so the jsl is handed over, its return
+ * pushed); then 0E:E709: next step (+4) */
+void kaw_script_box(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, operand(r, 0)); wr_abs(r, 0x011A, 0, r->a);
+  op_ldx(r, rd_dp(r, DP_LEADER));
+  regs_leave(r);
+  nat_push8(s, 0x0E); nat_push8(s, 0xE7); nat_push8(s, 0x08);   /* (jsl $0e9302 at E705) */
+  jump_to(s, 0x0E9302);
+}
+RTS_NATIVE(kaw_script_box_end, advance_by(r, 4))
 
 /* 0E:E710: 0E:EAB9, then the text 0E:E839; next step (+10) */
 static void op_text(Regs *r) {

@@ -261,6 +261,50 @@ void kaw_make_unit(Snes *s) {
   nat_rts(s);
 }
 
+/* 04:C6C3 (the tail of 04:C636, and jsr'd by 04:C658): units of the type
+ * taken out (0E:935C), the type's records set up (below) */
+static void type_send(Regs *r) {
+  Snes *s = r->s;
+  wr_dp(r, DP_PANEL_STATE, 0);                               /* C6C3 */
+  jsl_keep(r, 0x0E935C);
+  op_cmp(r, 0xFFFF);
+  if (f_z(r)) {                                              /* C6D1: no unit: the count back */
+    op_ldx(r, rd_dp(r, 0x0C)); op_lda(r, rd_dp(r, 0x0E));
+    nat_w16(s, (0x7FFF0D + r->x) & 0xFFFFFF, r->a);
+    jsl_keep(r, 0x0DEF4B);
+    op_lda(r, 0x0001); nat_w16(s, 0x7F646F, r->a);           /* C7AB */
+    return;
+  }
+  jsl_keep(r, 0x04C87A);                                     /* C6E0 */
+  op_ldx(r, rd_dp(r, 0xD8));
+  op_lda(r, rd_long(r, 0x00F31E, r->x));
+  op_ldx(r, rd_dp(r, 0xD4)); wr_dp(r, 0x08, r->x);
+  nat_w16(s, (0x7EF340 + r->x) & 0xFFFFFF, r->a);
+  op_tax(r); wr_dp(r, 0x0C, r->x);
+  op_lda(r, rd_dp(r, 0x08)); op_asl(r); op_asl(r); op_asl(r); op_tax(r); wr_dp(r, 0x49, r->x);
+  static const uint16_t tab[5] = { 0xF228, 0xF250, 0xF278, 0xF2A0, 0xF2C8 };
+  static const uint16_t dead[5] = { 0, 0x0448, 0x04D8, 0x05A0, 0x061C };   /* (lda #imm the next lda replaces) */
+  for (int i = 0; i < 5; i++) {
+    if (i) { op_lda(r, dead[i]); op_ldx(r, rd_dp(r, 0x49)); }
+    op_lda(r, rd_long(r, 0x009273 + 2 * i, r->x));
+    op_ldx(r, rd_dp(r, 0x08));
+    nat_w16(s, (0x7E0000 + tab[i] + r->x) & 0xFFFFFF, r->a);
+  }
+  for (int i = 0; i < 5; i++) {
+    op_ldx(r, rd_dp(r, 0x0C));
+    op_lda(r, rd_long(r, 0x049ED6 + 2 * i, r->x));
+    if (f_n(r)) continue;
+    op_ldx(r, rd_dp(r, 0x08));
+    nat_w16(s, (0x7E0000 + tab[i] + r->x) & 0xFFFFFF, r->a);
+  }
+  op_ldx(r, rd_dp(r, 0x0C)); op_lda(r, rd_long(r, 0x049EE0, r->x));
+  op_ldx(r, rd_dp(r, 0x08)); nat_w16(s, (0x7EF2F0 + r->x) & 0xFFFFFF, r->a);
+  op_ldx(r, rd_dp(r, 0x0C)); op_lda(r, rd_long(r, 0x049EE2, r->x));
+  op_ldx(r, rd_dp(r, 0x08)); nat_w16(s, (0x7EF318 + r->x) & 0xFFFFFF, r->a);
+  op_lda(r, rd_dp(r, 0xD4)); wr_dp(r, 0xD8, r->a);
+  op_lda(r, 0x0001); wr_dp(r, 0x04, r->a);
+}
+
 /* 04:C636 (jsr, from 04:C5E9: B while picking a unit in camera mode 2; and
  * from the mouse handler): give the picked unit the unit type chosen in the
  * status bar (DB $011A). Nothing while dp $04 / $06 or 7F:65E3 are set.
@@ -316,46 +360,24 @@ void kaw_assign_unit_type(Snes *s) {
     op_lda(r, 0x0000); nat_w16(s, (0x7FFF0D + r->x) & 0xFFFFFF, r->a);   /* C6B8: the last ones */
     jsl_keep(r, 0x0DEF4B);
   }
-  wr_dp(r, DP_PANEL_STATE, 0);                               /* C6C3 */
-  jsl_keep(r, 0x0E935C);
-  op_cmp(r, 0xFFFF);
-  if (f_z(r)) {                                              /* C6D1: no unit: the count back */
-    op_ldx(r, rd_dp(r, 0x0C)); op_lda(r, rd_dp(r, 0x0E));
-    nat_w16(s, (0x7FFF0D + r->x) & 0xFFFFFF, r->a);
-    jsl_keep(r, 0x0DEF4B);
-    op_lda(r, 0x0001); nat_w16(s, 0x7F646F, r->a);           /* C7AB */
-    regs_leave(r); nat_rts(s); return;
-  }
-  jsl_keep(r, 0x04C87A);                                     /* C6E0 */
-  op_ldx(r, rd_dp(r, 0xD8));
-  op_lda(r, rd_long(r, 0x00F31E, r->x));
-  op_ldx(r, rd_dp(r, 0xD4)); wr_dp(r, 0x08, r->x);
-  nat_w16(s, (0x7EF340 + r->x) & 0xFFFFFF, r->a);
-  op_tax(r); wr_dp(r, 0x0C, r->x);
-  op_lda(r, rd_dp(r, 0x08)); op_asl(r); op_asl(r); op_asl(r); op_tax(r); wr_dp(r, 0x49, r->x);
-  static const uint16_t tab[5] = { 0xF228, 0xF250, 0xF278, 0xF2A0, 0xF2C8 };
-  static const uint16_t dead[5] = { 0, 0x0448, 0x04D8, 0x05A0, 0x061C };   /* (lda #imm the next lda replaces) */
-  for (int i = 0; i < 5; i++) {
-    if (i) { op_lda(r, dead[i]); op_ldx(r, rd_dp(r, 0x49)); }
-    op_lda(r, rd_long(r, 0x009273 + 2 * i, r->x));
-    op_ldx(r, rd_dp(r, 0x08));
-    nat_w16(s, (0x7E0000 + tab[i] + r->x) & 0xFFFFFF, r->a);
-  }
-  for (int i = 0; i < 5; i++) {
-    op_ldx(r, rd_dp(r, 0x0C));
-    op_lda(r, rd_long(r, 0x049ED6 + 2 * i, r->x));
-    if (f_n(r)) continue;
-    op_ldx(r, rd_dp(r, 0x08));
-    nat_w16(s, (0x7E0000 + tab[i] + r->x) & 0xFFFFFF, r->a);
-  }
-  op_ldx(r, rd_dp(r, 0x0C)); op_lda(r, rd_long(r, 0x049EE0, r->x));
-  op_ldx(r, rd_dp(r, 0x08)); nat_w16(s, (0x7EF2F0 + r->x) & 0xFFFFFF, r->a);
-  op_ldx(r, rd_dp(r, 0x0C)); op_lda(r, rd_long(r, 0x049EE2, r->x));
-  op_ldx(r, rd_dp(r, 0x08)); nat_w16(s, (0x7EF318 + r->x) & 0xFFFFFF, r->a);
-  op_lda(r, rd_dp(r, 0xD4)); wr_dp(r, 0xD8, r->a);
-  op_lda(r, 0x0001); wr_dp(r, 0x04, r->a);
+  type_send(r);
   regs_leave(r);
   nat_rts(s);
+}
+
+/* 04:C658 (jsl, from the input script's 0E:E6CF, X = the leader): the
+ * box (DB $011A) is the type (dp $D8 = it * 2, $D4 = it), the count to send
+ * is dp $08 (into $011A), then 04:C6C3 as above (jsr) */
+void kaw_send_type(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, rd_abs(r, 0x011A, 0)); op_asl(r); wr_dp(r, 0xD8, r->a); op_tax(r);
+  op_lda(r, rd_abs(r, 0x011A, 0)); wr_dp(r, 0xD4, r->a);
+  op_lda(r, rd_dp(r, 0x08)); wr_abs(r, 0x011A, 0, r->a);
+  op_push16(r, 0xC66B);                                      /* (jsr $c6c3) */
+  type_send(r);
+  nat_pull8(s); nat_pull8(s);
+  regs_leave(r);
+  nat_rtl(s);
 }
 
 /* 04:C055 / 04:C09E (X = a unit): turn it to face right / left. Already

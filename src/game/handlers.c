@@ -1062,11 +1062,9 @@ static void rope_turn(Regs *r) {
 
 /* 0E:A7A0: a rope's end: tiles $296 / $295 (with bits $4000) under it ->
  * walking again (0E:A1F0) facing right, x speed -1 + $6E2B (fraction), not
- * waiting, $32 = $30, no secondary handler, $0A and $2E cleared. Returns
- * false where the other end's case (tiles $295 / $296: facing left, never
- * seen in testing) is handed to the original (0E:A7EE), its jsr's return
- * address pushed. */
-static bool rope_end(Regs *r) {
+ * waiting, $32 = $30, no secondary handler, $0A and $2E cleared; tiles
+ * $295 / $296 (0E:A7EE) -> the same facing left, x speed 0 + $91D5 */
+static void rope_end(Regs *r) {
   ldx_obj(r);
   jsr_keep(r, TILE_ADDR);
   op_lda(r, rd_abs(r, 0x0000, r->y)); op_and(r, 0x43FF); op_cmp(r, 0x4296);
@@ -1075,10 +1073,20 @@ static bool rope_end(Regs *r) {
   }
   if (!f_z(r)) {
     op_cmp(r, 0x0295);                                        /* A7EE (A as left by the test above) */
-    if (!f_z(r)) return true;
-    op_push16(r, 0xA79C);                                     /* (jsr $a7a0 from A79A) */
-    leave_to(r, 0xA7F3);
-    return false;
+    if (!f_z(r)) return;
+    op_lda(r, rd_abs(r, 0x0002, r->y)); op_and(r, 0x43FF); op_cmp(r, 0x0296);
+    if (!f_z(r)) return;
+    op_lda(r, 0xA1F0); sta_f(r, OBJ_HANDLER);
+    ora_f(r, OBJ_ATTR, 0x4000);
+    and_f(r, OBJ_MOVE, 0xF7FD);
+    and_f(r, OBJ_TILE, 0xFFDF);
+    op_lda(r, 0x0030); sta_f(r, OBJ_DRAW);
+    op_lda(r, 0x877D); sta_f(r, OBJ_HANDLER2);
+    op_lda(r, 0x91D5); sta_f(r, OBJ_VX_FRAC);
+    stz_f(r, OBJ_VX);
+    stz_f(r, 0x0A);
+    stz_f(r, 0x2E);
+    return;
   }
   op_lda(r, 0xA1F0); sta_f(r, OBJ_HANDLER);
   and_f(r, OBJ_ATTR, 0xBFFF);
@@ -1090,7 +1098,6 @@ static bool rope_end(Regs *r) {
   op_lda(r, 0xFFFF); sta_f(r, OBJ_VX);
   stz_f(r, 0x0A);
   stz_f(r, 0x2E);
-  return true;
 }
 
 /* 0E:A786 (state handler, X = the unit): climbing a rope: 4 pixels a frame
@@ -1110,7 +1117,7 @@ void kaw_rope_climb(Snes *s) {
     lda_f(r, OBJ_Y); op_and(r, 0x0007);
     if (f_z(r)) {
       rope_turn(r);
-      if (!rope_end(r)) return;
+      rope_end(r);
     }
   }
   leave_to(r, 0x877D);

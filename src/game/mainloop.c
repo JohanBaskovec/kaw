@@ -680,6 +680,121 @@ void kaw_frame_script_next(Snes *s) {
   }
   jump_to(s, 0x04B517);
 }
+/* 04:B43F, B453, B467, B47B, B48F (jsr, screen script commands): the
+ * scrolling frame script $05D0 / $05DC / $0620 / $06D6 / $06E6 (7F:6575,
+ * its state 7F:6577 = 0) run by 04:B541 (it waits for frames: the jsr is
+ * pushed and handed over, 2 bytes deeper; the rts after it a native).
+ * ($05D0 first seen in the fourth exploration round, level 1.) */
+static void scroll_script(Snes *s, uint16_t id, uint16_t last) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  nat_w16(s, 0x7F6575, id);
+  c->a = 0; nat_nz16(s, 0);
+  nat_w16(s, 0x7F6577, 0);
+  push_ret(s, last);
+  jump_to(s, 0x04B541);
+}
+void kaw_scroll_script_05d0(Snes *s) { scroll_script(s, 0x05D0, 0xB451); }
+void kaw_scroll_script_05dc(Snes *s) { scroll_script(s, 0x05DC, 0xB465); }
+void kaw_scroll_script_0620(Snes *s) { scroll_script(s, 0x0620, 0xB479); }
+void kaw_scroll_script_06d6(Snes *s) { scroll_script(s, 0x06D6, 0xB48D); }
+void kaw_scroll_script_06e6(Snes *s) { scroll_script(s, 0x06E6, 0xB4A1); }
+/* 04:B541 / B543, each frame of the scrolling loop: the script's step (jsl
+ * 0E:E594, pushed and handed over, 3 bytes deeper), then 04:B547 */
+void kaw_scroll_script_step(Snes *s) {
+  push_ret_long(s, 0x04, 0xB546);
+  jump_to(s, 0x0EE594);
+}
+void kaw_scroll_script_start(Snes *s) {
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
+  kaw_scroll_script_step(s);
+}
+/* 04:B547: the VBlank count cleared, then the two-frame wait (04:B549) */
+void kaw_scroll_script_wait(Snes *s) {
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  jump_to(s, 0x04B549);
+}
+/* 04:B550 (after the wait): the script over (7F:6577 = 2): 04:B576; else
+ * the next step (04:B543), every second time with dp $DC cleared, the text
+ * layer scrolled a pixel (dp $9E + 1 into BG1's horizontal scroll, $2111,
+ * high byte 0) and the VBlank count cleared */
+void kaw_scroll_script_next(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = nat_r16(s, 0x7F6577);
+  nat_setp(s, FLAG_C, c->a >= 2); nat_nz16(s, (uint16_t)(c->a - 2));
+  if (c->a == 2) { jump_to(s, 0x04B576); return; }
+  uint16_t dc = (uint16_t)(dp_get(s, 0xDC) + 1);
+  dp_set(s, 0xDC, dc);
+  c->a = dc;
+  nat_setp(s, FLAG_C, dc >= 2); nat_nz16(s, (uint16_t)(dc - 2));
+  if (dc == 2) {
+    dp_set(s, 0xDC, 0);
+    uint32_t db = (uint32_t)c->db << 16;
+    uint16_t at = (uint16_t)(c->d + 0x9E);
+    uint8_t v = (uint8_t)(nat_r8(s, at) + 1);                /* sep #$20 : inc $9e : lda $9e */
+    nat_w8(s, at, v);
+    c->a = (uint16_t)((c->a & 0xFF00) | v); nat_nz8(s, v);
+    nat_w8(s, db | 0x2111, v);
+    nat_w8(s, db | 0x2111, 0);
+    c->p &= (uint8_t)~(FLAG_M | FLAG_X);                     /* rep #$30 */
+    dp_set(s, DP_VBLANK_COUNT, 0);
+  }
+  jump_to(s, 0x04B543);
+}
+
+/* 0E:E897 (jsl): the VBlank handler's second part at 00:80DB becomes
+ * 00:8074, which uploads the BG1 text buffer once */
+void kaw_text_upload_later(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = dp_get(s, DP_VBLANK2);
+  nat_setp(s, FLAG_C, c->a >= 0x80DB); nat_nz16(s, (uint16_t)(c->a - 0x80DB));
+  if (c->a == 0x80DB) { c->a = 0x8074; nat_nz16(s, c->a); dp_set(s, DP_VBLANK2, c->a); }
+  nat_rtl(s);
+}
+
+/* 0D:EE73 (the menu $0148's setup, from 0E:ED74): digits 0-3, 5, 6 of
+ * 7F:FF35 (every second byte) as characters ('0' + it, at 7F:642D) at column
+ * 20, rows 6, 8, 10, 12, 16, 18 (0E:E839), then the upload (0E:E897) */
+static void option_digits(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, 0x0000); wr_dp(r, 0x2F, r->a);
+  op_ldx(r, 0x0000);
+  do {
+    wr_dp(r, 0x59, r->x);
+    uint8_t lo = (uint8_t)(r->x << 1);                       /* sep #$20 : txa : asl a : tax */
+    r->a = (uint16_t)((r->a & 0xFF00) | lo);
+    op_ldx(r, r->a);
+    uint8_t ch = (uint8_t)(nat_r8(s, (0x7FFF35u + r->x) & 0xFFFFFF) + 0x30);   /* lda : clc : adc #$30 */
+    { uint8_t m = (uint8_t)(ch - 0x30); bool v = (~(m ^ 0x30) & (m ^ ch) & 0x80) != 0;
+      nat_setp(s, FLAG_C, m + 0x30 > 0xFF); nat_setp(s, FLAG_V, v); }
+    nat_w8(s, 0x7F642D, ch);
+    r->a = (uint16_t)(r->a & 0xFF00); nat_nz8(s, 0);
+    nat_w8(s, 0x7F642E, 0);
+    op_lda(r, 0x0014); wr_dp(r, 0x08, r->a);
+    op_lda(r, 0x0006); op_clc(r); op_adc(r, rd_dp(r, 0x2F)); wr_dp(r, 0x0A, r->a);
+    op_lda(r, 0x642D); wr_dp(r, 0x0C, r->a);
+    op_lda(r, 0x007F); wr_dp(r, 0x0E, r->a);
+    jsl_keep(r, 0x0EE839);
+    op_ldx(r, rd_dp(r, 0x59));
+    do {
+      op_lda(r, rd_dp(r, 0x2F)); op_clc(r); op_adc(r, 0x0002); wr_dp(r, 0x2F, r->a);
+      op_ldx(r, (uint16_t)(r->x + 1));
+      op_cmp_v(r, r->x, 0x0004);
+    } while (f_z(r));
+    op_cmp_v(r, r->x, 0x0007);
+  } while (!f_z(r));
+  jsl_keep(r, 0x0EE897);
+  regs_leave(r);
+}
+void kaw_option_digits(Snes *s) { option_digits(s); nat_rtl(s); }
+/* 0E:ED74 (jsr): jsl 0D:EE73 ; rts */
+void kaw_option_digits_near(Snes *s) {
+  push_ret_long(s, 0x0E, 0xED77);
+  option_digits(s);
+  nat_rtl(s);
+  nat_rts(s);
+}
+
 /* 04:B576 (the loop's end): HDMA and NMI off, forced blank ($80 in dp $96,
  * $2100); rts */
 void kaw_frame_script_end(Snes *s) {
@@ -1301,6 +1416,121 @@ void kaw_main_after_score(Snes *s) {
   Cpu *c = &s->cpu;
   c->a = nat_r16(s, 0x7F6569); nat_nz16(s, c->a);
   jump_to(s, c->a ? 0x0E8155 : 0x0E804E);
+}
+
+/* ---- A level won (0E:80C0, the outcome table's second entry: 7F:6465 = 2) ----
+ * The level's end screen, the score added up, the next level (0B:81BA), the
+ * password screen (menu screen $01D2), then the next level's loading and the
+ * level (0E:8081). Each call waits for frames, so each is handed over as in
+ * the main flow above; the plain jsl's and jmp's between are glue
+ * (glue.c). */
+
+/* 0E:80C0: dp $FE = $15 goes on at 0E:811B, $16 and up at 0E:8107; else at
+ * 0E:80CE: the end screen (04:B353, glue), then 0E:80D2 */
+void kaw_won_level(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t fe = dp_get(s, 0xFE);
+  c->a = fe;
+  if (fe == 0x15) { nat_setp(s, FLAG_C, true); nat_nz16(s, 0); jump_to(s, 0x0E811B); return; }
+  nat_setp(s, FLAG_C, fe >= 0x16); nat_nz16(s, (uint16_t)(fe - 0x16));
+  jump_to(s, fe >= 0x16 ? 0x0E8107 : 0x0E80CE);
+}
+/* 0E:80D2: the level's score (7F:6567) added to the total (7F:6569) and
+ * cleared; the next level: dp $FE = 0B:81BA[$FE - 1] (0E:81A8); 0D:F0F5;
+ * then the password screen: menu screen $01D2 (0E:E8A4, 3 bytes deeper) */
+void kaw_won_score(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t t = nat_adc16(s, nat_r16(s, 0x7F6569), nat_r16(s, 0x7F6567), false);   /* clc : adc */
+  nat_w16(s, 0x7F6569, t);
+  c->a = 0; nat_nz16(s, 0);
+  nat_w16(s, 0x7F6567, 0);
+  uint16_t v = (uint16_t)(dp_get(s, 0xFE) - 1);             /* 0E:81A8 (jsr): dec : asl : tax */
+  nat_setp(s, FLAG_C, v & 0x8000);
+  c->x = (uint16_t)(v << 1);
+  c->a = nat_r16(s, 0x0B81BA + c->x); nat_nz16(s, c->a);
+  dp_set(s, 0xFE, c->a);
+  nat_call_long(s, 0x0DF0F5);
+  c->a = 0x01D2; nat_nz16(s, c->a);
+  nat_w16(s, 0x7F6601, 0x01D2);
+  push_ret_long(s, 0x0E, 0x80F7);
+  jump_to(s, 0x0EE8A4);
+}
+/* 0E:8107 (dp $FE >= $16, the training levels): a score: screen 04:B38A,
+ * else 04:B39C (3 bytes deeper; then 0E:80D2) */
+void kaw_won_training(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = nat_r16(s, 0x7F6567); nat_nz16(s, c->a);
+  if (c->a) { push_ret_long(s, 0x0E, 0x8110); jump_to(s, 0x04B38A); }
+  else { push_ret_long(s, 0x0E, 0x8117); jump_to(s, 0x04B39C); }
+}
+/* 0E:8123 (after level $15's screens): dp $FE = $18, then its loading
+ * (0E:8128) */
+void kaw_won_last(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = 0x0018; nat_nz16(s, c->a);
+  dp_set(s, 0xFE, 0x0018);
+  jump_to(s, 0x0E8128);
+}
+/* 0E:817F (outcome 3, the outcome table 00:8572): back to the first level
+ * (dp $FE = $18; its loading, 0E:8184, and 0D:E1B9 are glue), then 0E:818C */
+void kaw_outcome_restart(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = 0x0018; nat_nz16(s, c->a);
+  dp_set(s, 0xFE, 0x0018);
+  jump_to(s, 0x0E8184);                                      /* (kaw-headless's level warp hooks 0E:8184) */
+}
+/* 0E:818C: the scores (7F:6567, 7F:6569) cleared, sound command 4 (port
+ * 2140), then the menus (0E:806A) */
+void kaw_outcome_restart_end(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = 0; nat_nz16(s, 0);
+  nat_w16(s, 0x7F6567, 0); nat_w16(s, 0x7F6569, 0);
+  c->a = 0x0004; nat_nz16(s, c->a);
+  nat_w8(s, 0x002140, 0x04);                                 /* sep #$20 : sta : rep #$30 */
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  jump_to(s, 0x0E806A);
+}
+
+/* 04:B353, B37A, B38A, B39C (jsl): after 0D:E1AB, a text screen through
+ * 04:B419 (handed over, 3 bytes deeper; their rtl's are natives): B353 the
+ * level's end ($0000 with a score, else $0026), B37A $004C, B38A $00CC,
+ * B39C $00DA */
+static void text_screen(Snes *s, uint16_t id, uint16_t last) {
+  Cpu *c = &s->cpu;
+  c->a = id; nat_nz16(s, id);
+  nat_w16(s, 0x7F6575, id);
+  push_ret_long(s, 0x04, last);
+  jump_to(s, 0x04B419);
+}
+void kaw_screen_level_end(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  nat_call_long(s, 0x0DE1AB);
+  uint16_t a = nat_r16(s, 0x7F6567);
+  nat_setp(s, FLAG_C, true); nat_nz16(s, a);                 /* cmp #$0000 */
+  if (a) text_screen(s, 0x0000, 0xB36C);
+  else text_screen(s, 0x0026, 0xB378);
+}
+void kaw_screen_004c(Snes *s) { nat_call_long(s, 0x0DE1AB); text_screen(s, 0x004C, 0xB388); }
+void kaw_screen_00cc(Snes *s) {
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+  nat_call_long(s, 0x0DE1AB); text_screen(s, 0x00CC, 0xB39A);
+}
+void kaw_screen_00da(Snes *s) {
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+  nat_call_long(s, 0x0DE1AB); text_screen(s, 0x00DA, 0xB3AC);
+}
+/* 0E:E3A8 (jsl): the screen script $05FE, its state 7F:6577 = 0 (04:B419,
+ * handed over; the rtl, 0E:E3BC, a native) */
+void kaw_screen_05fe(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  c->a = 0; nat_nz16(s, 0);
+  nat_w16(s, 0x7F6577, 0);
+  c->a = 0x05FE; nat_nz16(s, c->a);
+  nat_w16(s, 0x7F6575, 0x05FE);
+  push_ret_long(s, 0x0E, 0xE3BB);
+  jump_to(s, 0x04B419);
 }
 
 /* 0E:EF9E (jsl): the three-frame wait below (jsr, 2 bytes deeper; the rtl,

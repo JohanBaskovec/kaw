@@ -1710,6 +1710,87 @@ void kaw_guard_action(Snes *s) {
   nat_rts(s);
 }
 
+/* 0E:923A, 9248, 9256, 9264 (the king's boxes 2-5): a spell he has (bit 0
+ * to 3 of 7F:6559) cast where he stands (0E:9273): unless one of the two
+ * tiles below him is solid (attribute bit 0), his two map words are looked
+ * up in the level's list of spots (03:F954 from 03:FE36 by level, 8 bytes
+ * each: the two words, a block, the spell); at his spot, 04:D60A puts the
+ * block there if it's the spell for it. (With a solid tile under him the
+ * search starts from his object's address instead, as in the original) */
+static void king_spell(Snes *s, uint16_t bit, uint16_t spell) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, nat_r16(s, 0x7F6559)); op_and(r, bit);
+  if (f_z(r)) { regs_leave(r); nat_rts(s); return; }
+  op_lda(r, spell); wr_dp(r, 0x2B, r->a);
+  nat_push8(s, s->cpu.p); nat_push8(s, s->cpu.db);              /* php ; phb */
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+  op_lda(r, 0x7E7E); op_push16(r, r->a);
+  s->cpu.db = nat_pull8(s); s->cpu.db = nat_pull8(s); nat_nz8(s, s->cpu.db);
+  op_ldx(r, rd_dp(r, DP_LEADER));
+  jsr_keep(r, 0xAFB0);
+  wr_dp(r, 0x59, r->x);
+  bool step = false;
+  for (int k = 0; k < 4 && !step; k += 2) {
+    op_lda(r, rd_abs(r, (uint16_t)(0x0200 + k), r->y)); op_and(r, 0x03FF); op_asl(r); op_tax(r);
+    op_lda(r, rd_long(r, 0x7EE100, r->x)); op_and(r, 0x0001);
+    if (!f_z(r)) step = true;                                  /* (92F5) */
+  }
+  op_ldx(r, rd_dp(r, 0x59));
+  if (!step) {
+    op_lda(r, rd_abs(r, 0x0000, r->y)); op_and(r, 0x03FF); wr_dp(r, 0x08, r->a);
+    op_lda(r, rd_abs(r, 0x0002, r->y)); op_and(r, 0x03FF); wr_dp(r, 0x0A, r->a);
+    wr_dp(r, 0x2F, 0);
+    op_lda(r, rd_dp(r, 0xFE)); op_lda(r, (uint16_t)(r->a - 1)); op_asl(r); op_tax(r);
+    op_lda(r, rd_long(r, 0x03FE36, r->x)); op_tax(r);
+  }
+  for (;; step = true) {
+    if (step) { op_txa(r); op_clc(r); op_adc(r, 0x0008); op_tax(r); }   /* 92F7 */
+    op_lda(r, rd_long(r, 0x03F954, r->x)); op_cmp(r, 0x0000);
+    if (f_z(r)) break;
+    wr_dp(r, 0x0C, r->a);
+    op_lda(r, rd_long(r, 0x03F956, r->x)); wr_dp(r, 0x0E, r->a);
+    regs_leave(r); nat_exec_hooks(s, 0x0E92D7);              /* (forced tests: kaw-headless -e force:0E92D7:..) */
+    op_lda(r, rd_dp(r, 0x08)); op_cmp(r, rd_dp(r, 0x0C));
+    if (!f_z(r)) continue;
+    op_lda(r, rd_dp(r, 0x0A)); op_cmp(r, rd_dp(r, 0x0E));
+    if (!f_z(r)) continue;
+    op_lda(r, rd_long(r, 0x03F95A, r->x)); wr_dp(r, 0x2F, r->a);
+    op_lda(r, rd_long(r, 0x03F958, r->x)); op_tax(r);
+    jsl_keep(r, 0x04D60A);
+    break;
+  }
+  s->cpu.db = nat_pull8(s); nat_nz8(s, s->cpu.db); s->cpu.p = nat_pull8(s);   /* plb ; plp */
+  regs_leave(r);
+  nat_rts(s);
+}
+void kaw_king_spell_1(Snes *s) { king_spell(s, 0x0001, 1); }
+void kaw_king_spell_2(Snes *s) { king_spell(s, 0x0002, 2); }
+void kaw_king_spell_3(Snes *s) { king_spell(s, 0x0004, 3); }
+void kaw_king_spell_4(Snes *s) { king_spell(s, 0x0008, 4); }
+
+/* 04:D60A (jsl, DB = $7E, Y = a map address, X = a block in 03:F8F0): when
+ * the spell cast ($2B) is the spot's ($2F), the block's 2x3 tiles go into
+ * the map from the row above Y, and the map's words there are copied to
+ * its copy at 7F:670B */
+void kaw_place_block(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  static const uint16_t at[6] = { 0x0000, 0x0002, 0x0200, 0x0202, 0x0400, 0x0402 };
+  op_lda(r, rd_dp(r, 0x2B)); op_cmp(r, rd_dp(r, 0x2F));
+  if (f_z(r)) {
+    op_lda(r, r->y); op_sec(r); op_sbc(r, 0x0200); op_tay(r);
+    for (int i = 0; i < 6; i++) { op_lda(r, rd_long(r, 0x03F8F0u + 2u * i, r->x)); wr_abs(r, at[i], r->y, r->a); }
+    op_push16(r, r->x);
+    op_lda(r, r->y); op_sec(r); op_sbc(r, 0x2000); op_tax(r);
+    for (int i = 0; i < 6; i++) {
+      op_lda(r, rd_long(r, 0x7E2000u + at[i], r->x));
+      nat_w16(s, (0x7F670Bu + at[i] + r->x) & 0xFFFFFF, r->a);
+    }
+    op_ldx(r, op_pull16(r));
+  }
+  regs_leave(r);
+  nat_rtl(s);
+}
+
 /* 0E:8641 (class 4's box 1): a walking unit (0E:A1F0) that's free (no
  * animation, handler2 none, not shooting, not leaving): the leader halts
  * with collision type $13 and its type's action animation (00:9243, timer
@@ -2039,6 +2120,35 @@ void kaw_cast_12(Snes *s) { cast_box(s, 0x000C, false); }   /* 0E:9980 */
 void kaw_cast_14(Snes *s) { cast_box(s, 0x000E, false); }   /* 0E:9894 */
 void kaw_cast_16(Snes *s) { cast_box(s, 0x0010, false); }   /* 0E:990C */
 void kaw_cast_18(Snes *s) { cast_box(s, 0x0012, false); }   /* 0E:98E6 */
+
+/* 0E:989D (a spell's routine, from 00:8732): a shot (template $13B8) from
+ * the leader, 14 pixels ahead facing right (6 behind facing left, as it
+ * reads) and 4 down, flying at 4 / -4 pixels a frame */
+void kaw_spell_shot(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_ldx(r, rd_dp(r, DP_LEADER));
+  op_lda(r, rd_f(r, r->x, OBJ_Y)); op_clc(r); op_adc(r, 0x0004); wr_dp(r, 0x0A, r->a);
+  op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0x4000);
+  if (!f_z(r)) {
+    op_lda(r, rd_f(r, r->x, OBJ_X)); op_clc(r); op_adc(r, 0x000E); wr_dp(r, 0x08, r->a);
+    op_lda(r, 0x0004); wr_dp(r, 0x45, r->a);
+  } else {
+    op_lda(r, rd_f(r, r->x, OBJ_X)); op_sec(r); op_sbc(r, 0x0006); wr_dp(r, 0x08, r->a);
+    op_lda(r, 0xFFFC); wr_dp(r, 0x45, r->a);
+  }
+  op_ldx(r, 0x13B8);
+  jsr_keep(r, 0xBD56);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (!f_z(r)) {
+    op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, OBJ_X, r->a);
+    op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, OBJ_Y, r->a);
+    wr_f(r, r->x, 0x18, 0);
+    wr_f(r, r->x, 0x1A, 0);
+    op_lda(r, rd_dp(r, 0x45)); wr_f(r, r->x, OBJ_VX, r->a);
+  }
+  regs_leave(r);
+  nat_rts(s);
+}
 
 /* 0E:9AE9 (jsr, from the spells' routines, dp $0E = the side, dp $45 =
  * the effect's index in 00:8746): the units on screen get an effect. Used

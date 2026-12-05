@@ -196,6 +196,15 @@ void kaw_install_natives(Snes *s) {
     snes_set_native_jump(s, 0x0E8CBA, kaw_free_now, "free_now", SNES_NATIVE_FLAGS_DEAD, next, 1);
     snes_set_native_jump(s, 0x0EEB89, kaw_set_6603_e973, "set_6603_e973", SNES_NATIVE_FLAGS_DEAD, next, 1);
     snes_set_native_jump(s, 0x0EEBDC, kaw_set_6601_2cc, "set_6601_2cc", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0EEBA9, kaw_set_menu_4e, "set_menu_4e", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0EEBBA, kaw_set_menu_148, "set_menu_148", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0EEBCB, kaw_set_menu_380, "set_menu_380", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0EEC23, kaw_menu_back, "menu_back", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0EECEA, kaw_set_6603_e973, "set_6603_e973_ecea", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0EEB93, kaw_password_flip, "password_flip", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0EEBED, kaw_option_down, "option_down", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0EEC08, kaw_option_up, "option_up", SNES_NATIVE_FLAGS_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0EECF7, kaw_password_check, "password_check", SNES_NATIVE_FLAGS_DEAD, next, 1);
     snes_set_native_jump(s, 0x0EDBCB, kaw_anim_then_free, "anim_then_free_dbcb", SNES_NATIVE_FLAGS_DEAD, next, 1);
     snes_set_native_jump(s, 0x0EA054, kaw_anim_then_free_y, "anim_then_free_a054", SNES_NATIVE_FLAGS_DEAD, next, 1);
     snes_set_native_jump(s, 0x0ECA7D, kaw_anim_then_free_y, "anim_then_free_ca7d", SNES_NATIVE_FLAGS_DEAD, next, 1);
@@ -333,6 +342,16 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0EE5F2, kaw_script_advance, "script_advance", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EE5FC, kaw_script_pick, "script_pick", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EE614, kaw_script_wait, "script_wait", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EE62A, kaw_script_wait10, "script_wait10", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EE659, kaw_script_leader_c034, "script_leader_c034", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0EE6CF, kaw_script_send, "script_send", SNES_NATIVE_RTS);
+  { static const uint32_t to_9302[] = { 0x0E9302 };
+    snes_set_native_jump(s, 0x0EE6FC, kaw_script_box, "script_box", 0, to_9302, 1);
+    snes_set_native_frame(s, 0x0EE6FC, -3); }
+  snes_set_native(s, 0x0EE709, kaw_script_box_end, "script_box_end", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0ED4E3, kaw_rts_only, "action_none", SNES_NATIVE_RTS);   /* (an rts in the action tables) */
+  snes_set_native(s, 0x0E989D, kaw_spell_shot, "spell_shot", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x04C658, kaw_send_type, "send_type", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0EE649, kaw_script_state2, "script_state2", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EE651, kaw_script_state3, "script_state3", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EE666, kaw_script_leader, "script_leader", SNES_NATIVE_RTS);
@@ -467,6 +486,26 @@ void kaw_install_natives(Snes *s) {
   snes_set_native_jump(s, 0x04B51B, kaw_frame_script_wait, "frame_script_wait", 0, to_b51d, 1);
   snes_set_native_jump(s, 0x04B524, kaw_frame_script_next, "frame_script_next", 0, fs_next, 2);
   snes_set_native(s, 0x04B576, kaw_frame_script_end, "frame_script_end", SNES_NATIVE_RTS);
+  {
+    static const uint32_t to_b541[] = { 0x04B541 }, to_b549[] = { 0x04B549 }, ss_next[] = { 0x04B543, 0x04B576 };
+    static const struct { uint32_t at; SnesNativeFn fn; const char *name; } sc[] = {
+      { 0x04B43F, kaw_scroll_script_05d0, "scroll_script_05d0" }, { 0x04B453, kaw_scroll_script_05dc, "scroll_script_05dc" }, { 0x04B467, kaw_scroll_script_0620, "scroll_script_0620" },
+      { 0x04B47B, kaw_scroll_script_06d6, "scroll_script_06d6" }, { 0x04B48F, kaw_scroll_script_06e6, "scroll_script_06e6" } };
+    for (int i = 0; i < 5; i++) {
+      snes_set_native_jump(s, sc[i].at, sc[i].fn, sc[i].name, 0, to_b541, 1);
+      snes_set_native_frame(s, sc[i].at, -2);
+      snes_set_native(s, sc[i].at + 0x13, kaw_rts_only, "rts_after_call", SNES_NATIVE_RTS);
+    }
+    snes_set_native_jump(s, 0x04B541, kaw_scroll_script_start, "scroll_script_start", 0, to_e594, 1);
+    snes_set_native_frame(s, 0x04B541, -3);
+    snes_set_native_jump(s, 0x04B543, kaw_scroll_script_step, "scroll_script_step", 0, to_e594, 1);
+    snes_set_native_frame(s, 0x04B543, -3);
+    snes_set_native_jump(s, 0x04B547, kaw_scroll_script_wait, "scroll_script_wait", 0, to_b549, 1);
+    snes_set_native_jump(s, 0x04B550, kaw_scroll_script_next, "scroll_script_next", 0, ss_next, 2);
+    snes_set_native(s, 0x0EE897, kaw_text_upload_later, "text_upload_later", SNES_NATIVE_RTL);
+    snes_set_native(s, 0x0DEE73, kaw_option_digits, "option_digits", SNES_NATIVE_RTL);
+    snes_set_native(s, 0x0EED74, kaw_option_digits_near, "option_digits_near", SNES_NATIVE_RTS);
+  }
   snes_set_native_jump(s, 0x0EE4FA, kaw_scene_first_half, "scene_first_half", 0, scene_wait1, 1);
   snes_set_native_jump(s, 0x0EE514, kaw_scene_second_half, "scene_second_half", 0, scene_checks, 1);
   snes_set_native_frame(s, 0x0EE514, 2);
@@ -478,7 +517,9 @@ void kaw_install_natives(Snes *s) {
                           to_e8a4[] = { 0x0EE8A4 }, to_f0e3[] = { 0x0DF0E3 }, to_e1b9[] = { 0x0DE1B9 },
                           to_80a1[] = { 0x0E80A1 }, to_b419m[] = { 0x04B419 }, won[] = { 0x0E8148, 0x0E8170 },
                           to_b3ae[] = { 0x04B3AE }, after_score[] = { 0x0E804E, 0x0E8155 },
-                          to_ef82[] = { 0x0EEF82 }, to_ef84[] = { 0x0EEF84 }, to_8066[] = { 0x0E8066 };
+                          to_ef82[] = { 0x0EEF82 }, to_ef84[] = { 0x0EEF84 }, to_8066[] = { 0x0E8066 },
+                          won_level[] = { 0x0E811B, 0x0E8107, 0x0E80CE }, won_training[] = { 0x04B38A, 0x04B39C },
+                          to_8128[] = { 0x0E8128 }, to_8184[] = { 0x0E8184 }, to_806a[] = { 0x0E806A };
     static const struct { uint32_t at; SnesNativeFn fn; const char *name; const uint32_t *to; int n, frame; } m[] = {
       { 0x0E804E, kaw_main_new_game, "main_new_game", to_eac1, 1, -3 },
       { 0x0E805D, kaw_main_title, "main_title", to_e446, 1, -3 },
@@ -492,6 +533,17 @@ void kaw_install_natives(Snes *s) {
       { 0x0E8141, kaw_main_won, "main_won", won, 2, 0 },
       { 0x0E8148, kaw_main_score, "main_score", to_b3ae, 1, -3 },
       { 0x0E814C, kaw_main_after_score, "main_after_score", after_score, 2, 0 },
+      { 0x0E80C0, kaw_won_level, "won_level", won_level, 3, 0 },
+      { 0x0E80D2, kaw_won_score, "won_score", to_e8a4, 1, -3 },
+      { 0x0E8107, kaw_won_training, "won_training", won_training, 2, -3 },
+      { 0x0E8123, kaw_won_last, "won_last", to_8128, 1, 0 },
+      { 0x0E817F, kaw_outcome_restart, "outcome_restart", to_8184, 1, 0 },
+      { 0x0E818C, kaw_outcome_restart_end, "outcome_restart_end", to_806a, 1, 0 },
+      { 0x04B353, kaw_screen_level_end, "screen_level_end", to_b419m, 1, -3 },
+      { 0x04B37A, kaw_screen_004c, "screen_004c", to_b419m, 1, -3 },
+      { 0x04B38A, kaw_screen_00cc, "screen_00cc", to_b419m, 1, -3 },
+      { 0x04B39C, kaw_screen_00da, "screen_00da", to_b419m, 1, -3 },
+      { 0x0EE3A8, kaw_screen_05fe, "screen_05fe", to_b419m, 1, -3 },
       { 0x0EEF9E, kaw_wait3_long, "wait3_long", to_ef82, 1, -2 },
       { 0x0EEF82, kaw_wait3_start, "wait3_start", to_ef84, 1, 0 },
     };
@@ -501,6 +553,8 @@ void kaw_install_natives(Snes *s) {
     }
     snes_set_native_steps(s, 0x0E8091, kaw_main_outcome, "main_outcome", 0, 7);
     snes_set_native(s, 0x0E80BF, kaw_rts_only, "rts_after_call", SNES_NATIVE_RTS);
+    static const uint32_t won_rtls[] = { 0x04B36D, 0x04B379, 0x04B389, 0x04B39B, 0x04B3AD, 0x0EE3BC };
+    for (int i = 0; i < 6; i++) snes_set_native(s, won_rtls[i], kaw_rtl_only, "rtl_after_call", SNES_NATIVE_RTL);
     snes_set_native(s, 0x0EEFA1, kaw_rtl_only, "rtl_after_call", SNES_NATIVE_RTL);
     snes_set_native(s, 0x0EEF8B, kaw_wait3_end, "wait3_end", SNES_NATIVE_RTS);
   }
@@ -549,6 +603,7 @@ void kaw_install_natives(Snes *s) {
   snes_set_native_jump(s, 0x0EAADB, kaw_pipe_leave, "pipe_leave", 0, next_object, 1);
   snes_set_native_jump(s, 0x0EA703, kaw_rope_wait, "rope_wait", 0, next_object, 1);
   snes_set_native_jump(s, 0x0EA786, kaw_rope_climb, "rope_climb", 0, next_object, 1);
+  snes_set_native_jump(s, 0x0EB0FB, kaw_held_object, "held_object", 0, next_object, 1);
   snes_set_native_jump(s, 0x0E957B, kaw_cast_after, "cast_after", 0, next_object, 1);
   snes_set_native_jump(s, 0x0E95B6, kaw_cast_appear, "cast_appear", 0, next_object, 1);
   snes_set_native_jump(s, 0x0E95CF, kaw_cast_resume, "cast_resume", 0, next_object, 1);
@@ -682,6 +737,11 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0E8FAC, kaw_spawn_arrow, "spawn_arrow", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E850C, kaw_king_give_up, "king_give_up", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E9218, kaw_guard_action, "guard_action", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E923A, kaw_king_spell_1, "king_spell_1", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E9248, kaw_king_spell_2, "king_spell_2", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E9256, kaw_king_spell_3, "king_spell_3", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0E9264, kaw_king_spell_4, "king_spell_4", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x04D60A, kaw_place_block, "place_block", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0EC39B, kaw_camera_mode3_done, "camera_mode3_done", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E8ACE, kaw_camera_mode3_done, "camera_mode3_done_8ace", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E8641, kaw_class4_action, "class4_action", SNES_NATIVE_RTS);

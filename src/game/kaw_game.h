@@ -316,6 +316,11 @@ void kaw_archer_wait(Snes *s);        /* 0E:8E15, handler2 */
 void kaw_archer_shoot(Snes *s);       /* 0E:8E43, handler2 */
 void kaw_king_give_up(Snes *s);       /* 0E:850C */
 void kaw_guard_action(Snes *s);       /* 0E:9218 */
+void kaw_king_spell_1(Snes *s);       /* 0E:923A (and _2 9248, _3 9256, _4 9264) */
+void kaw_king_spell_2(Snes *s);
+void kaw_king_spell_3(Snes *s);
+void kaw_king_spell_4(Snes *s);
+void kaw_place_block(Snes *s);        /* 04:D60A */
 void kaw_class4_action(Snes *s);      /* 0E:8641 */
 void kaw_class4_acting(Snes *s);      /* 0E:86A1, handler2 */
 void kaw_spread_source(Snes *s);      /* 0E:96A5, handler */
@@ -530,6 +535,13 @@ void kaw_script_advance(Snes *s);      /* 0E:E5F2 */
 void kaw_script_pick(Snes *s);         /* 0E:E5FC */
 void kaw_script_step(Snes *s);         /* 0E:E598 */
 void kaw_script_wait(Snes *s);         /* 0E:E614 */
+void kaw_script_wait10(Snes *s);       /* 0E:E62A */
+void kaw_script_leader_c034(Snes *s); /* 0E:E659 */
+void kaw_script_send(Snes *s);        /* 0E:E6CF */
+void kaw_script_box(Snes *s);         /* 0E:E6FC */
+void kaw_script_box_end(Snes *s);     /* 0E:E709 */
+void kaw_send_type(Snes *s);          /* 04:C658 */
+void kaw_spell_shot(Snes *s);         /* 0E:989D */
 void kaw_script_state2(Snes *s);       /* 0E:E649 */
 void kaw_script_state3(Snes *s);       /* 0E:E651 */
 void kaw_script_leader(Snes *s);       /* 0E:E666 */
@@ -567,6 +579,14 @@ void kaw_count_to_b2e0(Snes *s);      /* 0E:B2CF */
 void kaw_anim_then_free(Snes *s);     /* 0E:B2E0, 0E:9E04, 0E:DBCB */
 void kaw_anim_then_free_y(Snes *s);   /* 0E:A054, 0E:CA7D */
 void kaw_set_6601_2cc(Snes *s);       /* 0E:EBDC */
+void kaw_set_menu_4e(Snes *s);        /* 0E:EBA9 */
+void kaw_set_menu_148(Snes *s);       /* 0E:EBBA */
+void kaw_set_menu_380(Snes *s);       /* 0E:EBCB */
+void kaw_menu_back(Snes *s);          /* 0E:EC23 */
+void kaw_password_flip(Snes *s);      /* 0E:EB93 */
+void kaw_option_down(Snes *s);        /* 0E:EBED */
+void kaw_option_up(Snes *s);          /* 0E:EC08 */
+void kaw_password_check(Snes *s);     /* 0E:ECF7 */
 void kaw_camera_mode3_done(Snes *s);  /* 0E:C39B, 0E:8ACE */
 void kaw_wait_near_special(Snes *s);  /* 0E:9425 */
 void kaw_wait_1e(Snes *s);            /* 0E:C66D */
@@ -575,6 +595,7 @@ void kaw_set_6603_e973(Snes *s);      /* 0E:EB89 */
 void kaw_wander_then_free(Snes *s);   /* 0E:A08D */
 void kaw_pair_b0a9(Snes *s);        /* 0E:B0A9 */
 void kaw_pair_b0c4(Snes *s);        /* 0E:B0C4 */
+void kaw_held_object(Snes *s);      /* 0E:B0FB */
 void kaw_new_12b8(Snes *s);         /* 0E:A0D1 */
 void kaw_pieces_c857(Snes *s);      /* 0E:C857 */
 void kaw_leave_troop(Snes *s);      /* 0E:A4F6 */
@@ -653,6 +674,29 @@ void kaw_main_outcome(Snes *s);       /* 0E:8091 */
 void kaw_main_won(Snes *s);           /* 0E:8141 */
 void kaw_main_score(Snes *s);         /* 0E:8148 */
 void kaw_main_after_score(Snes *s);   /* 0E:814C */
+void kaw_won_level(Snes *s);          /* 0E:80C0 */
+void kaw_won_score(Snes *s);          /* 0E:80D2 */
+void kaw_won_training(Snes *s);       /* 0E:8107 */
+void kaw_won_last(Snes *s);           /* 0E:8123 */
+void kaw_outcome_restart(Snes *s);    /* 0E:817F */
+void kaw_outcome_restart_end(Snes *s); /* 0E:818C */
+void kaw_screen_level_end(Snes *s);   /* 04:B353 */
+void kaw_screen_004c(Snes *s);        /* 04:B37A */
+void kaw_screen_00cc(Snes *s);        /* 04:B38A */
+void kaw_screen_00da(Snes *s);        /* 04:B39C */
+void kaw_screen_05fe(Snes *s);        /* 0E:E3A8 */
+void kaw_scroll_script_05d0(Snes *s); /* 04:B43F */
+void kaw_scroll_script_05dc(Snes *s); /* 04:B453 */
+void kaw_scroll_script_0620(Snes *s); /* 04:B467 */
+void kaw_scroll_script_06d6(Snes *s); /* 04:B47B */
+void kaw_scroll_script_06e6(Snes *s); /* 04:B48F */
+void kaw_scroll_script_start(Snes *s); /* 04:B541 */
+void kaw_scroll_script_step(Snes *s);  /* 04:B543 */
+void kaw_scroll_script_wait(Snes *s);  /* 04:B547 */
+void kaw_scroll_script_next(Snes *s);  /* 04:B550 */
+void kaw_text_upload_later(Snes *s);       /* 0E:E897 */
+void kaw_option_digits(Snes *s);       /* 0D:EE73 */
+void kaw_option_digits_near(Snes *s);  /* 0E:ED74 */
 void kaw_wait3_long(Snes *s);         /* 0E:EF9E */
 void kaw_wait3_start(Snes *s);        /* 0E:EF82 */
 void kaw_wait3_end(Snes *s);          /* 0E:EF8B */

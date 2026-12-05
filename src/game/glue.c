@@ -51,6 +51,14 @@ static const Glue glue[] = {
   { 0x0E8174, G_JSL, 0x01FE97 },   /* the level, */
   { 0x0E8178, G_JSL, 0x0DE1B9 },
   { 0x0E817C, G_JMP, 0x0E8081 },   /* (and on) */
+  /* a level won (mainloop.c, 0E:80C0): the end screen; the password screen's level, its loading, the level */
+  { 0x0E80CE, G_JSL, 0x04B353 }, { 0x0E80F8, G_JSL, 0x0DE1B9 }, { 0x0E80FC, G_JSL, 0x0DF0E3 }, { 0x0E8100, G_JSL, 0x01FE97 },
+  { 0x0E8104, G_JMP, 0x0E8081 }, { 0x0E8111, G_JMP, 0x0E80D2 }, { 0x0E8118, G_JMP, 0x0E80D2 },
+  { 0x0E811B, G_JSL, 0x04B37A }, { 0x0E811F, G_JSL, 0x0EE3A8 }, { 0x0E8128, G_JSL, 0x0DF0E3 },
+  { 0x0E812C, G_JSL, 0x01FE97 }, { 0x0E8130, G_JMP, 0x0E806A },
+  /* the other outcomes (00:8572): 5's screen; 3's first level, its loading; 4, 6, 7: the menus */
+  { 0x0E8133, G_JSL, 0x04B38A },
+  { 0x0E8184, G_JSL, 0x01FE97 }, { 0x0E8188, G_JSL, 0x0DE1B9 }, { 0x0E81A5, G_JMP, 0x0E806A },
   /* jsl X : rts */
   { 0x0EDA19, G_JSL, 0x0DF7F0 }, { 0x0EDC96, G_JSL, 0x0DF8F7 }, { 0x0EE078, G_JSL, 0x0DF9AB },
   { 0x0EDA1D, G_RTS, 0 }, { 0x0EDC9A, G_RTS, 0 }, { 0x0EE07C, G_RTS, 0 },
@@ -107,12 +115,6 @@ static void glue_run(Snes *s) {
 
 /* ---- small pieces with a test or two ---- */
 
-/* 0E:923A: bit 0 of 7F:6559 clear: the rts at 0E:9272, else 0E:9243 */
-static void flag_6559(Snes *s) {
-  Cpu *c = &s->cpu;
-  c->a = (uint16_t)(nat_r16(s, 0x7F6559) & 1); nat_nz16(s, c->a);
-  jump_to(s, c->a ? 0x0E9243 : 0x0E9272);
-}
 /* 0E:E254: no free entry: A = $FFFF, rts */
 static void none_ffff(Snes *s) { s->cpu.a = 0xFFFF; nat_nz16(s, 0xFFFF); nat_rts(s); }
 /* 0E:E26F: X = 0, then the free group search (0E:E272) */
@@ -223,11 +225,10 @@ void kaw_glue_install(Snes *s) {
     }
     }
   }
-  static const uint32_t f6559[] = { 0x0E9243, 0x0E9272 }, to_e272[] = { 0x0EE272 },
+  static const uint32_t to_e272[] = { 0x0EE272 },
                         cd[] = { 0x0EE081, 0x0EE087 }, to_8ff9[] = { 0x0E8FF9 }, to_df12e[] = { 0x0DF12E },
                         to_b331[] = { 0x04B331 }, to_ea9c[] = { 0x0EEA9C }, mouse[] = { 0x04BE55, 0x04BE70 },
                         to_eaee[] = { 0x0DEAEE }, to_e469[] = { 0x0DE469 }, to_b517[] = { 0x04B517 };
-  snes_set_native_jump(s, 0x0E923A, flag_6559, "flag_6559", 0, f6559, 2);
   snes_set_native(s, 0x0EE254, none_ffff, "none_ffff", SNES_NATIVE_RTS);
   snes_set_native_jump(s, 0x0EE26F, group_alloc_x0, "group_alloc_x0", 0, to_e272, 1);
   snes_set_native_jump(s, 0x0EE07D, countdown_free, "countdown_free", 0, cd, 2);

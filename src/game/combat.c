@@ -543,6 +543,58 @@ static bool pair_hit3(Regs *r) {
   return true;
 }
 
+/* 0E:CC41: something touches an object waiting in state 0E:C66D ($7B, after
+ * a swap if needed), which wakes it: its counter ($1E, what 0E:C66D waits
+ * on) and animation step $78, animation $1BB1 from the start (period $F0),
+ * drawing $20, state 0; dp $59 = it */
+static bool pair_wake(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_HANDLER)); op_cmp(r, 0xC66D);
+  if (!f_z(r)) jsr_keep(r, 0xC24A);
+  op_ldx(r, rd_dp(r, DP_COLL_B));                            /* CC4D */
+  op_lda(r, 0x0078); wr_f(r, r->x, OBJ_COUNTER, r->a);
+  op_lda(r, 0x1BB1); wr_f(r, r->x, OBJ_PARTS, r->a);
+  op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
+  op_lda(r, 0x0078); wr_f(r, r->x, OBJ_ANIM_STEP, r->a);
+  wr_f(r, r->x, OBJ_STATE, 0);
+  op_lda(r, 0x00F0); wr_f(r, r->x, OBJ_ANIM_PERIOD, r->a);
+  wr_f(r, r->x, OBJ_ANIM_TIME, 0);
+  wr_dp(r, DP_CUR_OBJ, r->x);
+  return true;
+}
+
+/* 0E:C47A: $79 hits $7B (sound $1A; after a swap if $79 is "off"):
+ * 0E:C292 on $79, 0E:CB58 (1) on $7B; $79's strength ($36) down by one,
+ * and unless that uses it up or the two face the same way (then $79 is
+ * killed, 0E:9D32), $7B is pushed 8 pixels the way $79 faces (0B:ECEE) */
+static bool pair_c47a(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x001A); jsr_keep(r, 0xC005);
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0001);
+  if (!f_z(r)) jsr_keep(r, 0xC24A);
+  op_ldx(r, rd_dp(r, DP_COLL_A)); jsr_keep(r, 0xC292);       /* C48E */
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, 0x0001); jsr_keep(r, 0xCB58);
+  op_ldx(r, rd_dp(r, DP_COLL_A));
+  op_lda(r, rd_f(r, r->x, 0x36)); op_lda(r, (uint16_t)(r->a - 1));
+  bool kill = f_z(r) || f_n(r);
+  if (!kill) {
+    wr_f(r, r->x, 0x36, r->a);
+    op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0x4000); wr_dp(r, 0x0A, r->a);
+    op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_ATTR)); wr_dp(r, 0x0C, r->a);
+    op_and(r, 0x4000); op_cmp(r, rd_dp(r, 0x0A));
+    kill = f_z(r);
+  }
+  if (kill) {                                                /* C4E2 */
+    op_ldx(r, rd_dp(r, DP_COLL_A)); jsr_keep(r, 0x9D32);
+    return true;
+  }
+  op_lda(r, rd_dp(r, 0x0C)); op_and(r, 0x4000);
+  bool right = f_z(r);                                       /* (facing right: bit 14 clear) */
+  op_ldx(r, rd_dp(r, DP_COLL_B));
+  op_lda(r, right ? 0xFFF8 : 0x0008);
+  jsl_keep(r, 0x0BECEE);
+  op_clc(r); op_adc(r, rd_f(r, r->x, OBJ_X)); wr_f(r, r->x, OBJ_X, r->a);
+  return true;
+}
+
 /* 0E:C816: something touches a treasure (kind $16; after a swap, the
  * treasure is $79): taken only by the king (unit type 6) when he's not
  * "off" ($12 bit 0): a sound ($AA), its value ($0A) added to the score
@@ -812,6 +864,8 @@ int kaw_pair_run(Regs *r, uint16_t h) {
     case 0xCC85: done = pair_cc85(r); break;
     case 0xC6C5: done = pair_hit3(r); break;
     case 0xC816: done = pair_treasure(r); break;
+    case 0xCC41: done = pair_wake(r); break;
+    case 0xC47A: done = pair_c47a(r); break;
     case 0xC7A2: done = pair_roller(r); break;
     case 0xCD7C: done = pair_cd7c(r); break;
     case 0xCE6F: done = pair_ce6f(r); break;
@@ -1692,12 +1746,105 @@ void kaw_anim_then_free_y(Snes *s) {
   next_object(r);
 }
 
-/* 0E:EBDC (state handler): 7F:6601 = $2CC and 7F:6603 = $E8A4 (as
- * 0E:806A sets them for a level's end). Next object. (Its neighbours
- * EBBA / EBCB, the same with $148 / $380, never ran under verify.) */
-void kaw_set_6601_2cc(Snes *s) {
+/* 0E:EBA9, EBBA, EBCB, EBDC (state handlers, menu buttons): 7F:6601 = the
+ * next menu ($4E, $148, $380, $2CC) and 7F:6603 = $E8A4 (as 0E:806A sets
+ * them for a level's end). Next object. */
+static void set_menu(Snes *s, uint16_t menu) {
   Regs rr = regs_enter(s), *r = &rr;
-  op_lda(r, 0x02CC); nat_w16(s, 0x7F6601, r->a);
+  op_lda(r, menu); nat_w16(s, 0x7F6601, r->a);
+  op_lda(r, 0xE8A4); nat_w16(s, 0x7F6603, r->a);
+  next_object(r);
+}
+void kaw_set_6601_2cc(Snes *s) { set_menu(s, 0x02CC); }
+void kaw_set_menu_4e(Snes *s) { set_menu(s, 0x004E); }
+void kaw_set_menu_148(Snes *s) { set_menu(s, 0x0148); }
+void kaw_set_menu_380(Snes *s) { set_menu(s, 0x0380); }
+
+/* 0E:EC23 (menu button): back to the main menu (7F:6601 = 0, 6603 = $E8A4),
+ * sound command 4 to the sound CPU ($2140). Next object. */
+void kaw_menu_back(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, 0x0000); nat_w16(s, 0x7F6601, r->a);
+  op_lda(r, 0xE8A4); nat_w16(s, 0x7F6603, r->a);
+  r->a = (uint16_t)((r->a & 0xFF00) | 0x04); nat_nz8(s, 0x04);   /* sep #$20 : lda #$04 */
+  nat_w8(s, 0x002140, 0x04);
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+  next_object(r);
+}
+
+/* 0E:EB93 (password screen button, X = it): flips its character's bit
+ * (7F:641B + its $38). Next object. */
+void kaw_password_flip(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  op_lda(r, rd_f(r, r->x, 0x38)); op_tax(r);
+  uint32_t at = (0x7F641Bu + r->x) & 0xFFFFFF;
+  uint8_t v = (uint8_t)(nat_r8(s, at) ^ 0x01);                /* sep #$20 : lda : eor #$01 : sta */
+  nat_nz8(s, v); nat_w8(s, at, v);
+  r->a = (uint16_t)((r->a & 0xFF00) | v);
+  next_object(r);
+}
+
+/* 0E:EBED / EC08 (menu $148's buttons, X = it): its digit (7F:FF35 +
+ * ($38 - 1) * 2) down to 1 / up to 6, then shown again (0E:ED74). Next
+ * object. */
+static void option_step(Snes *s, uint16_t limit, int d) {
+  Regs rr = regs_enter(s), *r = &rr;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+  op_lda(r, rd_f(r, r->x, 0x38)); op_lda(r, (uint16_t)(r->a - 1)); op_asl(r); op_tax(r);
+  op_lda(r, rd_long(r, 0x7FFF35, r->x)); op_cmp(r, limit);
+  if (!f_z(r)) {
+    op_lda(r, (uint16_t)(r->a + d));
+    nat_w16(s, (0x7FFF35u + r->x) & 0xFFFFFF, r->a);
+    jsr_keep(r, 0xED74);
+  }
+  next_object(r);
+}
+void kaw_option_down(Snes *s) { option_step(s, 0x0001, -1); }
+void kaw_option_up(Snes *s) { option_step(s, 0x0006, 1); }
+
+/* 0E:ECF7 (password screen's OK): the 16 bits (7F:641B..) as '0' / '1'
+ * looked up in the passwords at 0B:8000 (17 bytes each: the level, then 16
+ * characters; a level 0 ends them); found: that level ($FE, 01:FE97) and
+ * menu $356, else menu $366 and level $18 (the first). 7F:6603 = $E8A4.
+ * Next object. */
+void kaw_password_check(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);
+  wr_dp(r, 0x08, 0);
+  for (;;) {
+    op_lda(r, rd_dp(r, 0x08)); op_tax(r);                     /* ECFB */
+    op_lda(r, rd_long(r, 0x0B8000, r->x)); op_and(r, 0x00FF);
+    if (f_z(r)) {                                             /* ED5A: none */
+      op_lda(r, 0x0366); nat_w16(s, 0x7F6601, r->a);
+      op_lda(r, 0x0018); wr_dp(r, DP_LEVEL, r->a);
+      regs_leave(r); nat_exec_hooks(s, 0x0EED66);             /* (kaw-headless -l warps the level here) */
+      jsl_keep(r, 0x01FE97);
+      op_lda(r, 0xE8A4); nat_w16(s, 0x7F6603, r->a);
+      next_object(r);
+      return;
+    }
+    wr_dp(r, 0x0A, r->a);
+    op_ldy(r, 0x0000);
+    bool same = true;
+    do {
+      op_ldx(r, (uint16_t)(r->x + 1));                         /* ED0F */
+      op_lda(r, rd_long(r, 0x0B8000, r->x)); op_and(r, 0x00FF);
+      wr_dp(r, 0x59, r->x);
+      op_ldx(r, r->y);
+      wr_dp(r, 0x0C, r->a);
+      op_lda(r, rd_long(r, 0x7F641B, r->x)); op_clc(r); op_adc(r, 0x0030); op_and(r, 0x00FF);
+      op_cmp(r, rd_dp(r, 0x0C));
+      if (!f_z(r)) { same = false; break; }
+      op_ldx(r, rd_dp(r, 0x59));
+      op_ldy(r, (uint16_t)(r->y + 1));
+      op_cmp_v(r, r->y, 0x0010);
+    } while (!f_z(r));
+    if (same) break;
+    op_lda(r, rd_dp(r, 0x08)); op_clc(r); op_adc(r, 0x0011); wr_dp(r, 0x08, r->a);   /* ED36 */
+  }
+  op_lda(r, rd_dp(r, 0x0A)); wr_dp(r, DP_LEVEL, r->a);         /* ED41: found */
+  jsl_keep(r, 0x01FE97);
+  op_lda(r, 0x0356); nat_w16(s, 0x7F6601, r->a);
   op_lda(r, 0xE8A4); nat_w16(s, 0x7F6603, r->a);
   next_object(r);
 }
@@ -1829,6 +1976,42 @@ static void pair_b0c4(Regs *r) {
   regs_leave(r); nat_rts(r->s);
 }
 void kaw_pair_b0c4(Snes *s) { Regs rr = regs_enter(s); pair_b0c4(&rr); }
+
+/* 0E:B0FB (state handler, X = an object pair_b0c4 killed, $08 = the one
+ * that did it): for $3C frames ($0A counts) it's held at that one's x plus
+ * an offset by its frame ($0A & $1E) from 03:F8AE (facing right) / 03:F8CE
+ * (left); then, or once the other's $0A is $FFFF, handler 0E:8CBA and
+ * sound $0A */
+void kaw_held_object(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  wr_dp(r, 0x59, r->x);
+  uint16_t t = (uint16_t)(rd_f(r, r->x, 0x0A) + 1);
+  wr_f(r, r->x, 0x0A, t);
+  op_lda(r, t); op_cmp(r, 0x003C);
+  if (!f_z(r)) {
+    op_lda(r, rd_f(r, r->x, 0x08)); op_tax(r);
+    op_lda(r, rd_f(r, r->x, 0x00)); wr_dp(r, 0x0E, r->a);
+    op_lda(r, rd_f(r, r->x, 0x22)); op_and(r, 0x4000); wr_dp(r, 0x08, r->a);
+    op_lda(r, rd_f(r, r->x, 0x0A));
+    op_ldx(r, rd_dp(r, 0x59));
+    op_cmp(r, 0xFFFF);
+    if (!f_z(r)) {
+      wr_dp(r, 0x0A, r->a);
+      uint32_t tab = rd_dp(r, 0x08) ? 0x03F8CE : 0x03F8AE;
+      op_lda(r, rd_dp(r, 0x08));
+      op_lda(r, rd_dp(r, 0x0A)); op_and(r, 0x001E); op_tax(r);
+      op_lda(r, nat_r16(s, tab + r->x)); wr_dp(r, 0x0C, r->a);
+      op_ldx(r, rd_dp(r, 0x59));
+      op_lda(r, rd_dp(r, 0x0E)); op_clc(r); op_adc(r, rd_dp(r, 0x0C));
+      wr_f(r, r->x, 0x00, r->a);
+      next_object(r);
+      return;
+    }
+  }
+  op_lda(r, 0x8CBA); wr_f(r, r->x, 0x24, r->a);              /* B14C */
+  op_lda(r, 0x000A); jsr_keep(r, 0xC005);
+  next_object(r);
+}
 void kaw_pair_b0a9(Snes *s) {
   Regs rr = regs_enter(s), *r = &rr;
   op_ldx(r, rd_dp(r, 0x79));

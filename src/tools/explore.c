@@ -146,9 +146,17 @@ static void run_frame(Snes *s) {
  * translated code on; the instructions still run as original code there are
  * what's left to translate: DIR/untranslated.bin, a CPU profile as
  * kaw-headless -p writes (tools/analysis/profile.py ranks it by function) */
+/* the CPU in a frame wait (lda $aa / lda $4212 just before or at the PC):
+ * the game is idle, not in the middle of a routine */
+static bool idle(Snes *s) {
+  uint32_t pc = snes_cpu_pc(s);
+  for (uint32_t a = pc - 6; a <= pc; a++)
+    if ((snes_peek(s, a) == 0xA5 && snes_peek(s, a + 1) == 0xAA) ||
+        (snes_peek(s, a) == 0xAD && snes_peek(s, a + 1) == 0x12 && snes_peek(s, a + 2) == 0x42)) return true;
+  return false;
+}
 static void untranslated(Snes *s, const char *path) {
-  uint32_t *uprof = calloc(rom_size, sizeof *uprof);
-  snes_set_profile(s, uprof, rom_size);
+  uint32_t *uprof = calloc(rom_size, sizeof *uprof), *scratch = calloc(rom_size, sizeof *scratch);
   snes_set_native_mode(s, SNES_NATIVE_ON);
   int n = 0;
   for (int c = 1; c < ncells; c++) {
@@ -156,6 +164,10 @@ static void untranslated(Snes *s, const char *path) {
     const Cell *cc = &cells[c];
     int p = cc->parent;
     load_cell(s, p);
+    /* the state may have been saved in the middle of an original routine
+     * (natives were off): count only once the game is idle */
+    bool settled = idle(s);
+    snes_set_profile(s, settled ? uprof : scratch, rom_size);
     uint16_t b = cells[p].buttons;
     int e = 0, m = 0;
     for (int fr = cells[p].frame + 1; fr <= cc->frame; fr++) {
@@ -163,18 +175,19 @@ static void untranslated(Snes *s, const char *path) {
       snes_set_joypad(s, 0, b);
       run_frame(s);
       while (m < cc->ncmd && cc->cmd[m].frame <= fr) kaw_sandbox_command(s, cc->cmd[m++].cmd);
+      if (!settled && idle(s)) { settled = true; snes_set_profile(s, uprof, rom_size); }
     }
-    n++;
+    n += settled;
   }
   FILE *f = fopen(path, "wb");
   if (f) { fwrite(uprof, sizeof *uprof, rom_size, f); fclose(f); }
   long left = 0, left_new = 0;
   for (long i = 0; i < rom_size; i++) if (uprof[i]) { left++; left_new += !base_cov[i]; }
-  printf("untranslated: %d stretches replayed with natives on, %ld instructions still original (%ld not in the baseline): %s\n",
+  printf("untranslated: %d stretches replayed with natives on (counted once idle), %ld instructions still original (%ld not in the baseline): %s\n",
          n, left, left_new, path);
   snes_set_native_mode(s, SNES_NATIVE_OFF);
   snes_set_profile(s, prof, rom_size);
-  free(uprof);
+  free(uprof); free(scratch);
 }
 
 static uint16_t w16(Snes *s, uint32_t a) { const uint8_t *w = snes_wram(s); return (uint16_t)(w[a] | w[a + 1] << 8); }

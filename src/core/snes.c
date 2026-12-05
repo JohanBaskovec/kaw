@@ -220,6 +220,7 @@ uint8_t snes_peek(Snes *s, uint32_t addr) { return bus_read_a(s, addr, false); }
 uint8_t *snes_wram(Snes *s) { return s->wram; }
 uint64_t snes_frame_count(const Snes *s) { return s->frames; }
 uint32_t snes_pad_polls(const Snes *s) { return s->pad_polls; }
+uint32_t snes_cpu_pc(const Snes *s) { return (uint32_t)s->cpu.pb << 16 | s->cpu.pc; }
 void snes_set_pad_source(Snes *s, uint16_t (*fn)(void *user, uint32_t poll), void *user) { s->pad_source = fn; s->pad_source_user = user; }
 void snes_set_trace(Snes *s, SnesTraceFn fn, void *user) { s->trace = fn; s->trace_user = user; }
 void snes_set_profile(Snes *s, uint32_t *counts, size_t len) { s->profile = counts; s->profile_len = len; }

@@ -87,6 +87,15 @@ whether the new code was reached again. `verify.txt` lists each find: the
 differences verify reported (the same lines as `kaw-headless -N verify`),
 and how many of up to 8 samples of the new code ran.
 
+A find file replayed from power-on (`kaw-headless -N verify -I FIND.inp`)
+is no substitute: the find was played with the translated code off, and
+with it on the game's timing differs (translated code takes less CPU
+time), so a long replay can drift off the path the explorer took (the
+level's random events, a lag frame) and not reach the new code at all.
+`-N off` replays are exact. To check new translations on old finds, run a
+new round with `-v` (it rediscovers the same code), or force the path
+(`kaw-headless -e force:...`, `docs/SANDBOX.md`).
+
 ## Recording a playthrough
 
 Random input rarely gets far into the game: the later worlds, a boss
@@ -163,6 +172,23 @@ frame waits, `docs/TRANSLATION.md`). `DIR/untranslated.bin` is a profile like
 lists it by function (distinct instructions, how many aren't in the
 baseline, executions).
 
+A stretch is counted only from the first frame its CPU is idle (at a frame
+wait, `lda $AA` or `lda $4212`): states are saved with the translated code
+off, so a state can be in the middle of a routine whose native would have
+run it whole; counting from there showed the decompressor and the sprite
+builder as untranslated.
+
+Some finds are cheat artifacts: outcome 5 forced on level 21 makes the game
+load level `$FFFF` (`0B:81BA` has no entry past 21), decompress garbage and
+run off; verify mode shows differences there (in `00:8000`, the NMI entry),
+original and translated alike.
+
+`tools/explore/run_all.sh` also explores from each recording in
+`tests/recordings/` (and the files in `$KAW_RECORDINGS`), as `rec_NAME`, and
+merges them; `KAW_SEED` shifts the seeds so a second round explores
+differently. While rounds run, rebuilding `build/` changes the binary under
+them: run them from a copy (`KAW_EXPLORE=work/bin/kaw-explore`).
+
 ## First results (December 2026)
 
 `tools/explore/run_all.sh 180 work/explore -v 120`: every level for 3
@@ -184,6 +210,30 @@ The explorer covers in half an hour what random play per level misses, but
 it's still far from the ~55-60 KB of code the game has (`docs/ROM_ANALYSIS.md`):
 longer runs, recorded playthroughs as starting points (`-I`), and more targeted cheats
 (bosses beaten, the password screen) are the next steps.
+
+## Third round (December 2026)
+
+With the recording and new seeds (`KAW_SEED`), cheats, 4 at a time: 1,504
+instructions past the baseline (1,082 in bank `0E`, 268 in `0D`, 102 in `04`,
+46 in `0B`); with the first round and the recording, 2,037. **765 finds
+checked, no differences.** What it found translated next: the level won
+path, outcome 3, the text screens and scroll scripts, the `0E:CC41` pair
+handler (`docs/TRANSLATION.md`). Along `level1.inp`, the original code still
+run (`-u`) fell from 351 instructions to about 50, the frame waits.
+
+## Fourth round (December 2026)
+
+`KAW_SEED=200`, with `-v` and `-u`: 1,654 instructions past the baseline,
+only 70 that no earlier round had reached; the explorer is close to what
+random input finds from these starting points. 719 finds checked; the only
+differences were in the new password check, which didn't run kaw-headless's
+level warp hook (`0E:ED66`, inside it): a native must run the exec hooks at
+the addresses it passes (`nat_exec_hooks`). What `-u` still showed, beyond
+the frame waits, is translated now: the `$05D0` scroll script, a spell's
+shot, a pair handler's kill path, a script opcode, an `rts` in the action
+tables. Re-running the levels where they were found (`-v`) checked them: 162
+finds, no differences. In busy play (`kaw-headless -N on -R`), about 160
+instructions still run as original code, nearly all of them frame waits.
 
 ## Limits
 
