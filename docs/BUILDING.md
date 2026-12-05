@@ -157,7 +157,7 @@ code on it: `docs/EXPLORE.md`.
 
 | Test | What it checks | Needs |
 |---|---|---|
-| `tests/regress.sh` | Faithful-mode frames haven't changed (hashes in `tests/regress_hashes.txt`); translated code matches the original on all 26 levels; random play doesn't hang; widescreen leaves the game unchanged; in-game menus (Options, pause / resume, back to the main menu), the mouse's pause and pointer, and the mouse & keyboard controls. Runs in parallel, ~3 min on 4 CPUs; `--quick [LEVEL...]` (~35 s): frame hashes, verify on a few levels and the menus | ROM |
+| `tests/regress.sh` | Faithful-mode frames haven't changed (hashes in `tests/regress_hashes.txt`); translated code matches the original on all 26 levels; random play doesn't hang; widescreen leaves the game unchanged; in-game menus (Options, pause / resume, back to the main menu), the mouse's pause and pointer, and the mouse & keyboard controls; the recorded playthroughs in `tests/recordings/` replay exactly and pass verify mode along their whole length (`kaw-explore -I -a`). Runs in parallel, ~3 min on 4 CPUs; `--quick [LEVEL...]` (~35 s): frame hashes, verify on a few levels and the menus | ROM |
 | `tests/web/menus.cjs` | In-game menus in the browser: Options changes the page's widescreen setting, Keys maps a key, pause / resume, faithful mode has no new menus | ROM, Playwright |
 | `tests/web/smoke.cjs` | Web build: pick ROM, title screen, gameplay, ROM remembered after reload, wrong file rejected | ROM, Playwright |
 | `tests/web/touch.cjs` | Touch controls on a phone emulation: Input "Touch" (no SNES Mouse, pad hidden), tap selects, long press walks (ring shown), one- and two-finger drags scroll, pinch zooms without selecting | ROM, Playwright |

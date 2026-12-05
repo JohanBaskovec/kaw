@@ -124,6 +124,16 @@ every 5 seconds along it, then explores from all of them. Its finds replay
 from power-on like any other. `tests/web/record.cjs` records in the browser
 and checks that the replays reach the same state.
 
+With `-a` (and `-v`), every 5-second stretch of the recording is checked in
+verify mode, not only those that ran new code; `-t 0` skips exploring:
+`kaw-explore ROM -o DIR -I REC.inp -t 0 -a -v 1500` checks the translated
+code along a whole playthrough (exit code 3 on a difference). Recordings in
+`tests/recordings/` are part of `tests/regress.sh`: each must replay to its
+`# wram` hash and pass that check. `level1.inp`: level 1 played through by
+hand, the "Well done" and password screens, the start of level 2 (11,503
+frames; 387 instructions the busy runs don't reach, 147 the first
+exploration rounds didn't either).
+
 ## Use
 
 ```sh
@@ -137,9 +147,21 @@ build/kaw-headless rom/kaw.sfc -N off -I work/explore/l5/finds/00119.inp -S   # 
 
 `kaw-explore` options: `-l LEVEL`, `-t SECONDS`, `-r SEED`, `-b
 coverage.bin` (what counts as known), `-c` (cheats), `-v SECONDS` (check the
-finds), `-I recording.inp` (start from a recording, above). About 700 frames a second on one core; verify mode checks a find in
+finds), `-I recording.inp` (start from a recording, above), `-a` (check
+the whole recording), `-u` (what's left to translate, below). About 700 frames a second on one core; verify mode checks a find in
 about 2 seconds. `kaw-headless -Q` stops a replay at the file's `polls`
 rather than its `frames` (the same point in the game whatever the timing).
+
+## What's left to translate
+
+With `-u`, `kaw-explore` replays each find's stretch (and, with `-I`, the
+recording's) with the translated code on and profiles it: what still runs as
+original code there is left to translate (or stays original on purpose: the
+frame waits, `docs/TRANSLATION.md`). `DIR/untranslated.bin` is a profile like
+`kaw-headless -p` writes;
+`python3 tools/explore/untranslated.py DIR*/untranslated.bin -b baseline.bin`
+lists it by function (distinct instructions, how many aren't in the
+baseline, executions).
 
 ## First results (December 2026)
 

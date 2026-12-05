@@ -18,7 +18,14 @@
  *     -v SECONDS   then check the translated code on the finds: each find's
  *                  stretch of input replayed from the state it started from
  *                  in verify mode (docs/TRANSLATION.md), for up to SECONDS;
- *                  DIR/verify.txt
+ *                  DIR/verify.txt; exit code 3 if verify found differences
+ *     -I FILE      start from a recording (the front end's faithful mode, F10):
+ *                  replayed from power-on, a state kept every 5 seconds of it
+ *     -u           then replay the finds (and the recording) with the translated
+ *                  code on: DIR/untranslated.bin, a profile of what still ran
+ *                  as original code (tools/analysis/profile.py ranks it)
+ *     -a           with -I and -v: check every 5-second stretch of the
+ *                  recording, not only those that ran new code (-t 0: only that)
  *
  * Writes DIR/coverage.bin (one byte per ROM offset: 1 = an instruction
  * started there; no ROM data), DIR/report.txt, and DIR/finds/CELL.inp for
@@ -86,9 +93,10 @@ static uint64_t total_mismatches(Snes *s) {
 /* -v: each find's stretch replayed from its parent's state with natives in
  * verify mode; the profile (which counts the original code verify runs too)
  * shows whether the new code was reached again */
-static void verify_finds(Snes *s, double seconds, const char *path) {
+static int rec_states, verify_rec;       /* -I: the states along the recording; -a: check them all */
+static int verify_finds(Snes *s, double seconds, const char *path) {
   vlog = fopen(path, "w");
-  if (!vlog) return;
+  if (!vlog) return 0;
   uint32_t *vprof = calloc(rom_size, sizeof *vprof);
   snes_set_profile(s, vprof, rom_size);
   snes_set_native_report(s, on_report, NULL);
@@ -97,7 +105,7 @@ static void verify_finds(Snes *s, double seconds, const char *path) {
   uint64_t prev = total_mismatches(s);
   int checked = 0, bad = 0, all = 0, left = 0;
   for (int c = 1; c < ncells; c++) {
-    if (!cells[c].newcode) continue;
+    if (!cells[c].newcode && !(verify_rec && c < rec_states)) continue;
     if (difftime(time(NULL), v0) >= seconds) { left++; continue; }
     const Cell *cc = &cells[c];
     int p = cc->parent;
@@ -125,12 +133,48 @@ static void verify_finds(Snes *s, double seconds, const char *path) {
   snes_set_native_mode(s, SNES_NATIVE_OFF);
   snes_set_profile(s, prof, rom_size);
   free(vprof);
+  return bad + left * (verify_rec != 0);   /* (-a: all of them must be checked) */
 }
 
 static void run_frame(Snes *s) {
   int16_t buf[4096];
   snes_run_frame(s);
   while (snes_audio_read(s, buf, 2048) > 0) {}
+}
+
+/* -u: each find's stretch (and the recording's, with -I) replayed with the
+ * translated code on; the instructions still run as original code there are
+ * what's left to translate: DIR/untranslated.bin, a CPU profile as
+ * kaw-headless -p writes (tools/analysis/profile.py ranks it by function) */
+static void untranslated(Snes *s, const char *path) {
+  uint32_t *uprof = calloc(rom_size, sizeof *uprof);
+  snes_set_profile(s, uprof, rom_size);
+  snes_set_native_mode(s, SNES_NATIVE_ON);
+  int n = 0;
+  for (int c = 1; c < ncells; c++) {
+    if (!cells[c].newcode && c >= rec_states) continue;
+    const Cell *cc = &cells[c];
+    int p = cc->parent;
+    load_cell(s, p);
+    uint16_t b = cells[p].buttons;
+    int e = 0, m = 0;
+    for (int fr = cells[p].frame + 1; fr <= cc->frame; fr++) {
+      while (e < cc->nev && cc->ev[e].frame <= fr) b = cc->ev[e++].b;
+      snes_set_joypad(s, 0, b);
+      run_frame(s);
+      while (m < cc->ncmd && cc->cmd[m].frame <= fr) kaw_sandbox_command(s, cc->cmd[m++].cmd);
+    }
+    n++;
+  }
+  FILE *f = fopen(path, "wb");
+  if (f) { fwrite(uprof, sizeof *uprof, rom_size, f); fclose(f); }
+  long left = 0, left_new = 0;
+  for (long i = 0; i < rom_size; i++) if (uprof[i]) { left++; left_new += !base_cov[i]; }
+  printf("untranslated: %d stretches replayed with natives on, %ld instructions still original (%ld not in the baseline): %s\n",
+         n, left, left_new, path);
+  snes_set_native_mode(s, SNES_NATIVE_OFF);
+  snes_set_profile(s, prof, rom_size);
+  free(uprof);
 }
 
 static uint16_t w16(Snes *s, uint32_t a) { const uint8_t *w = snes_wram(s); return (uint16_t)(w[a] | w[a + 1] << 8); }
@@ -301,10 +345,10 @@ static uint16_t random_buttons(int *hold, uint16_t b, bool start_ok) {
 }
 
 int main(int argc, char **argv) {
-  if (argc < 2) { fprintf(stderr, "usage: %s ROM -o DIR [-l LEVEL] [-t SECONDS] [-r SEED] [-b coverage.bin] [-c] [-v SECONDS] [-I recording.inp]\n", argv[0]); return 2; }
+  if (argc < 2) { fprintf(stderr, "usage: %s ROM -o DIR [-l LEVEL] [-t SECONDS] [-r SEED] [-b coverage.bin] [-c] [-v SECONDS] [-u] [-I recording.inp [-a]]\n", argv[0]); return 2; }
   const char *out = NULL, *base_path = NULL, *rec_path = NULL;
   double seconds = 600, verify_seconds = 0;
-  int cheats = 0;
+  int cheats = 0, want_untranslated = 0;
   for (int i = 2; i < argc; i++) {
     if (!strcmp(argv[i], "-o") && i + 1 < argc) out = argv[++i];
     else if (!strcmp(argv[i], "-l") && i + 1 < argc) warp_level = atoi(argv[++i]);
@@ -314,6 +358,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "-c")) cheats = 1;
     else if (!strcmp(argv[i], "-v") && i + 1 < argc) verify_seconds = atof(argv[++i]);
     else if (!strcmp(argv[i], "-I") && i + 1 < argc) rec_path = argv[++i];
+    else if (!strcmp(argv[i], "-a")) verify_rec = 1;
+    else if (!strcmp(argv[i], "-u")) want_untranslated = 1;
   }
   if (rec_path) {
     if (!read_recording(rec_path)) { fprintf(stderr, "%s: can't read it (an input file with frames and pN: lines)\n", rec_path); return 1; }
@@ -395,6 +441,7 @@ int main(int argc, char **argv) {
       cur = c; nev = 0;
     }
     snes_set_pad_source(s, NULL, NULL);
+    rec_states = ncells;
     long cov = 0;
     for (long i = 0; i < rom_size; i++) cov += known[i];
     printf("recording %s: %d frames, %d states, %d instructions new%s (%ld run in all), wram %016llx at the end\n", rec_path,
@@ -464,7 +511,9 @@ int main(int argc, char **argv) {
     }
   }
 
-  if (verify_seconds > 0) { snprintf(path, sizeof path, "%s/verify.txt", out); verify_finds(s, verify_seconds, path); }
+  if (want_untranslated) { snprintf(path, sizeof path, "%s/untranslated.bin", out); untranslated(s, path); }
+  int verify_bad = 0;
+  if (verify_seconds > 0) { snprintf(path, sizeof path, "%s/verify.txt", out); verify_bad = verify_finds(s, verify_seconds, path); }
 
   /* coverage and the report */
   snprintf(path, sizeof path, "%s/coverage.bin", out);
@@ -488,5 +537,5 @@ int main(int argc, char **argv) {
   }
   fclose(r);
   printf("done: %d states, %ld instructions run, %ld new; %s/report.txt\n", ncells, cov, extra, out);
-  return 0;
+  return verify_bad ? 3 : 0;               /* 3: verify found differences */
 }

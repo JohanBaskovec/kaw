@@ -15,6 +15,9 @@
 #     point, the camera keys / edges / drag and Space, the pause key, menus;
 #     pathfinding (src/game/path.c): ladders, the arch over the water, safe and
 #     fatal drops, refusals, the turn, an enemy on the way
+#  7. recorded playthroughs (tests/recordings/*.inp, docs/EXPLORE.md): the
+#     replay (-N off) reaches the recorded state, and every 5-second stretch
+#     of it passes verify mode (kaw-explore -I -a; skipped without kaw-explore)
 # The runs are independent: they go through one pool, as many at a time as
 # there are CPUs, and are checked once all have finished (~3 min on 4 CPUs).
 #  --quick [LEVEL...]: only 1 and 2, on the given levels (default 1 6 14) and
@@ -41,6 +44,12 @@ run() {
   ( rc=0; timeout "$limit" "$bin" "$rom" "$@" > "$out/$name.out" 2>&1 || rc=$?; echo $rc > "$out/$name.rc" ) &
   while [ "$(jobs -r | wc -l)" -ge "$jobs" ]; do wait -n || true; done
 }
+run_explore() {      # the same with kaw-explore
+  local name=$1 limit=$2; shift 2
+  ( rc=0; timeout "$limit" "$explore" "$rom" "$@" > "$out/$name.out" 2>&1 || rc=$?; echo $rc > "$out/$name.rc" ) &
+  while [ "$(jobs -r | wc -l)" -ge "$jobs" ]; do wait -n || true; done
+}
+explore="$root/build/kaw-explore"
 rc_of() { cat "$out/$1.rc" 2>/dev/null || echo missing; }
 
 # 1. frame hashes (in the pool too)
@@ -51,6 +60,12 @@ run frames 300 -N off -n 2400 $start $shots
 
 # the runs, longest first
 if [ "$mode" != "--quick" ]; then
+  # 7. recordings
+  for r in "$root"/tests/recordings/*.inp; do
+    n=$(basename "$r" .inp)
+    [ -x "$explore" ] && run_explore rec_verify_$n 1800 -o "$out/rec_$n" -I "$r" -t 0 -a -v 1500
+    run rec_$n 300 -N off -I "$r" -S
+  done
   for level in $levels; do run busy_on_$level 600 -N on -l $level -n 7000 -R $level $start; done
   # the SNES Mouse in levels with random input (clicks on every row of the screen)
   for level in 1 12; do run busy_mouse_$level 600 -N on -l $level -n 5000 -R $level $start -M 1600; done
@@ -604,6 +619,16 @@ if [ "$mode" != "--quick" ]; then
   n=$(sed -n '/^sandbox: > list/,$p' "$out/level_empty.out" | grep "^sandbox:   " | grep -vc "kind=0000" || true)
   [ "$n" = 2 ] || { echo "level files: the empty level should have the king and the gold pile only ($n objects)"; fail=1; }
   [ $fail = 0 ] && echo "sandbox: OK"
+  # 7.
+  for r in "$root"/tests/recordings/*.inp; do
+    n=$(basename "$r" .inp)
+    want=$(sed -n 's/^# wram //p' "$r"); got=$(sed -n 's/^wram //p' "$out/rec_$n.out")
+    [ -n "$want" ] && [ "$want" = "$got" ] || { echo "recording $n: the replay didn't reach the recorded state ($want / $got)"; fail=1; }
+    if [ -x "$explore" ]; then
+      [ "$(rc_of rec_verify_$n)" = 0 ] || { echo "recording $n: translated code differs from the original, or not all checked (see $out/rec_$n/verify.txt)"; fail=1; }
+    else echo "recording $n: verify skipped (no build/kaw-explore: it needs zlib)"; fi
+  done
+  [ $fail = 0 ] && echo "recordings: OK"
 fi
 if [ "$mode" = "--busy" ]; then
   for level in $levels; do run busy_verify_$level 1800 -N verify -l $level -n 7000 -R $level $start; done
