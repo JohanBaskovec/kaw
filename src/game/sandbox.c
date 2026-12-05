@@ -563,8 +563,32 @@ void kaw_sandbox_install(Snes *s, void (*report)(void *user, const char *line), 
   snes_set_exec_hook(s, CODE_GAMEPLAY_WAIT, on_gameplay_wait, NULL);
 }
 
+/* pointer[:X:Y]: the menu pointer (W_POINTER_OBJ) and the buttons
+ * (selectable objects: position, action) listed, or the pointer's hot spot
+ * put at X, Y (its target too, so it stays there): for pressing a menu's
+ * buttons (A) */
+static void cmd_pointer(Snes *s, const char *arg) {
+  uint16_t o = wram_get(s, W_POINTER_OBJ);
+  int x, y;
+  if (o < W_OBJ_POOL || o >= 0x1C7D) { say("pointer: none (%04X)", o); return; }
+  if (sscanf(arg, ":%d:%d", &x, &y) == 2) {
+    x -= 0x16; y -= 0x02;                                    /* (pointer.c: POINTER_HOT_X / Y) */
+    obj_set(s, o, OBJ_X, (uint16_t)x); obj_set(s, o, OBJ_Y, (uint16_t)y);
+    obj_set(s, o, OBJ_GOAL_X, (uint16_t)x); obj_set(s, o, OBJ_GOAL_Y, (uint16_t)y);
+    say("pointer %04X: hot spot at %d %d", o, x + 0x16, y + 0x02);
+    return;
+  }
+  say("pointer %04X: hot spot at %d %d", o, obj_get(s, o, OBJ_X) + 0x16, obj_get(s, o, OBJ_Y) + 0x02);
+  for (uint16_t i = (uint16_t)(dp_get(s, DP_ACTIVE_COUNT2) - 2); i != 0; i = (uint16_t)(i - 2)) {   /* (as pointer.c) */
+    uint16_t b = wram_get(s, W_ACTIVE_LIST + i);
+    if (obj_get(s, b, OBJ_KIND) != KIND_SELECTABLE) continue;
+    say("button %04X at %d %d (16 x 16) action %04X", b, obj_get(s, b, OBJ_X), obj_get(s, b, OBJ_Y), obj_get(s, b, OBJ_HANDLER2));
+  }
+}
+
 void kaw_sandbox_command(Snes *s, const char *cmd) {
   if (!strncmp(cmd, "force:", 6)) { say("> %s", cmd); cmd_force(s, cmd + 6); return; }   /* (at once: it can reach a level's loading) */
+  if (!strncmp(cmd, "pointer", 7)) { say("> %s", cmd); cmd_pointer(s, cmd + 7); return; }  /* (at once: menus aren't levels) */
   if (SB.n >= (int)(sizeof SB.queue / sizeof SB.queue[0])) return;
   snprintf(SB.queue[SB.n++], sizeof SB.queue[0], "%s", cmd);
 }

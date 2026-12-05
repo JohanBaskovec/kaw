@@ -42,6 +42,7 @@ routines can be called the way it calls them. Each prints what it did
 | `peek:ADDR[:N]` | N words (default 1, at most 16) of WRAM from ADDR (hex; bank `7E` unless `7Fxxxx`) |
 | `poke:ADDR:V` | write the word V (hex) to WRAM at ADDR (as peek), e.g. `poke:7F6465:1` ends a level as won |
 | `force:PC:WHO:OFF:V[:N]` | For N frames (default 1), each time the instruction at PC (24-bit hex) is about to run, write the word V at OFF of: `x` / `y` (the object in that register), `dNN` (the object whose address is in dp NN) or `-` (OFF is a WRAM address); `V = x` writes the X register. Runs before verify mode's snapshot and in both its runs, to force paths never seen in play (`docs/TRANSLATION.md`), e.g. `force:0E9425:-:E4:x:2700`. Arms at once, not waiting for a level, so it reaches a level's loading |
+| `pointer[:X:Y]` | The menu pointer and the screen's buttons (selectable objects: position, 16 x 16, action) listed, or the pointer's hot spot put at X, Y (and its target, so it stays): press A after it to press the button there (`tests/regress.sh`, the Sounds screen). Runs at once, in menus too |
 | `tiles:X0:X1:Y0:Y1` | The map there as ASCII by tile attribute: `.` empty, `#` solid, `%` solid with bit 1, `H` ladder, `b` burns (not solid), `X` blocks, `?` other |
 | `doors` | The doors (map cells whose attribute has `$2008`, what the builders' ram breaks): x, y, attribute, and how many |
 | `movetroop:G:X:Y:DX` | Every unit of troop G (its group, hex: 0, 2, 4) to X + i * DX, Y, halted |

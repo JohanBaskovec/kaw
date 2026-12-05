@@ -1599,6 +1599,14 @@ to_b637:                                                  /* 0E:B4F0 */
  * centre: 00:90C1) by (|dx| & $F0) | |dy| / 16 goes with it to the sound CPU
  * (0E:BFDC: port 2 = the entry, port 1 = the sound, +1 every other call by
  * the toggle at dp $10). X, Y and P kept; A as the original leaves it. */
+static uint8_t sound_send(Snes *s, uint8_t snd, uint8_t entry) {
+  uint8_t t = (uint8_t)(nat_r8(s, 0x000010) ^ 1);
+  nat_w8(s, 0x000010, t);
+  nat_w8(s, 0x002142, entry);
+  uint8_t port1 = (uint8_t)(snd + (t & 1));
+  nat_w8(s, 0x002141, port1);
+  return port1;
+}
 void kaw_sound_at(Snes *s) {
   Cpu *c = &s->cpu;
   uint16_t o = c->x;
@@ -1618,15 +1626,25 @@ void kaw_sound_at(Snes *s) {
   if (v >= 0x000F) goto out;
   uint16_t idx = (uint16_t)((v & 0x000F) | dp_get(s, 0xC8));
   uint8_t entry = nat_r8(s, (right ? 0x0090C1u : 0x008FC1u) + idx);   /* sep #$20 ; lda ; tay (B = 0) */
-  uint8_t t = (uint8_t)(nat_r8(s, 0x000010) ^ 1);          /* 0E:BFDC */
-  nat_w8(s, 0x000010, t);
-  nat_w8(s, 0x002142, entry);
-  uint8_t port1 = (uint8_t)(snd + (t & 1));
-  nat_w8(s, 0x002141, port1);
-  c->a = port1;
+  c->a = sound_send(s, (uint8_t)snd, entry);               /* 0E:BFDC */
 out:
   nat_rts(s);
 }
+
+/* 0E:BFDC (jsr, 8-bit A; X = the sound, Y = the entry): a sound effect to
+ * the sound CPU: port 2 = Y, port 1 = X, + 1 every other call (the toggle,
+ * bit 0 of 00:0010) so that the same sound twice is seen as new. A (low
+ * byte) = port 1, N Z from it; X, Y, C, V kept. 0E:C09E: the same, jsl. */
+static bool sound_effect_checkable(Snes *s) { return (s->cpu.p & FLAG_M) != 0; }
+static void sound_effect(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint8_t v = sound_send(s, (uint8_t)c->x, (uint8_t)c->y);
+  c->a = (uint16_t)((c->a & 0xFF00) | v);
+  nat_nz8(s, v);
+}
+void kaw_sound_effect(Snes *s) { sound_effect(s); nat_rts(s); }
+void kaw_sound_effect_long(Snes *s) { sound_effect(s); nat_rtl(s); }
+bool kaw_sound_effect_checkable(Snes *s) { return sound_effect_checkable(s); }
 
 /* 0E:9375 (jsl): the random number routine (jsr $9379 ; rtl) */
 void kaw_random_long(Snes *s) {

@@ -128,6 +128,12 @@ run verify_menus_3 900 -N verify -n 3200 $menu_click
 # (menu buttons 0E:EBA9, EB93, ECF7, EBBA, EC23)
 run verify_menus_4 900 -N verify -n 2300 -i 1160:S -i 1164:- -i 1360:D -i 1385:- -i 1390:A -i 1396:- -i 1660:U -i 1680:- -i 1700:A -i 1706:- -i 1720:D -i 1740:- -i 1760:A -i 1766:-
 run verify_menus_5 900 -N verify -n 2000 -i 1160:S -i 1164:- -i 1360:D -i 1410:- -i 1420:A -i 1426:- -i 1700:A -i 1706:-
+# the Sounds screen's buttons, each pressed (the pointer put on it: sandbox
+# "pointer"): the effect down (twice: round), up, Play; the tune down, up,
+# Play; Surround and Game Music, twice each
+snd=""; f=1650
+for b in 76:132 76:132 58:132 40:132 76:84 58:84 40:84 190:52 190:52 82:52 82:52; do snd="$snd -e $f:pointer:$b -i $((f+2)):A -i $((f+6)):-"; f=$((f+40)); done
+run verify_menus_6 900 -N verify -n $((f+20)) -i 1160:S -i 1164:- -i 1360:D -i 1440:- -i 1450:U -i 1470:- -i 1480:D -i 1500:R -i 1520:- -i 1540:A -i 1546:- $snd
 [ "$mode" != "--quick" ] && run verify_mouse_12 900 -N verify -l 12 -n 5000 -R 12 $start -M 1600
 # the right button held at the screen's edges (the original edge scroll, 04:BB5B)
 [ "$mode" != "--quick" ] && run verify_mouse_edges 900 -N verify -l 1 -n 3300 $start -M 1600 -i 1700:B -i 1702:BL -i 1900:BR -i 2300:BU -i 2450:BD -i 2750:BUL -i 2950:BDR -i 3200:-
@@ -437,10 +443,11 @@ if [ "$mode" = "--update" ]; then cp "$out/hashes.txt" "$root/tests/regress_hash
 if diff -u "$root/tests/regress_hashes.txt" "$out/hashes.txt"; then echo "frame hashes: OK"
 else echo "frame hashes changed"; fail=1; fi
 # 2.
-for n in 1 2 3 4 5; do
+for n in 1 2 3 4 5 6; do
   [ "$(rc_of verify_menus_$n)" = 0 ] || { echo "menus run $n: translated code differs from the original (see $out/verify_menus_$n.out)"; fail=1; }
 done
 for nat in 0EEBA9 0EEB93 0EECF7; do grep -Eq "^verify $nat [a-z0-9_]+ +calls +[1-9]" "$out/verify_menus_4.out" || { echo "menus run 4: $nat never checked"; fail=1; }; done
+for nat in 0EEFA2 0EEFBA 0EF020 0EEFCF 0EEFE7 0EF041 0EEFFC 0EF00E 0EC09E; do grep -Eq "^verify $nat [a-z0-9_]+ +calls +[1-9]" "$out/verify_menus_6.out" || { echo "menus run 6: $nat never checked"; fail=1; }; done
 for nat in 0EEBBA 0EEC23; do grep -Eq "^verify $nat [a-z0-9_]+ +calls +[1-9]" "$out/verify_menus_5.out" || { echo "menus run 5: $nat never checked"; fail=1; }; done
 { [ "$(rc_of verify_hook)" = 0 ] && grep -Eq "^verify 0EBA38 hooked +calls +[1-9]" "$out/verify_hook.out"; } || { echo "hook: translated code differs from the original, or 0E:BA38 never checked (see $out/verify_hook.out)"; fail=1; }
 for r in r l; do

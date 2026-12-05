@@ -134,25 +134,71 @@ static void countdown_free_call(Snes *s) {
   nat_push8(s, 0xE0); nat_push8(s, 0x86);
   jump_to(s, 0x0E8FF9);
 }
-/* 0E:EFCF, 0E:EFFC (the original Sounds screen's entries): the music one
- * up (7F:65ED, 0..13) / surround on or off (7F:65E7 ^ 1), then the texts
- * again (0D:F12E, handed over) and the object loop (0E:EFE4 / F00B) */
-static void sounds_music(Snes *s) {
+/* The original Sounds screen's buttons (handlers of the button objects,
+ * ending at the object loop, 0E:877D): the tune (7F:65ED) and the effect
+ * (7F:65EF) one up or down (0..13, round), Game Music on / off (7F:65E7 ^
+ * 1), Surround (7F:65E9 ^ $80); then the texts again (0D:F12E, handed over:
+ * it returns to the next native, which plays the effect after the effect's
+ * buttons); Play: the tune (0D:FC21 + 4 x tune to port 0) or the effect
+ * (0D:FBD0 + 4 x effect, masked by 7F:65E9's low byte, through 0E:C09E with
+ * Y = $AA) */
+static void sounds_texts(Snes *s, uint16_t last) {         /* jsl $0df12e (last: its last byte) */
+  nat_push8(s, 0x0E); nat_push8(s, (uint8_t)(last >> 8)); nat_push8(s, (uint8_t)last);
+  jump_to(s, 0x0DF12E);
+}
+static void sounds_up(Snes *s, uint32_t var, uint16_t last, bool past) {   /* past: bcc (14 and more round), else bne (14) */
   Cpu *c = &s->cpu;
-  c->a = (uint16_t)(nat_r16(s, 0x7F65ED) + 1);
+  c->a = (uint16_t)(nat_r16(s, var) + 1);
   nat_setp(s, FLAG_C, c->a >= 0x0E); nat_nz16(s, (uint16_t)(c->a - 0x0E));
-  if (c->a == 0x0E) { c->a = 0; nat_nz16(s, 0); }
-  nat_w16(s, 0x7F65ED, c->a);
-  nat_push8(s, 0x0E); nat_push8(s, 0xEF); nat_push8(s, 0xE3);
-  jump_to(s, 0x0DF12E);
+  if (past ? c->a >= 0x0E : c->a == 0x0E) { c->a = 0; nat_nz16(s, 0); }
+  nat_w16(s, var, c->a);
+  sounds_texts(s, last);
 }
-static void sounds_surround(Snes *s) {
+static void sounds_down(Snes *s, uint32_t var, uint16_t last) {
   Cpu *c = &s->cpu;
-  c->a = (uint16_t)(nat_r16(s, 0x7F65E7) ^ 1); nat_nz16(s, c->a);
-  nat_w16(s, 0x7F65E7, c->a);
-  nat_push8(s, 0x0E); nat_push8(s, 0xF0); nat_push8(s, 0x0A);
-  jump_to(s, 0x0DF12E);
+  c->a = (uint16_t)(nat_r16(s, var) - 1); nat_nz16(s, c->a);
+  if (c->a & 0x8000) { c->a = 0x000D; nat_nz16(s, c->a); }
+  nat_w16(s, var, c->a);
+  sounds_texts(s, last);
 }
+static void sounds_toggle(Snes *s, uint32_t var, uint16_t bit, uint16_t last) {
+  Cpu *c = &s->cpu;
+  c->a = (uint16_t)(nat_r16(s, var) ^ bit); nat_nz16(s, c->a);
+  nat_w16(s, var, c->a);
+  sounds_texts(s, last);
+}
+static void sounds_music(Snes *s) { sounds_up(s, 0x7F65ED, 0xEFE3, false); }          /* 0E:EFCF */
+static void sounds_music_down(Snes *s) { sounds_down(s, 0x7F65ED, 0xEFF8); }   /* 0E:EFE7 */
+static void sounds_effect_up(Snes *s) { sounds_up(s, 0x7F65EF, 0xEFB6, true); }      /* 0E:EFA2 */
+static void sounds_effect_down(Snes *s) { sounds_down(s, 0x7F65EF, 0xEFCB); }  /* 0E:EFBA */
+static void sounds_game_music(Snes *s) { sounds_toggle(s, 0x7F65E7, 0x0001, 0xF00A); }   /* 0E:EFFC */
+static void sounds_surround(Snes *s) { sounds_toggle(s, 0x7F65E9, 0x0080, 0xF01C); }     /* 0E:F00E */
+/* 0E:F020 (also 0E:EFB7, EFCC: jmp $f020) */
+static void sounds_play_effect(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t n = nat_r16(s, 0x7F65EF);
+  nat_setp(s, FLAG_C, n & 0x4000);                           /* (asl ; asl) */
+  c->x = (uint16_t)(n << 2);
+  c->a = (uint16_t)(nat_r16(s, 0x0DFBD0 + c->x) & nat_r16(s, 0x7F65E9) & 0x00FF);
+  c->x = c->a;
+  c->p |= FLAG_M;                                            /* sep #$20 */
+  c->y = 0x00AA; nat_nz16(s, c->y);
+  nat_call_long(s, 0x0EC09E);
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  jump_to(s, 0x0E877D);
+}
+/* 0E:F041 */
+static void sounds_play_music(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t n = nat_r16(s, 0x7F65ED);
+  nat_setp(s, FLAG_C, n & 0x4000);                           /* (asl ; asl) */
+  c->x = (uint16_t)(n << 2);
+  c->a = (uint16_t)(nat_r16(s, 0x0DFC21 + c->x) & 0x00FF); nat_nz16(s, c->a);
+  nat_w8(s, 0x002140, (uint8_t)c->a);
+  jump_to(s, 0x0E877D);
+}
+static void sounds_back(Snes *s) { jump_to(s, 0x0E877D); }   /* 0E:EFE4, EFF9, F00B, F01D: jmp $877d */
+
 /* 0E:E940 (the menu loop, leaving): the fade out (04:B331, handed over),
  * then 0E:E947: HDMA off, on to the next screen: jmp (7F:6603) through dp
  * $08 (verified by instruction count, 4) */
@@ -234,10 +280,21 @@ void kaw_glue_install(Snes *s) {
   snes_set_native_jump(s, 0x0EE07D, countdown_free, "countdown_free", 0, cd, 2);
   snes_set_native_jump(s, 0x0EE081, countdown_free_call, "countdown_free_call", 0, to_8ff9, 1);
   snes_set_native_frame(s, 0x0EE081, -2);
-  snes_set_native_jump(s, 0x0EEFCF, sounds_music, "sounds_music", 0, to_df12e, 1);
-  snes_set_native_frame(s, 0x0EEFCF, -3);
-  snes_set_native_jump(s, 0x0EEFFC, sounds_surround, "sounds_surround", 0, to_df12e, 1);
-  snes_set_native_frame(s, 0x0EEFFC, -3);
+  {
+    static const struct { uint32_t at; SnesNativeFn fn; const char *name; } snd[] = {
+      { 0x0EEFCF, sounds_music, "sounds_music" }, { 0x0EEFE7, sounds_music_down, "sounds_music_down" },
+      { 0x0EEFA2, sounds_effect_up, "sounds_effect_up" }, { 0x0EEFBA, sounds_effect_down, "sounds_effect_down" },
+      { 0x0EEFFC, sounds_game_music, "sounds_game_music" }, { 0x0EF00E, sounds_surround, "sounds_surround" } };
+    for (int i = 0; i < 6; i++) {
+      snes_set_native_jump(s, snd[i].at, snd[i].fn, snd[i].name, 0, to_df12e, 1);
+      snes_set_native_frame(s, snd[i].at, -3);
+    }
+    static const uint32_t to_877d[] = { 0x0E877D };
+    static const uint32_t play[] = { 0x0EF020, 0x0EEFB7, 0x0EEFCC }, back[] = { 0x0EEFE4, 0x0EEFF9, 0x0EF00B, 0x0EF01D };
+    for (int i = 0; i < 3; i++) snes_set_native_jump(s, play[i], sounds_play_effect, "sounds_play_effect", 0, to_877d, 1);
+    snes_set_native_jump(s, 0x0EF041, sounds_play_music, "sounds_play_music", 0, to_877d, 1);
+    for (int i = 0; i < 4; i++) snes_set_native_jump(s, back[i], sounds_back, "sounds_back", 0, to_877d, 1);
+  }
   snes_set_native_jump(s, 0x0EE940, menu_leave, "menu_leave", 0, to_b331, 1);
   snes_set_native_frame(s, 0x0EE940, -3);
   snes_set_native_steps(s, 0x0EE947, menu_next_screen, "menu_next_screen", 0, 4);

@@ -625,6 +625,12 @@ void kaw_title_demo_play(Snes *s);   /* 0E:E492 */
 void kaw_title_demo_screen(Snes *s); /* 0E:E496 */
 void kaw_title_demo_end(Snes *s);    /* 0E:E499 */
 void kaw_ram_part(Snes *s);          /* 0D:FB91 */
+void kaw_blink_then_free(Snes *s);   /* 0E:A17E */
+void kaw_die_blinking(Snes *s);      /* 0E:A128 */
+void kaw_spell_above(Snes *s);       /* 0E:9915 */
+void kaw_sound_effect(Snes *s);      /* 0E:BFDC */
+void kaw_sound_effect_long(Snes *s); /* 0E:C09E */
+bool kaw_sound_effect_checkable(Snes *s);
 void kaw_new_1438(Snes *s);         /* 0E:9417 */
 void kaw_count_to_a1f0(Snes *s);    /* 0E:E38A */
 void kaw_copy_speed_0771(Snes *s);  /* 0E:93F4 */

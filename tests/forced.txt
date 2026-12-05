@@ -81,6 +81,8 @@ menu_0380      -  2500 0EE8AF -e 1:force:0EE8AF:-:7F6601:0380:3000
 king_spells    king_l13.inp 0 -
 held          held_l8.inp           0 -
 pair_c47a     pair_c47a_l3.inp      0 -
+spell_above   spell_above_l2.inp    0 -
+pair_a0f6     pair_a0f6_l2.inp      0 -
 option_digits option_digits_l12.inp 0 -
 restart       restart_l11.inp       0 -
 script_wait10 wait10_l21.inp        0 -

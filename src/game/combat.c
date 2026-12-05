@@ -352,6 +352,22 @@ static bool pair_hit(Regs *r) {
   return true;
 }
 
+/* 0E:A0F6 (level 2's table): an object of kind $18 ($79 after a swap) is
+ * gone at once (handler 0E:8CBA) and hurts the other by its strength
+ * (0E:C271); dead, a sound (8) at it and its death (0E:9D32) by 0E:A128:
+ * it blinks until its animation ends */
+static bool pair_a0f6(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_KIND)); op_cmp(r, 0x0018);
+  if (!f_z(r)) jsr_keep(r, 0xC24A);
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_STRENGTH));
+  op_ldx(r, rd_dp(r, DP_COLL_B)); jsr_keep(r, 0xC271);
+  if (!f_n(r)) return true;
+  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, 0x0008); jsr_keep(r, 0xC005);
+  set_sound(r, 0xA128); jsr_keep(r, 0x9D32);
+  return true;
+}
+
 /* 0E:C3FB: something hits an object of kind 2 ($79 after a swap; 0E:C39B
  * first). When the kind-2 object's $12 is 2, or equals the other's: the
  * other's health is taken from its own (below 0: unless bit 1 of its $0E,
@@ -887,6 +903,7 @@ int kaw_pair_run(Regs *r, uint16_t h) {
     case 0xCF02: done = pair_cf02(r); break;
     case 0xCF4D: done = pair_cf4d(r); break;
     case 0xCFEE: done = pair_cfee(r); break;
+    case 0xA0F6: done = pair_a0f6(r); break;
     default: return 0;
   }
   return done ? 1 : 2;
@@ -1703,6 +1720,25 @@ void kaw_anim_then_free(Snes *s) {
     call_x(s, 0x8FF9, o, 0);
   }
   next_obj(s);
+}
+
+/* 0E:A17E (state handler, from 0E:A128): the object blinks (OBJ_ATTR bit
+ * 10 flipped each frame) and is freed (0E:8FF9, Y = DB $0114) when its
+ * animation ends. Next object. */
+void kaw_blink_then_free(Snes *s) {
+  uint16_t o = s->cpu.x;
+  obj_set(s, o, OBJ_ATTR, obj_get(s, o, OBJ_ATTR) ^ 0x0400);
+  kaw_anim_then_free(s);
+}
+/* 0E:A128 (a death routine in 7F:6709, from 0E:9D32): start dying
+ * (0E:A136) with handler 0E:A17E and sound 8 */
+void kaw_die_blinking(Snes *s) {
+  Cpu *c = &s->cpu;
+  dp_set(s, 0x08, 0xA17E);
+  c->a = 0x0008; nat_nz16(s, c->a);
+  dp_set(s, 0x0A, c->a);
+  nat_call_near(s, 0xA136);
+  nat_rts(s);
 }
 
 /* 0E:A054, 0E:CA7D (state handlers): the same, with Y as it is. Next

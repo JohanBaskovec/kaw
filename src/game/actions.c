@@ -2094,6 +2094,29 @@ void kaw_spell_shot(Snes *s) {
   nat_rts(s);
 }
 
+/* 0E:9915 (spell 16's routine, from 00:8732; X = the caster): an object
+ * (template $0544) above the caster: its x, 120 pixels higher (y 8 when
+ * that's above the top). X = the caster after. */
+void kaw_spell_above(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  wr_dp(r, 0x59, r->x);
+  op_ldx(r, 0x0544);
+  jsr_keep(r, 0xBD56);
+  op_cmp_v(r, r->x, 0xFFFF);
+  if (!f_z(r)) {
+    wr_dp(r, 0x45, r->x);
+    uint16_t me = rd_dp(r, 0x59), o = r->x;
+    op_ldx(r, me); op_lda(r, rd_f(r, me, OBJ_X));
+    op_ldx(r, o); wr_f(r, o, OBJ_X, r->a);
+    op_ldx(r, me); op_lda(r, rd_f(r, me, OBJ_Y)); op_sec(r); op_sbc(r, 0x0078);
+    if (f_n(r)) op_lda(r, 0x0008);
+    op_ldx(r, o); wr_f(r, o, OBJ_Y, r->a);
+  }
+  op_ldx(r, rd_dp(r, 0x59));
+  regs_leave(r);
+  nat_rts(s);
+}
+
 /* 0E:9AE9 (jsr, from the spells' routines, dp $0E = the side, dp $45 =
  * the effect's index in 00:8746): the units on screen get an effect. Used
  * by 0E:9ADB (spell 2's routine, from 0E:9A66's jmp ($00e0)), which

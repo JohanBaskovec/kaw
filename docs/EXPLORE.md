@@ -242,6 +242,19 @@ tables. Re-running the levels where they were found (`-v`) checked them: 162
 finds, no differences. In busy play (`kaw-headless -N on -R`), about 160
 instructions still run as original code, nearly all of them frame waits.
 
+## Fifth round (December 2026)
+
+`KAW_SEED=500`, `-v 120 -u`, on the build with the attract demo
+translated: **903 finds checked, no differences.** What `-u` showed as
+original code, beyond the frame waits and natives' entries, is translated
+now: the original Sounds screen's buttons (the tune and the effect up,
+down and Play, Game Music, Surround; `0E:EFA2` to `F057`, with the sound
+command `0E:BFDC` / `C09E`), spell 16's routine (`0E:9915`), and level 2's
+pair handler `0E:A0F6` with the death it sets up (`0E:A128`, `A17E`). The
+Sounds screen is tested by pressing each button (`verify_menus_6`, the
+sandbox's `pointer` command), the others by their finds
+(`tests/forced/spell_above_l2.inp`, `pair_a0f6_l2.inp`).
+
 ## Limits
 
 - Random input finds code; it doesn't judge whether the game behaves right.
