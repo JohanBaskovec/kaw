@@ -485,6 +485,45 @@ void kaw_title_after(Snes *s) {
   jump_to(s, c->a == 1 ? 0x0EE465 : 0x0EE4BA);
 }
 
+static void push_ret_long(Snes *s, uint8_t bank, uint16_t last);
+static void push_ret(Snes *s, uint16_t last);
+/* 0E:E465 (from title_after when the title ran out, 7F:6573 = 1): the
+ * attract demo. Level $1C, W_POINTER_MODE 2 (kaw_demo_input), no buttons
+ * held, the demo script from its start (W_SCRIPT_CURSOR, W_DEMO_STATE),
+ * 7F:6559 and 00:00AC / AE / B0 = 0; then 0D:F0E3, the scene's parameters
+ * (01:FE97) and the level's screen script (0E:80A1, the level played), each
+ * handed over (they can run over many frames) and returning to the next
+ * native: kaw_title_demo_play, _screen, _end */
+void kaw_title_demo(Snes *s) {
+  Cpu *c = &s->cpu;
+  dp_set(s, DP_LEVEL, 0x001C);
+  nat_w16(s, 0x0007AB, 2);                                   /* W_POINTER_MODE */
+  dp_set(s, DP_JOY_HELD, 0);
+  wram_set(s, W_SCRIPT_CURSOR, 0);
+  wram_set(s, W_DEMO_STATE, 0);
+  nat_w16(s, 0x7F6559, 0);
+  nat_w16(s, 0x0000AC, 0); nat_w16(s, 0x0000AE, 0); nat_w16(s, 0x0000B0, 0);
+  c->a = 0; nat_nz16(s, 0);
+  push_ret_long(s, 0x0E, 0xE491);
+  jump_to(s, 0x0DF0E3);
+}
+void kaw_title_demo_play(Snes *s) { push_ret_long(s, 0x0E, 0xE495); jump_to(s, 0x01FE97); }   /* 0E:E492 */
+void kaw_title_demo_screen(Snes *s) { push_ret(s, 0xE498); jump_to(s, 0x0E80A1); }          /* 0E:E496 */
+/* 0E:E499 (after the demo): the screen off (dp $96 and INIDISP $80), NMI
+ * and HDMA off; ended by a button (W_DEMO_END 2): on to 0E:E4BA (the main
+ * menu), else the title again (0E:E446) */
+void kaw_title_demo_end(Snes *s) {
+  Cpu *c = &s->cpu;
+  nat_w8(s, (uint16_t)(c->d + 0x96), 0x80);
+  nat_w8(s, 0x002100, 0x80);
+  nat_w8(s, 0x004200, 0);
+  nat_w8(s, 0x00420C, 0);
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
+  c->a = wram_get(s, W_DEMO_END);
+  nat_setp(s, FLAG_C, c->a >= 2); nat_nz16(s, (uint16_t)(c->a - 2));
+  jump_to(s, c->a == 2 ? 0x0EE4BA : 0x0EE446);
+}
+
 /* 04:B419 (jsl): 7F:657D = 0, then the screen script (04:B633, its commands
  * wait for frames: pushed and handed over, 3 bytes deeper; 04:B424, the
  * rtl, after it) */

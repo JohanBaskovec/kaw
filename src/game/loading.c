@@ -821,7 +821,8 @@ void kaw_fade_out_start(Snes *s) {                           /* 0D:E44B */
   c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
   c->a = dp_get(s, DP_LEVEL);
   nat_setp(s, FLAG_C, c->a >= 0x001C); nat_nz16(s, (uint16_t)(c->a - 0x001C));
-  jump_to(s, c->a == 0x001C ? 0x0DE457 : 0x0DE467);
+  if (c->a == 0x001C) { dp_set(s, DP_VBLANK_COUNT, 0); jump_to(s, 0x0DE459); return; }   /* the demo: a 4-frame wait first */
+  jump_to(s, 0x0DE467);
 }
 void kaw_fade_out_1c(Snes *s) {                              /* 0D:E460 (after level $1C's wait) */
   Cpu *c = &s->cpu;
@@ -997,8 +998,10 @@ void kaw_screen_vram_address(Snes *s) {
 
 /* 04:B6EB / 04:B70C (jsr, screen script steps): a byte / a word (0B:D9F0 +
  * X) written to the 24-bit address at 0B:D9EC + X (dp $08..$0A); next step
- * (+8). Flags restored. A write to $4200 is the original's (an NMI it
- * enables in VBlank comes right after the store). */
+ * (+8). Flags restored. A write to $4200 that enables the NMI in VBlank has
+ * it taken right after the store, as in the original: the store is done
+ * here, then the routine is left as the original is at that point (P pushed,
+ * 04:B702 / B721 next), and the NMI returns to screen_poke_end there. */
 static void screen_poke(Snes *s, bool word) {
   Cpu *c = &s->cpu;
   uint8_t p = c->p;
@@ -1006,19 +1009,29 @@ static void screen_poke(Snes *s, bool word) {
   dp_set(s, 0x0A, nat_r16(s, 0x0BD9EE + c->x));
   uint16_t v = nat_r16(s, 0x0BD9F0 + c->x);
   uint32_t dst = ((uint32_t)nat_r8(s, (uint16_t)(c->d + 0x0A)) << 16) | dp_get(s, 0x08);
-  if ((dst & 0x40FFFF) == 0x004200) {                        /* NMITIMEN: enabling the NMI in */
-    nat_push8(s, p);                                         /* VBlank takes it at once (after */
-    c->p &= (uint8_t)~(FLAG_M | FLAG_X);                     /* the store): the original's */
-    c->a = v; nat_nz16(s, v);                                /* store from 04:B6FE / B71F */
-    c->pc = word ? 0xB71F : 0xB6FE;
-    return;
-  }
   if (word) nat_w16(s, dst, v); else nat_w8(s, dst, (uint8_t)v);
   c->a = v;
+  if ((dst & 0x40FFFF) == 0x004200) {                        /* NMITIMEN */
+    nat_push8(s, p);
+    c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+    if (!word) c->p |= FLAG_M;                               /* (sep #$20 before the byte) */
+    nat_nz16(s, v);
+    c->pc = word ? 0xB721 : 0xB702;
+    return;
+  }
   script_skip(s, 8);
   c->p = p;
   nat_rts(s);
 }
+
+/* 04:B702 / 04:B721 (the end of 04:B6EB / B70C after a store to $4200,
+ * where an NMI it enabled returns): next step (+8), P pulled, rts. */
+void kaw_screen_poke_end(Snes *s) {
+  script_skip(s, 8);
+  s->cpu.p = nat_pull8(s);
+  nat_rts(s);
+}
+
 void kaw_screen_poke8(Snes *s) { screen_poke(s, false); }
 void kaw_screen_poke16(Snes *s) { screen_poke(s, true); }
 

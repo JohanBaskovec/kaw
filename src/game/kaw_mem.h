@@ -121,7 +121,8 @@ enum {
   W_UNIT_GROUPS = 0x0739,     /* unit group lists: object addresses (negative = empty) */
   W_LEVEL_FLAG = 0x0799,      /* 0 in menus, 1 in a level */
   W_POINTER_MODE = 0x07AB,    /* 0: menus, the pointer glides with the joypad;
-                                 1: levels / mouse, it moves freely */
+                                 1: levels / mouse, it moves freely;
+                                 2: the attract demo (input from a script, 04:C24F) */
   W_POLE_X = 0x07AD,          /* tent poles: x (a unit's position on it), W_POLE_SIZE bytes; (0, 0) = used */
   W_POLE_Y = 0x07BD,
   W_POLE_INDEX = 0x07CD,      /* the pole a tent is going up on (0D:F8C9) */
@@ -177,6 +178,14 @@ enum {
 #define W_MAP_COPY W7F(0x670B)        /* the level map as loaded (and decompression buffer) */
 #define W_CAMERA_MODE W7F(0x646F)
 #define W_SCRIPT_CURSOR W7F(0x6575)   /* screen script / menu item cursor */
+/* the attract demo's input (04:C24F; W_SCRIPT_CURSOR is its place in the
+ * script at DEMO_SCRIPT; these words are screen script scratch otherwise) */
+#define W_DEMO_STATE W7F(0x6577)      /* 0: the next step, 1: waiting, 2: holding buttons */
+#define W_DEMO_COUNT W7F(0x6579)      /* frames left in the step */
+#define W_DEMO_PAD W7F(0x657B)        /* the buttons held */
+#define W_DEMO_END W7F(0x65E5)        /* how the demo ended: 1 its script, 2 a button */
+#define DEMO_SCRIPT 0x0FFD82          /* steps: 1 n (wait n frames), 2 b n (hold b n frames), 0 */
+#define DEMO_STEPS 0x0AF38F           /* each step's code (04:xxxx), from step 1 */
 #define W_POINTER_START_X W7F(0x65F1) /* where the menu pointer starts (first button) */
 #define W_POINTER_START_Y W7F(0x65F3)
 #define W_FIRST_BUTTON_SET W7F(0x65F5)

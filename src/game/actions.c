@@ -1166,8 +1166,37 @@ void kaw_ram_carry(Snes *s) {
     part = (pp == 0x0A80 || pp == 0x0A61) ? 0x0A61 : 0x0A57;
   }
   s->cpu.a = part;
-  nat_call_long(s, 0x0DFB91);                                 /* (reads A only) */
+  nat_call_long(s, 0x0DFB91);                                 /* kaw_ram_part */
   jump_to(s, 0x0E877D);
+}
+
+/* 0D:FB91 (jsl, A = the ram part, from ram_carry): the unit dp $59 holds
+ * its part of the ram: parts A, animation step $20, period $100, drawing
+ * $30, timer and goal cleared, handler 0E:DE40 (knocking); OBJ_GOAL_Y = the
+ * unit ahead (OBJ_TARGET), whose timer and facing (OBJ_ATTR bit 14) it
+ * takes. X = dp $59. */
+void kaw_ram_part(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t me = dp_get(s, 0x59);
+  c->x = me;
+  obj_set(s, me, OBJ_PARTS, c->a);
+  obj_set(s, me, OBJ_ANIM_STEP, 0x0020);
+  obj_set(s, me, OBJ_ANIM_PERIOD, 0x0100);
+  obj_set(s, me, OBJ_DRAW, 0x0030);
+  obj_set(s, me, OBJ_ANIM_TIME, 0);
+  obj_set(s, me, OBJ_GOAL_X, 0);
+  obj_set(s, me, OBJ_HANDLER2, H2_RAM_KNOCK);
+  uint16_t ahead = obj_get(s, me, OBJ_TARGET);
+  obj_set(s, me, OBJ_GOAL_Y, ahead);
+  c->a = ahead;
+  if (ahead) {
+    dp_set(s, 0x08, obj_get(s, ahead, OBJ_ATTR) & 0x4000);
+    obj_set(s, me, OBJ_ANIM_TIME, obj_get(s, ahead, OBJ_ANIM_TIME));
+    c->a = (uint16_t)((obj_get(s, me, OBJ_ATTR) & 0xBFFF) | dp_get(s, 0x08));
+    obj_set(s, me, OBJ_ATTR, c->a);
+  }
+  nat_nz16(s, c->a);
+  nat_rtl(s);
 }
 
 /* 0E:DECE (jsr, X = the ram's head): the door ahead (2 columns, 4 rows up

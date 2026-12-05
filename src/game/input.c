@@ -46,6 +46,13 @@ void kaw_input_mode(Snes *s) {
 static uint16_t nz(Snes *s, uint16_t v) { nat_nz16(s, v); return v; }
 /* cmp #m (C, N, Z) */
 static void cmp_imm(Snes *s, uint16_t a, uint16_t m) { nat_setp(s, FLAG_C, a >= m); nat_nz16(s, (uint16_t)(a - m)); }
+/* A = a + m after clc ; adc #m (C, V, N, Z) */
+static void dp_add_a(Snes *s, uint16_t a, uint16_t m) {
+  uint32_t t = (uint32_t)a + m;
+  uint16_t r = (uint16_t)t;
+  nat_setp(s, FLAG_C, t > 0xFFFF); nat_setp(s, FLAG_V, ~(a ^ m) & (a ^ r) & 0x8000);
+  s->cpu.a = nz(s, r);
+}
 /* clc ; adc #m and sec ; sbc #m on a direct-page word (C, V, N, Z) */
 static void dp_add(Snes *s, int off, uint16_t m, bool sub) {
   uint16_t a = dp_get(s, off), r;
@@ -180,6 +187,7 @@ bool kaw_input_may_wait(Snes *s) {
     uint16_t fresh = (uint16_t)(dp_get(s, DP_JOY) & ~dp_get(s, DP_JOY_HELD));
     return fresh & (SNES_PAD_START | SNES_PAD_B);
   }
+  if (mode == 2) return kaw_demo_may_wait(s);
   if (mode != 1) return true;
   if (kaw_rts_may_wait(s)) return true;
   uint32_t db = (uint32_t)s->cpu.db << 16;
@@ -205,10 +213,18 @@ bool kaw_input_frame_guard(Snes *s) {
 void kaw_input_frame(Snes *s) {
   Cpu *c = &s->cpu;
   uint8_t p0 = c->p;
+  if (wram_get(s, W_POINTER_MODE) == 2) {                  /* the attract demo */
+    nat_push8(s, p0);                                      /* php */
+    nat_call_long(s, 0x04D0C6);
+    c->a = nz(s, 2);
+    cmp_imm(s, 2, 2);
+    c->pc = 0xC24F;                                        /* kaw_demo_input */
+    return;
+  }
   if (kaw_input_may_wait(s)) {                             /* (reached at the top level: see the guard) */
     uint16_t mode = wram_get(s, W_POINTER_MODE);
     nat_push8(s, p0);                                      /* php */
-    if (mode >= 2) { c->pc = 0xC22B; return; }             /* (unit picking: the original goes on) */
+    if (mode > 2) { c->pc = 0xC22B; return; }              /* (never seen: the original goes on) */
     nat_call_long(s, 0x04D0C6);
     c->a = nz(s, mode);                                    /* lda $0007ab */
     if (mode) {                                            /* the mouse: C15C, then jsl $04bb06 handed over */
@@ -223,7 +239,7 @@ void kaw_input_frame(Snes *s) {
     return;
   }
   nat_call_long(s, 0x04D0C6);
-  if (nz(s, wram_get(s, W_POINTER_MODE))) {                /* the mouse (mode 1; the guard keeps mode 2 out) */
+  if (nz(s, wram_get(s, W_POINTER_MODE))) {                /* the mouse (mode 1; the guard keeps others out) */
     cmp_imm(s, 1, 0x0002);
     nat_call_long(s, 0x04C15C);
     nat_call_long(s, 0x04BB06);
@@ -238,6 +254,95 @@ void kaw_input_frame(Snes *s) {
   nat_call_near(s, 0xC356);                                /* (the rest of C33F; its rts) */
   c->p = p0;                                               /* plp */
   nat_rtl(s);
+}
+
+/* The attract demo's input (W_POINTER_MODE 2): a script of steps
+ * (DEMO_SCRIPT) that wait or hold buttons for some frames; the held buttons
+ * go through 04:C33F as the joypad's would. The buttons this frame's step
+ * passes to 04:C33F, or -1 when it passes none (-2: a step never seen). */
+static int32_t demo_pad(Snes *s) {
+  uint16_t state = wram_get(s, W_DEMO_STATE), n = wram_get(s, W_DEMO_COUNT);
+  if (state && n) return state == 1 ? -1 : wram_get(s, W_DEMO_PAD);
+  uint16_t at = wram_get(s, W_SCRIPT_CURSOR), step = nat_r16(s, DEMO_SCRIPT + at);
+  if (step == 2) return nat_r16(s, DEMO_SCRIPT + 2 + at);
+  return step > 2 ? -2 : -1;
+}
+/* Whether the demo's input may wait for frames: 04:C33F does on Start or B
+ * newly pressed (as kaw_joypad_new_guard), and steps never seen may. */
+bool kaw_demo_may_wait(Snes *s) {
+  int32_t pad = demo_pad(s);
+  if (pad == -1) return false;
+  if (pad < 0) return true;
+  return ((uint16_t)pad & ~dp_get(s, DP_JOY_HELD)) & (SNES_PAD_START | SNES_PAD_B);
+}
+bool kaw_demo_input_guard(Snes *s) {
+  return snes_native_mode(s) != SNES_NATIVE_VERIFY || !kaw_demo_may_wait(s);
+}
+
+/* 04:C24F (from 04:C22A, after its php; ends with its plp, rtl): the
+ * attract demo's input. The mouse read (04:C15C); a button pressed (the
+ * mouse's, or B, Y, Start, Select, A, X, L, R) ends the demo once the screen
+ * is fully bright (W_DEMO_END 2, W_OUTCOME 6). Else the script: a step's
+ * frames counted down (a held step's buttons through 04:C33F each frame),
+ * then the next step: 1 n waits n frames (no buttons held), 2 b n holds b
+ * for n frames (this one included), 0 ends the demo (W_DEMO_END 1). 04:C33F
+ * is handed over (it can wait for frames) and returns to the plp at 04:C2F1
+ * (glue); steps 3 to 6 (never seen) are the original's. */
+static void demo_done(Snes *s) { s->cpu.p = nat_pull8(s); nat_rtl(s); }
+static void demo_joypad(Snes *s) { push16(s, 0xC2F0); s->cpu.pc = 0xC33F; }
+static void demo_ended(Snes *s, uint16_t how) {
+  wram_set(s, W_DEMO_END, how);
+  s->cpu.a = 6;
+  wram_set(s, W_OUTCOME, 6);
+  demo_done(s);
+}
+void kaw_demo_input(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint32_t db = (uint32_t)c->db << 16;
+  nat_call_long(s, 0x04C15C);
+  uint16_t pad = dp_get(s, DP_JOY);
+  bool pressed = (pad & 0x000F) == 1 ? (nat_r8(s, db | 0x1FBA) & 3) : (pad & 0xF0C0);
+  if (pressed && dp_get(s, DP_BRIGHTNESS) == 0x0F) { demo_ended(s, 2); return; }
+  uint16_t state = wram_get(s, W_DEMO_STATE);
+  if (state) {
+    uint16_t n = wram_get(s, W_DEMO_COUNT);
+    if (n) {
+      c->a = (uint16_t)(n - 1);
+      wram_set(s, W_DEMO_COUNT, c->a);
+      if (state == 1) { demo_done(s); return; }
+      c->a = nz(s, wram_get(s, W_DEMO_PAD));
+      dp_set(s, DP_JOY, c->a);
+      demo_joypad(s);
+      return;
+    }
+    wram_set(s, W_DEMO_STATE, 0);
+  }
+  uint16_t at = wram_get(s, W_SCRIPT_CURSOR);
+  c->x = at;
+  uint16_t step = nat_r16(s, DEMO_SCRIPT + at);
+  if (!step) { demo_ended(s, 1); return; }
+  uint16_t to = nat_r16(s, DEMO_STEPS + (uint16_t)((step - 1) << 1));
+  dp_set(s, 0x08, to);
+  c->a = nz(s, at);
+  if (to == 0xC2F3) {                                      /* wait */
+    wram_set(s, W_DEMO_COUNT, nat_r16(s, DEMO_SCRIPT + 2 + at));
+    wram_set(s, W_DEMO_STATE, 1);
+    c->a = (uint16_t)(at + 4);
+    wram_set(s, W_SCRIPT_CURSOR, c->a);
+    dp_set(s, DP_JOY_HELD, 0);
+    demo_done(s);
+  } else if (to == 0xC313) {                               /* hold buttons */
+    uint16_t b = nat_r16(s, DEMO_SCRIPT + 2 + at);
+    wram_set(s, W_DEMO_PAD, b);
+    dp_set(s, DP_JOY, b);
+    wram_set(s, W_DEMO_COUNT, (uint16_t)(nat_r16(s, DEMO_SCRIPT + 4 + at) - 1));
+    wram_set(s, W_DEMO_STATE, 2);
+    dp_add_a(s, at, 6);
+    wram_set(s, W_SCRIPT_CURSOR, c->a);
+    demo_joypad(s);
+  } else {
+    c->pc = to;                                            /* (never seen: original) */
+  }
 }
 
 /* 04:C48D (jsr, from the joypad routine): B newly pressed with a leader

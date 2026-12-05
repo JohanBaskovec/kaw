@@ -75,7 +75,7 @@ static const Glue glue[] = {
   { 0x0E9272, G_RTS, 0 }, { 0x0E93F3, G_RTS, 0 }, { 0x0EC22E, G_RTS, 0 }, { 0x0ECDB4, G_RTS, 0 },
   { 0x0EE593, G_RTS, 0 }, { 0x04B4CA, G_RTS, 0 },
   { 0x04BE70, G_RTL, 0 }, { 0x0E9331, G_RTL, 0 }, { 0x0EE973, G_RTL, 0 }, { 0x0EC10A, G_RTL, 0 }, { 0x0EE445, G_RTL, 0 },
-  { 0x0EC105, G_PLP_RTS, 0 }, { 0x04C24D, G_PLP_RTL, 0 },
+  { 0x0EC105, G_PLP_RTS, 0 }, { 0x04C24D, G_PLP_RTL, 0 }, { 0x04C2F1, G_PLP_RTL, 0 },
 };
 enum { NGLUE = sizeof glue / sizeof glue[0] };
 

@@ -108,6 +108,9 @@ if [ "$mode" != "--quick" ]; then
     run rec_$n 300 -N off -I "$r" -S
   done
   forced_runs
+  # the attract demo (the title left alone): its input script played to its
+  # end (04:C24F), back to the title (0E:E499); the demo carries a ram (0D:FB91)
+  run verify_demo 900 -N verify -n 10500
   for level in $levels; do run busy_on_$level 600 -N on -l $level -n 7000 -R $level $start; done
   # the SNES Mouse in levels with random input (clicks on every row of the screen)
   for level in 1 12; do run busy_mouse_$level 600 -N on -l $level -n 5000 -R $level $start -M 1600; done
@@ -130,6 +133,8 @@ run verify_menus_5 900 -N verify -n 2000 -i 1160:S -i 1164:- -i 1360:D -i 1410:-
 [ "$mode" != "--quick" ] && run verify_mouse_edges 900 -N verify -l 1 -n 3300 $start -M 1600 -i 1700:B -i 1702:BL -i 1900:BR -i 2300:BU -i 2450:BD -i 2750:BUL -i 2950:BDR -i 3200:-
 # the original pause (Start in a level, menus layer off): dims, waits for Start, brightens
 run verify_pause 900 -N verify -l 1 -n 2500 -i 900:S -i 904:- -i 1400:S -i 1404:- -i 1900:S -i 1904:- -i 2200:S -i 2204:-
+# the attract demo ended by a button (on to the main menu)
+run verify_demo_button 900 -N verify -n 3500 -i 3100:A -i 3104:-
 # 2. verify a unit on a hook (0E:BA38): on Cavern 1 the king moved onto the
 # hook is carried (0E:C630), and up lets go (play rarely gets there)
 run verify_hook 900 -N verify -l 5 -G -g 899 -e 1605:noenemies -e 1700:move:091D:1288:166 -e 1700:walk:091D:0 -i 1900:U -i 1910:- -n 2200
@@ -443,6 +448,15 @@ for r in r l; do
     && grep -Eq "091D x= *[0-9]+ y= *[0-9]+ .*handler=A1F0" "$out/verify_snake_$r.out"; } \
     || { echo "snake pipe $r: translated code differs from the original, or the king never came out of the pipe (see $out/verify_snake_$r.out)"; fail=1; }
 done
+{ [ "$(rc_of verify_demo_button)" = 0 ] && grep -Eq "^verify 04C24F demo_input +calls +[1-9]" "$out/verify_demo_button.out" \
+  && grep -Eq "^verify 0EE499 title_demo_end +calls +1 " "$out/verify_demo_button.out"; } \
+  || { echo "demo (button): translated code differs from the original, or the demo didn't run and end (see $out/verify_demo_button.out)"; fail=1; }
+if [ "$mode" != "--quick" ]; then
+  { [ "$(rc_of verify_demo)" = 0 ] && grep -Eq "^verify 04C24F demo_input +calls +[1-9][0-9]{3} " "$out/verify_demo.out" \
+    && grep -Eq "^verify 0EE499 title_demo_end +calls +1 " "$out/verify_demo.out" \
+    && grep -Eq "^verify 0DFB91 ram_part +calls +[1-9]" "$out/verify_demo.out"; } \
+    || { echo "demo: translated code differs from the original, or the demo didn't play to its end (see $out/verify_demo.out)"; fail=1; }
+fi
 for level in $levels; do
   [ "$(rc_of verify_$level)" = 0 ] || { echo "level $level: translated code differs from the original (see $out/verify_$level.out)"; fail=1; }
 done

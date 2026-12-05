@@ -616,6 +616,15 @@ void kaw_new_0444(Snes *s);         /* 0E:F7F0 */
 void kaw_panel_start(Snes *s);      /* 0E:BC1C */
 void kaw_screen_poke8(Snes *s);     /* 04:B6EB */
 void kaw_screen_poke16(Snes *s);    /* 04:B70C */
+void kaw_screen_poke_end(Snes *s); /* 04:B702, 04:B721 */
+void kaw_demo_input(Snes *s);       /* 04:C24F */
+bool kaw_demo_input_guard(Snes *s);
+bool kaw_demo_may_wait(Snes *s);
+void kaw_title_demo(Snes *s);        /* 0E:E465 */
+void kaw_title_demo_play(Snes *s);   /* 0E:E492 */
+void kaw_title_demo_screen(Snes *s); /* 0E:E496 */
+void kaw_title_demo_end(Snes *s);    /* 0E:E499 */
+void kaw_ram_part(Snes *s);          /* 0D:FB91 */
 void kaw_new_1438(Snes *s);         /* 0E:9417 */
 void kaw_count_to_a1f0(Snes *s);    /* 0E:E38A */
 void kaw_copy_speed_0771(Snes *s);  /* 0E:93F4 */

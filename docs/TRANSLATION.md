@@ -316,7 +316,7 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `04:B6EB`, `04:B70C` | `kaw_screen_poke8`, `kaw_screen_poke16` (`loading.c`) | ~2,000-11,000 a run | screen script steps: a byte / a word written to a 24-bit address |
 | `0E:D2BB`, `0E:D2E0`, `0E:E38A`, `0E:93F4`, `0E:BBDD` | `kaw_count_to_d2e0`, `kaw_anim_to_a1f0`, `kaw_count_to_a1f0`, `kaw_copy_speed_0771`, `kaw_burst_to_8cba` (`combat.c`) | levels 1, 12, 13, 21, 26 ... | state handlers: count down then an animation; wait for the animation then walk (facing right never seen in play, checked forced); count down then walk (a free unit becomes the followed one); copy the speeds of the object in `7E:0771`; a sound, a burst and three pieces |
 | `0E:9417`, `0E:C2BE`, `0E:F2F3`, `0E:F7F0`, `0E:A4F6`, `04:BF8D` | `kaw_new_1438` (`effects.c`), `kaw_shooter_start` (`combat.c`), `kaw_puff_near`, `kaw_new_0444` (`bosses.c`), `kaw_leave_troop` (`actions.c`), `kaw_mouse_panel_click` (`units.c`) | all levels / 1, 4, 11 / mouse runs | a new object at `$1F40`; a shooter's start; a puff near an object; level 11's object `$0444`; a builder leaving its troop (a new leader when it was in none of its places); a right click while the panel changes. Paths now translated in natives that handed them over: `kaw_unit_knocked` (`9E35`), `kaw_unit_pause_chance` (`9E50`), `kaw_climb` off the ladder (`889C`), `kaw_leader_panel` new layout (`8392`), `kaw_status_counts_setup` level 8's box (`D165`) |
-| `04:B646`, `04:B675`, `04:B7F2`, `0E:EF68`, `04:D5E5` | `kaw_screen_step`, `kaw_screen_end`, `kaw_screen_return`, `kaw_menu_pointer_place`, `kaw_sound_cmd4_once` (`loading.c`) | every screen, menu and level load | the screen script's loop: the step's type and its handler (an indirect jump; under verify the call step `B729` and calls that wait are the original's, guard `kaw_screen_step_checkable`), the script's end, the return from a script call (cursor and flags pulled from `7F:657F`); the three charge the original's time. The menu pointer placed; a sound command sent once. `kaw_screen_poke8` leaves writes to `$4200` to the original (an NMI enabled in VBlank comes right after the store) |
+| `04:B646`, `04:B675`, `04:B7F2`, `0E:EF68`, `04:D5E5` | `kaw_screen_step`, `kaw_screen_end`, `kaw_screen_return`, `kaw_menu_pointer_place`, `kaw_sound_cmd4_once` (`loading.c`) | every screen, menu and level load | the screen script's loop: the step's type and its handler (an indirect jump; under verify the call step `B729` and calls that wait are the original's, guard `kaw_screen_step_checkable`), the script's end, the return from a script call (cursor and flags pulled from `7F:657F`); the three charge the original's time. The menu pointer placed; a sound command sent once. A write to `$4200` from `kaw_screen_poke8` / `16` that enables the NMI in VBlank leaves the routine as the original is right after its store (P pushed, `04:B702` / `B721` next), so the NMI is taken there; it returns to `kaw_screen_poke_end` |
 | `04:B660`, `0E:EA9C` | `kaw_script_skip_a` (`loading.c`), `kaw_menu_loop` (`script.c`) | every screen / every menu | the screen script's position + A's low byte (the original step handlers' "next"); the menu script's loop (opcode 0 ends it, else its handler, which jumps back). Both charge the original's time |
 | `04:BB5B` | `kaw_mouse_edge_scroll` (`mouse.c`) | mouse sessions (right button held) | the original edge scroll (faithful mode, or the menus layer off): the pointer past the left, top or bottom edge put back and the view scrolled by how far it went, then the unit under it picked (`04:BE8C`). The right edge and a negative pointer, never seen under verify, were forced (the guard now only wants 16-bit registers); a regression run (`verify_mouse_edges`) holds the right button at the edges |
 | `0E:E547` | in `kaw_scene_checks` (`mainloop.c`) | title / attract scenes in mouse mode | the scene loop's mouse branch: the mouse read (`04:C15C`) and its button bit (DB `$1FBB`) as the button that skips. (Folding the leader's push / pull, `0E:E4F7` / `E530`, into the neighbouring natives was tried: verify ends a jump native at the stack depth it started at, so the original never "returned"; they stay original) |
@@ -487,8 +487,10 @@ power-on delay and copies (which charge their time): a normal-play profile
 two are those natives' loops (the time they let pass is charged there).
 The two: `0E:C10A`, the collision call's `rtl` after a pair handler that
 returns through the original's path (now glue), and the screen script's
-store to `$4200` (`04:B6FE`), left to the original on purpose so that an
-NMI it enables comes right after the store. What's left is a long
+store to `$4200` (`04:B6FE`), which was left to the original so that an
+NMI it enables comes right after the store (native since: the native stops
+where the original's store ends and the NMI returns to a native for the
+rest). What's left is a long
 tail of small blocks (each 1-2% of the remaining instructions: the mouse
 code's rarer paths, object handlers, cutscene pieces), natives that charge the original's time (they count as original here), and the code that runs only in faithful mode or hands over on
 paths never seen.
@@ -496,10 +498,18 @@ paths never seen.
 December 2026, after the ending: profiles with natives on (`-N on -p`)
 from power-on through the title and menus, and six levels (1, 5, 9, 14,
 18, 26) with random play, 7,000 frames each, have **no original code
-left but the waits' own loops**, the menu fade's loop (`0E:E96F`) and the
-`$4200` store (`04:B6FE`): every instruction normal play runs there is
-native. What remains original is in rare paths (the explorer's finds,
-`docs/EXPLORE.md`) and in faithful mode. About 660 entry points have natives (and 90 glue entries; about 475 when the analyser count below was taken),
+left but the waits' own loops** and the menu fade's loop (`0E:E96F`)
+(and the `$4200` store, `04:B6FE`, native since): every instruction normal
+play runs there is native. What remains original is in rare paths (the explorer's finds,
+`docs/EXPLORE.md`) and in faithful mode. Those profiles press Start on the
+title, so they missed the **attract demo** (the title left alone: the story,
+then level `$1C` played by a script): its input (`04:C24F`, `W_POINTER_MODE`
+2, `kaw_demo_input`: steps that wait or hold buttons for some frames, from
+`0F:FD82`; a button ends it), its start and end on the title (`0E:E465` to
+`E499`, `kaw_title_demo*`) and a ram part (`0D:FB91`) were original until
+December 2026; they are native now (`verify_demo`, `verify_demo_button`),
+and an idle run to frame 10,500 has nothing original left but waits and
+natives' entries. About 660 entry points have natives (and 90 glue entries; about 475 when the analyser count below was taken),
 of roughly 500 entry points the analyser knows (286 functions, 221
 jump-table targets; it only knows code that ran in traces).
 
@@ -790,9 +800,11 @@ Lessons so far:
   reads it, so `on` mode's timing is unchanged (checked: the same WRAM after
   3,000 frames with and without them). What's left (about 50 instructions)
   is the waits and the natives that charge the original's time (both count
-  as original in the profiles), and the screen script's store to `$4200`
-  (`04:B6FE`), which stays original: enabling the NMI in VBlank takes it
-  right after the store.
+  as original in the profiles). The screen script's store to `$4200`
+  (`04:B6FE`) is native too: enabling the NMI in VBlank takes it right
+  after the store, so the native does the store, leaves P pushed and the PC
+  at the original's next instruction (`04:B702` / `B721`), and the NMI
+  returns to `kaw_screen_poke_end` there.
 - To see what original code does at some point, trace from there:
   `kaw-headless ... -N off -t trace.txt -T 200 -H 0EC75A`.
 - Routines that test or pass on flags need exact flags: the `op_*` helpers in
