@@ -385,8 +385,8 @@ untouched (this is only in the mouse & keyboard layer).
   them nowhere; `docs/SANDBOX.md`, Tent poles). Tested with a route over a
   pole: the game wins, they stop on it and build, and the order ends when
   they've gone into the tent (its route stays drawn meanwhile). With 3 they
-  walk past and the route goes on. Ropes (levels `$0B`-`$15`) and pushing
-  are untested. With mouse & keyboard and touch, the catapult, tent and
+  walk past and the route goes on. The pipes of the level's table (`0E:A8EE`:
+  a unit going up or down at a mouth comes out at the other end) are untested. With mouse & keyboard and touch, the catapult, tent and
   ladder are placed with a ghost instead (`src/game/build.c`, `docs/MOUSE.md`):
   the head gets an order to the place and the action is set only once it's
   there, so nothing is built on the way.

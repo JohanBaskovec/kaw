@@ -359,8 +359,8 @@ void kaw_spell_cloud_step(Snes *s);     /* 0E:9C48 (jump: ends at 0E:877D) */
 void kaw_pipe_wait(Snes *s);            /* 0E:A993 (jump) */
 void kaw_pipe_enter(Snes *s);           /* 0E:AA7F (jump) */
 void kaw_pipe_leave(Snes *s);           /* 0E:AADB (jump) */
-void kaw_rope_wait(Snes *s);            /* 0E:A703 (jump) */
-void kaw_rope_climb(Snes *s);           /* 0E:A786 (jump) */
+void kaw_snake_wait(Snes *s);           /* 0E:A703 (jump) */
+void kaw_snake_ride(Snes *s);           /* 0E:A786 (jump) */
 void kaw_cast_after(Snes *s);           /* 0E:957B (jump) */
 void kaw_cast_appear(Snes *s);          /* 0E:95B6 (jump) */
 void kaw_cast_resume(Snes *s);          /* 0E:95CF (jump) */

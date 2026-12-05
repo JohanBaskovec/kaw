@@ -133,6 +133,11 @@ run verify_pause 900 -N verify -l 1 -n 2500 -i 900:S -i 904:- -i 1400:S -i 1404:
 # 2. verify a unit on a hook (0E:BA38): on Cavern 1 the king moved onto the
 # hook is carried (0E:C630), and up lets go (play rarely gets there)
 run verify_hook 900 -N verify -l 5 -G -g 899 -e 1605:noenemies -e 1700:move:091D:1288:166 -e 1700:walk:091D:0 -i 1900:U -i 1910:- -n 2200
+# 2. verify units in Cloud World 1's snake pipes (0E:A703, A786): the king
+# walks into a pipe's mouth, rides it (turned at its corners) and comes out
+# at its other end, walking right from one pipe and left from the other
+run verify_snake_r 900 -N verify -l 12 -G -g 899 -e 1605:noenemies -e 1700:move:091D:60:48 -e 1700:walk:091D:-1 -e 1990:list -n 2000
+run verify_snake_l 900 -N verify -l 12 -G -g 899 -e 1605:noenemies -e 1700:move:091D:460:88 -e 1700:walk:091D:-1 -e 2140:list -n 2150
 # 2. verify on every level (level order: docs/ROM_ANALYSIS.md)
 for level in $levels; do run verify_$level 900 -N verify -l $level -n 1700 $start; done
 # 2. verify the units' actions (src/game/actions.c), with the joypad (verify
@@ -433,6 +438,11 @@ done
 for nat in 0EEBA9 0EEB93 0EECF7; do grep -Eq "^verify $nat [a-z0-9_]+ +calls +[1-9]" "$out/verify_menus_4.out" || { echo "menus run 4: $nat never checked"; fail=1; }; done
 for nat in 0EEBBA 0EEC23; do grep -Eq "^verify $nat [a-z0-9_]+ +calls +[1-9]" "$out/verify_menus_5.out" || { echo "menus run 5: $nat never checked"; fail=1; }; done
 { [ "$(rc_of verify_hook)" = 0 ] && grep -Eq "^verify 0EBA38 hooked +calls +[1-9]" "$out/verify_hook.out"; } || { echo "hook: translated code differs from the original, or 0E:BA38 never checked (see $out/verify_hook.out)"; fail=1; }
+for r in r l; do
+  { [ "$(rc_of verify_snake_$r)" = 0 ] && grep -Eq "^verify 0EA786 snake_ride +calls +[1-9][0-9]" "$out/verify_snake_$r.out" \
+    && grep -Eq "091D x= *[0-9]+ y= *[0-9]+ .*handler=A1F0" "$out/verify_snake_$r.out"; } \
+    || { echo "snake pipe $r: translated code differs from the original, or the king never came out of the pipe (see $out/verify_snake_$r.out)"; fail=1; }
+done
 for level in $levels; do
   [ "$(rc_of verify_$level)" = 0 ] || { echo "level $level: translated code differs from the original (see $out/verify_$level.out)"; fail=1; }
 done

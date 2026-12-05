@@ -195,7 +195,7 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `04:CFBD` | `kaw_animate_tiles` | ~2,600 | animated map tiles (records from the level-start scan `0D:E5E7`) |
 | `0D:F009` | `kaw_scroll_accumulators` | ~680 | 128 scroll accumulators at `7F:F70B` (Cloud World) |
 | `0E:875F` | `kaw_update_objects` | 7,635 | per-frame object dispatcher: runs each active object's state handler (field `$24`, bank `0E`); handlers stay original and return by jumping to `0E:877D` (`nat_run_until`) |
-| `0E:A1F0` | `kaw_unit_walk` | ~510,000 (12 busy levels) | walking-unit state handler (jump-entered, `snes_set_native_jump`) with its helpers `0E:AFCD`, `A549`, `A4BA`, `A516`, `A3F9`, `A3B6`, `A37B`, `AAF6` (ladders), `A8EE` (pushing), `A5DE` (ropes, with the rope grab `A66C`), `D5AC`, `A9F3`, `A6DA`; `0E:A549` is also a native of its own (`kaw_exit_at_marker`, called by the climbing handler `0E:87F5`) |
+| `0E:A1F0` | `kaw_unit_walk` | ~510,000 (12 busy levels) | walking-unit state handler (jump-entered, `snes_set_native_jump`) with its helpers `0E:AFCD`, `A549`, `A4BA`, `A516`, `A3F9`, `A3B6`, `A37B`, `AAF6` (ladders), `A5DE` (snake pipes' mouths, with its tile test `A66C`), `A8EE` (the level-table pipes' mouths), `D5AC`, `A9F3`, `A6DA`; `0E:A549` is also a native of its own (`kaw_exit_at_marker`, called by the climbing handler `0E:87F5`) |
 | `0E:C107` (+ `C22F`, `C24A`) | `kaw_collide`, `kaw_pair_handler`, `kaw_collision_swap` | ~280,000 (12 busy levels) | box test between two objects meeting in a grid cell, then the type-pair handler (original), entered with the original's stack frames |
 | `0D:E5E7` | `kaw_find_animated_tiles` | 39 (level starts) | finds the animated map tiles at level start |
 | `0E:9379` | `kaw_random` | ~440,000 | random numbers (table at `00:85CC` mixed into `$B0`) |
@@ -356,8 +356,8 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `0E:9A66`, `9550`; `9940`, `9AD2`, `9ABB`, `9C16`, `9980`, `9894`, `990C`, `98E6`; `96A5`, `96F1` | `kaw_cast`, `kaw_cast_start`; `kaw_cast_0` .. `kaw_cast_18`; `kaw_spread_source`, `kaw_spread` (`actions.c`) | 1 per spell; ~5,800 for the spread | **spells** (classes 5 and 6, a box each): one of the spell in stock (`7F:FF21` + spell, 0-18) and room for objects; the caster leaves and starts casting, the spell's routine (`00:8732` + spell) runs. Spell 10's spreading effect (pieces that flicker and spawn neighbours) was the busiest code left. The spells' own routines stay original (cheap) |
 | `0E:C816` | `pair_treasure` (`combat.c`, run by `kaw_collide`) | every frame a unit stands on one | a unit touching a treasure (kind `$16`): only the king takes it (its value into the score `7F:6567`) |
 | `0E:C7A2` | `pair_roller` (`combat.c`, run by `kaw_collide`) | level 26 | an object of type `$1F` meeting another: standing, it starts rolling the way the other faces; rolling faster than 1, it costs the other 10 health (hit animation). The other protected (it bounces) or killed (`0E:9D32`), never seen in play, forced |
-| `0E:A993`, `AA7F`, `AADB` | `kaw_pipe_wait`, `kaw_pipe_enter`, `kaw_pipe_leave` (`handlers.c`) | level 21: ~470 / 14 / 14 | the snake pipe ride: at a mouth the unit waits for its troop (its type's last unit, the next one at its place, or `$120` frames), goes in and comes out at the pipe's other end (the level's pipe table `7F:6609`..`66C9`, `7F:655B` of them), then walks on |
-| `0E:A703`, `A786` | `kaw_rope_wait`, `kaw_rope_climb` (`handlers.c`) | levels 12, 13: ~190 / ~1,700 | ropes: the troop gathers at the rope, then each unit climbs 4 pixels a frame (up, down, right, left from `0E:A8CB`), turned by the rope's corner tiles (`0E:A82E`, table `0E:A889`), and walks off at the rope's end (`0E:A7A0`, both ends: the left one, `0E:A7EE`, found by `kaw-explore` on level 17) |
+| `0E:A993`, `AA7F`, `AADB` | `kaw_pipe_wait`, `kaw_pipe_enter`, `kaw_pipe_leave` (`handlers.c`) | level 21: ~470 / 14 / 14 | the pipes of the level's table (`0E:A8EE`: entered going up or down): at a mouth the unit waits for its troop (its type's last unit, the next one at its place, or `$120` frames), goes in and comes out at the pipe's other end (the level's pipe table `7F:6609`..`66C9`, `7F:655B` of them), then walks on |
+| `0E:A703`, `A786` | `kaw_snake_wait`, `kaw_snake_ride` (`handlers.c`) | levels 12, 13: ~190 / ~1,700 | Cloud World's snake pipes: the troop gathers at the mouth, then each unit rides 4 pixels a frame (up, down, right, left from `0E:A8CB`), turned by the pipe's corner tiles (`0E:A82E`, table `0E:A889`), and walks out at the other end (`0E:A7A0` facing left, `0E:A7EE` facing right; both checked by `verify_snake_l` / `_r`) |
 | `0E:957B`, `95B6`, `95CF` | `kaw_cast_after`, `kaw_cast_appear`, `kaw_cast_resume` (`actions.c`) | each cast (60 / 30 / 50 frames) | a caster after its spell: it waits, is put back at the tent's spot (dp `$E6` / `$E8`), shows, then walks again. An enemy caster is freed instead (never seen in play, forced) |
 | `0E:D4E4` | `kaw_action_home` (`actions.c`) | each "back to the tent" | the first action of every troop: no target, walking towards the tent's x (dp `$E6`), `$1E` = `$7F`; a unit being made only gets its flag; a troop with the ram first sends its ram units in (`0E:D56E`) |
 | `0E:81B4` | `kaw_gameplay_start` (`mainloop.c`) | once per level | the gameplay loop's start: the cutscene script and score state cleared, the status bar's unit type 1, the leader's state, the level's music to the sound CPU (`0B:D9C0`), then the loop (`0E:8219`). Music 1 when `7F:65E7` is 0 (never seen in play, forced) |
@@ -601,8 +601,9 @@ buttons `EB93`, `EBA9`-`EBDC`, `EC23`): plain C on the object's fields
 only what they read (`liveness.py`: X = the object; A for the sound
 `0E:C005` and the pieces `0E:C857`; Y for `0E:8FF9`), and `--writes` shows
 which of them keep X, so the handler can keep the object in a local.
-The pipe and rope handlers (`handlers.c`: `0E:A993`, `AA7F`, `AADB`,
-`A703`) are written the same way, and the handlers in `effects.c`, plain
+The pipe handlers (`handlers.c`: `0E:A993`, `AA7F`, `AADB`, the snake
+pipes' `A703` and the ride `A786` with its corner turn and exit) and the
+walking unit `0E:A1F0` with its helpers are written the same way, and the handlers in `effects.c`, plain
 C already, no longer set A and X as the original leaves them for the last
 object of a frame (that was thought live; the analysis shows it isn't).
 Later batches did the same for the larger handlers: in `combat.c` a unit
@@ -615,7 +616,7 @@ type a password); in `handlers.c` the turn at a ledge (`0E:B309`) and the
 flying and falling objects (`88BA`, `890B`); in `units.c` the turn
 (`B3CF`) and the followed countdown (`A013`); in `effects.c` the rolling
 object (`BB2F`), the unit maker (`B6D8`) and the special object's waits
-(`946C`, `94F9`); every handler in `bosses.c` (the routines there that
+(`946C`, `94F9`) and the trail (`B176`: an effect at its position each frame); every handler in `bosses.c` (the routines there that
 return with `rts` stay literal: their callers may read what they leave);
 and the 24 handlers of the units' actions in `actions.c` (the builders'
 catapult, tent, barrels, ladder and ram, the archers, class 4, class 6's
@@ -629,7 +630,10 @@ test (so no carry is passed in), and a falling object that sticks to a
 special tile is placed with an `adc` that has no `clc`, so the carry left
 by `0E:8ACE` (its `cmp` / `cpx`) can put it one pixel further right. The
 hook is checked by its own verify run (`verify_hook`: the king moved onto
-Cavern 1's hook, carried, then let go with up).
+Cavern 1's hook, carried, then let go with up), and so are the snake pipes
+(`verify_snake_r`, `verify_snake_l`: on Cloud World 1 the king walks into a
+pipe's mouth, rides it and comes out at the other end, walking right from
+one pipe and left from the other).
 
 ```sh
 build/kaw-headless rom/kaw.sfc -l 5 -n 3000 -J work/handlers/5.txt   # handlers run (counts)
@@ -644,10 +648,10 @@ blocks run in busy `-R` runs on all 26 levels (temporary counters, or planted
 bugs: a planted bug in a block that runs shows up as a difference). Blocks
 that never run stay original: the native code jumps into the original routine
 at that block with `jsr_keep(r, addr)`, which is safe when the block ends
-with the routine's own `rts`. In `0E:A1F0`'s helpers only the rope grab from
-`0E:A66C` is left (`0E:A41D`, `0E:A49B`, `0E:A4CA` and the exit count from
-`0E:A563` are translated now: busy runs on 19 levels reach each of them, from
-1 to ~300 times).
+with the routine's own `rts`. In `0E:A1F0`'s helpers every block is
+translated now (`0E:A41D`, `0E:A49B`, `0E:A4CA` and the exit count from
+`0E:A563`: busy runs on 19 levels reach each of them, from 1 to ~300 times;
+the snake pipes' mouth test `0E:A66C`: the `verify_snake_*` runs).
 
 **Which translated lines never ran** (gcov): build with coverage, run the
 tests with those binaries, then list per C function the lines never

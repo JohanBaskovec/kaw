@@ -1791,16 +1791,16 @@ void kaw_trail_start(Snes *s) {                              /* 0E:B15A */
   regs_leave(r); nat_rts(s);
 }
 void kaw_trail(Snes *s) {                                    /* 0E:B176 */
-  Regs rr = regs_enter(s), *r = &rr;
-  uint16_t v = (uint16_t)(rd_f(r, r->x, OBJ_COUNTER) - 1);
-  wr_f(r, r->x, OBJ_COUNTER, v); nat_nz16(s, v);
-  if (v & 0x8000) jsr_keep(r, 0x8FF9);
+  uint16_t o = s->cpu.x, t = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+  obj_set(s, o, OBJ_COUNTER, t);
+  if (t & 0x8000) nat_call_near(s, 0x8FF9);                   /* removed (X = it, Y as entered) */
   else {
-    op_lda(r, rd_f(r, r->x, OBJ_X)); op_clc(r); op_adc(r, 0x0006); wr_dp(r, 0x0A, r->a);
-    op_lda(r, rd_f(r, r->x, OBJ_Y)); op_clc(r); op_adc(r, 0x0006); wr_dp(r, 0x0C, r->a);
-    op_lda(r, 0x0AC4); jsr_keep(r, 0x8F74);
+    dp_set(s, 0x0A, (uint16_t)(obj_get(s, o, OBJ_X) + 6));
+    dp_set(s, 0x0C, (uint16_t)(obj_get(s, o, OBJ_Y) + 6));
+    s->cpu.a = 0x0AC4;
+    nat_call_near(s, 0x8F74);                                 /* the effect (reads A only) */
   }
-  regs_leave(r); jump_to(s, 0x0E877D);
+  jump_to(s, 0x0E877D);
 }
 
 /* 0E:A02D (jsr, X = the object; dp $08 / $0A the burst's size): a burst
