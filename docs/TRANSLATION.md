@@ -616,9 +616,8 @@ Since then, forced entries cover the bosses' parts dying (`cc85_dead_11`,
 `cfee_dead_11`, `cfee_4`, `cf4d_11`: the hit part's countdown zeroed at the
 handler), the panel's states 8-10 (`panel_8`), the end of a level and the
 story's scroll script (`won_1`) and the training levels' end
-(`won_t1`, `won_t1_score`), each confirmed with a coverage build
-(`GCOV_PREFIX`). Still unreached: the score screen `04:B3AE` (called from
-a screen script not seen yet), `kaw_read_tiles`, a ram troop dropping out
+(`won_t1`, `won_t1_score`) and a level lost, its score screen (`lost_1`, `lost_1_score`), each confirmed with a coverage build
+(`GCOV_PREFIX`). Still unreached: `kaw_read_tiles`, a ram troop dropping out
 on a hazard, some door and mouse-picking branches.
 
 Long busy runs: `kaw-headless -N verify -R SEED -l LEVEL -n 7000` adds random

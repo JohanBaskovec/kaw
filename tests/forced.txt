@@ -61,6 +61,9 @@ ending        21 12500 0EE445 -e 1800:poke:7F6465:2 -i 2500:S -i 2504:- -i 4000:
 won_1          1  7000 04B550 -e 1800:poke:7F6465:2 -i 2500:S -i 2504:- -i 4000:S -i 4004:-
 won_t1        24  7000 0E8107 -e 1800:poke:7F6465:2 -i 2500:S -i 2504:- -i 4000:S -i 4004:-
 won_t1_score  24  7000 0E8107 -e 1800:poke:7F6465:2 -e 1800:poke:7F6567:64 -i 2500:S -i 2504:- -i 4000:S -i 4004:-
+# level 1 lost (outcome 1, 0E:8141): the end screen by the total score (04:B3AE), none and 100
+lost_1         1  6000 04B3AE -e 1800:poke:7F6465:1 -i 2500:S -i 2504:- -i 4000:S -i 4004:-
+lost_1_score   1  6000 04B3AE -e 1800:poke:7F6465:1 -e 1800:poke:7F6569:64 -i 2500:S -i 2504:- -i 4000:S -i 4004:-
 pair_cd7c     11  3000 0EC107 -e 1:force:0EC107:-:FC24:CD7C:9000 -e 1:force:0EC107:-:FD24:CD7C:9000 -e 1:force:0EC107:-:102EC:CD7C:9000 -e 1:force:0EC107:-:102F4:CD7C:9000 -e 1:force:0ECD7C:d79:12:1:9000 -e 1:force:0ECD7C:d7B:12:1:9000
 pair_cfee     11  3000 0EC107 -e 1:force:0EC107:-:FC24:CFEE:9000 -e 1:force:0EC107:-:FD24:CFEE:9000 -e 1:force:0EC107:-:102EC:CFEE:9000 -e 1:force:0EC107:-:102F4:CFEE:9000 -e 1:force:0ECFEE:-:78F:0:9000 -e 1:force:0ECFEE:d79:12:1:9000 -e 1:force:0ECFEE:d7B:12:1:9000
 # bosses' parts dying: the hit part's countdown ($36) 0 at the handler, so the hit takes it below 0
