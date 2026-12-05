@@ -389,8 +389,15 @@ random play, 6,000 frames, `profile.py`): 6.5 s of interpreted working CPU
 time against 86.1 s with `-N off`, so **~92.5% of the whole session's work is
 native** (it was 8.9 s / ~90% before the batch of clean translations listed
 in the table above; on four busy levels from frame 2000, 18.2 s → 11.3 s).
-The largest remaining pieces when this section was written (before that
-batch; the VBlank handlers are now the biggest):
+Measured again later by instructions (`coverage.py`, `-N off` against `-N on`,
+levels 1, 5, 12, 21, 26 and 31, 5,000 frames of busy play each): of the
+15,740 instruction addresses the game ran, **99.7% ran natively**; the 48
+left are the wait loops that stay original on purpose (the VBlank waits
+`0E:822F` / `8273`, the title's, the fades', the screen scripts', the sound
+handshake `0E:C0C5`, the joypad wait `00:8030`) and a few single
+instructions where a native hands back to them. Code no test run reaches
+isn't counted. The largest remaining pieces when this section was first
+written (before that batch; the VBlank handlers were then the biggest):
 
 | Share | What | Note |
 |---|---|---|
