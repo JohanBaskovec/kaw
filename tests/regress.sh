@@ -130,6 +130,9 @@ run verify_menus_5 900 -N verify -n 2000 -i 1160:S -i 1164:- -i 1360:D -i 1410:-
 [ "$mode" != "--quick" ] && run verify_mouse_edges 900 -N verify -l 1 -n 3300 $start -M 1600 -i 1700:B -i 1702:BL -i 1900:BR -i 2300:BU -i 2450:BD -i 2750:BUL -i 2950:BDR -i 3200:-
 # the original pause (Start in a level, menus layer off): dims, waits for Start, brightens
 run verify_pause 900 -N verify -l 1 -n 2500 -i 900:S -i 904:- -i 1400:S -i 1404:- -i 1900:S -i 1904:- -i 2200:S -i 2204:-
+# 2. verify a unit on a hook (0E:BA38): on Cavern 1 the king moved onto the
+# hook is carried (0E:C630), and up lets go (play rarely gets there)
+run verify_hook 900 -N verify -l 5 -G -g 899 -e 1605:noenemies -e 1700:move:091D:1288:166 -e 1700:walk:091D:0 -i 1900:U -i 1910:- -n 2200
 # 2. verify on every level (level order: docs/ROM_ANALYSIS.md)
 for level in $levels; do run verify_$level 900 -N verify -l $level -n 1700 $start; done
 # 2. verify the units' actions (src/game/actions.c), with the joypad (verify
@@ -429,6 +432,7 @@ for n in 1 2 3 4 5; do
 done
 for nat in 0EEBA9 0EEB93 0EECF7; do grep -Eq "^verify $nat [a-z0-9_]+ +calls +[1-9]" "$out/verify_menus_4.out" || { echo "menus run 4: $nat never checked"; fail=1; }; done
 for nat in 0EEBBA 0EEC23; do grep -Eq "^verify $nat [a-z0-9_]+ +calls +[1-9]" "$out/verify_menus_5.out" || { echo "menus run 5: $nat never checked"; fail=1; }; done
+{ [ "$(rc_of verify_hook)" = 0 ] && grep -Eq "^verify 0EBA38 hooked +calls +[1-9]" "$out/verify_hook.out"; } || { echo "hook: translated code differs from the original, or 0E:BA38 never checked (see $out/verify_hook.out)"; fail=1; }
 for level in $levels; do
   [ "$(rc_of verify_$level)" = 0 ] || { echo "level $level: translated code differs from the original (see $out/verify_$level.out)"; fail=1; }
 done

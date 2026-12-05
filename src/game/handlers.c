@@ -12,8 +12,11 @@
  *
  * Exceptions, in plain C on the object's fields (docs/TRANSLATION.md, "Clean
  * subsystems"): the pipe and rope handlers (kaw_pipe_wait, kaw_pipe_enter,
- * kaw_pipe_leave, kaw_rope_wait), which end at 0E:877D where A, X, Y and the
- * flags are dead; only what 0E:AA1F reads (X) is set for it.
+ * kaw_pipe_leave, kaw_rope_wait), the turn at a ledge (kaw_turn_at_edge),
+ * flying and falling objects (kaw_fly, kaw_fall), which end at 0E:877D or
+ * 0E:8778 where A, X, Y and the flags are dead; a call sets only what the
+ * callee reads (liveness.py: X = the object, A for the sound 0E:C005, Y for
+ * 0E:8FF9).
  *
  * Object fields used here (from these routines; meanings partly guessed):
  *   $00/$04 x / y         $08 target object (or $8000 / $FFFF / $FEFE markers)
@@ -525,37 +528,58 @@ void kaw_unit_walk(Snes *s) {
   leave_to(r, NEXT_VIA_1C);
 }
 
+/* the map cell of a position: (y / 4 & $FE) * $100 + (x / 4 & $1FE), the
+ * row byte first written to 7E:1C7E (with 7E:1C7D = 0) as the original does */
+static uint16_t map_cell(Snes *s, uint16_t x, uint16_t y) {
+  uint16_t row = y & 0x00FE;
+  wram_set(s, 0x1C7D, 0);
+  wram_set(s, 0x1C7E, row);
+  return (uint16_t)(row << 8 | (x & 0x01FE));
+}
+/* a tile's attributes (7E:E100) from a map word */
+static uint16_t attr_of(Snes *s, uint16_t map_word) {
+  return wram_get(s, W_TILE_ATTR + (map_word & 0x03FF) * 2);
+}
+/* 0E:8D29 on the object: position += velocity, 16.16 fixed point, y first */
+static void move_obj(Snes *s, uint16_t o) {
+  uint32_t y = ((uint32_t)obj_get(s, o, OBJ_Y) << 16 | obj_get(s, o, OBJ_Y_FRAC))
+             + ((uint32_t)obj_get(s, o, OBJ_VY) << 16 | obj_get(s, o, OBJ_VY_FRAC));
+  obj_set(s, o, OBJ_Y_FRAC, (uint16_t)y);
+  obj_set(s, o, OBJ_Y, (uint16_t)(y >> 16));
+  uint32_t x = ((uint32_t)obj_get(s, o, OBJ_X) << 16 | obj_get(s, o, OBJ_X_FRAC))
+             + ((uint32_t)obj_get(s, o, OBJ_VX) << 16 | obj_get(s, o, OBJ_VX_FRAC));
+  obj_set(s, o, OBJ_X_FRAC, (uint16_t)x);
+  obj_set(s, o, OBJ_X, (uint16_t)(x >> 16));
+}
+/* 0E:8FF9: the object is freed (X = it, Y = its list index, DB $0114) */
+static void free_obj(Snes *s, uint16_t o) {
+  s->cpu.y = nat_r16(s, ((uint32_t)s->cpu.db << 16) | 0x0114);
+  s->cpu.x = o;
+  nat_call_near(s, 0x8FF9);
+}
+static void call_with(Snes *s, uint16_t addr, uint16_t x, uint16_t a) {
+  s->cpu.x = x; s->cpu.a = a;
+  nat_call_near(s, addr);
+}
+
 /* 0E:B309  Shared tail of several handlers: a unit standing still ($1A = 0,
- * $18 = 0) looks at the map tile ahead of it (left: $BE, right: $C0, from
- * the map word pair at 7E:2400 + row/column); it turns around (0E:B38E)
- * unless that tile is solid ground it can walk on (attribute nonzero, bit 8
- * clear, bit 0 or 2 set). Leaves to 0E:877D. */
+ * $18 = 0) looks at the map tile ahead of it (left: dp $BE, right: dp $C0,
+ * the map word pair at 7E:2400 + its cell); it turns around (0E:B38E, reads
+ * X) unless that tile is solid ground it can walk on (attribute nonzero,
+ * bit 8 clear, bit 0 or 2 set). Leaves to 0E:877D (clean C: A, X, Y and the
+ * flags are dead there). */
 void kaw_turn_at_edge(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  lda_f(r, OBJ_VY_FRAC);
-  if (f_z(r)) {
-    lda_f(r, OBJ_VY);
-    if (!f_n(r)) {
-      lda_f(r, OBJ_VY);
-      if (f_z(r)) {
-        wr_abs(r, 0x1C7D, 0, 0);                               /* B31E */
-        lda_f(r, OBJ_Y); op_lsr(r); op_lsr(r); op_and(r, 0x00FE); wr_abs(r, 0x1C7E, 0, r->a);
-        lda_f(r, OBJ_X); op_lsr(r); op_lsr(r); op_and(r, 0x01FE); op_ora(r, rd_abs(r, 0x1C7D, 0));
-        op_clc(r); op_adc(r, 0x23FE); op_tay(r);
-        op_lda(r, rd_abs(r, 0x0002, r->y)); wr_dp(r, 0xBE, r->a);
-        op_lda(r, rd_abs(r, 0x0004, r->y)); wr_dp(r, 0xC0, r->a);
-        lda_f(r, OBJ_ATTR); op_and(r, 0x4000);
-        op_lda(r, rd_dp(r, f_z(r) ? 0xBE : 0xC0));             /* the tile it faces */
-        op_and(r, 0x03FF); op_asl(r); op_tay(r);
-        op_lda(r, rd_abs(r, 0xE100, r->y));
-        bool turn = f_z(r);
-        if (!turn) { op_and(r, 0x0100); turn = !f_z(r); }
-        if (!turn) { op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x0005); turn = f_z(r); }
-        if (turn) jsr_keep(r, TURN);
-      }
-    }
+  uint16_t o = s->cpu.x;
+  if (obj_get(s, o, OBJ_VY_FRAC) == 0 && obj_get(s, o, OBJ_VY) == 0) {
+    uint16_t cell = map_cell(s, obj_get(s, o, OBJ_X) >> 2, obj_get(s, o, OBJ_Y) >> 2);
+    uint16_t at = (uint16_t)(cell + 0x23FE);                   /* (lda $0002,y can cross into 7F) */
+    dp_set(s, 0xBE, wram_get(s, (uint32_t)at + 2));
+    dp_set(s, 0xC0, wram_get(s, (uint32_t)at + 4));
+    bool right = obj_get(s, o, OBJ_ATTR) & 0x4000;
+    uint16_t a = attr_of(s, dp_get(s, right ? 0xC0 : 0xBE));  /* the tile it faces */
+    if (a == 0 || (a & 0x0100) || !(a & 0x0005)) call_with(s, TURN, o, 0);
   }
-  leave_to(r, 0x877D);
+  jump_to(s, 0x0E877D);
 }
 
 /* 0E:8D29  Position += velocity, 16.16 fixed point: y ($04:$06) += ($18:$1A),
@@ -575,169 +599,135 @@ void kaw_move(Snes *s) {
 
 /* 0E:88BA  Flying object (state handler): move; freed (0E:8FF9) once outside
  * the map ($800 x $200 pixels) or inside a solid tile (attribute bits 0-2 of
- * the map word at 7E:2000 + cell). dp $0E = the cell offset. Leaves to 877D. */
+ * the map word at 7E:2000 + its cell, rounded to the nearer one). dp $0E =
+ * the cell. Leaves to 877D (clean C, registers dead there). */
 void kaw_fly(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  move(r);
+  uint16_t o = s->cpu.x;
+  move_obj(s, o);
+  uint16_t x = obj_get(s, o, OBJ_X), y = obj_get(s, o, OBJ_Y);
   bool gone = true;
-  lda_f(r, OBJ_X);
-  if (!f_n(r)) {
-    op_cmp(r, 0x0800);
-    if (!f_c(r)) {
-      lda_f(r, OBJ_Y);
-      if (!f_n(r)) {
-        op_cmp(r, 0x0200);
-        if (!f_c(r)) {
-          wr_abs(r, 0x1C7D, 0, 0);
-          lda_f(r, OBJ_Y); op_lsr(r); op_lsr(r); op_lda(r, (uint16_t)(r->a + 1));
-          op_and(r, 0x00FE); wr_abs(r, 0x1C7E, 0, r->a);
-          lda_f(r, OBJ_X); op_lsr(r); op_lsr(r); op_lda(r, (uint16_t)(r->a + 1));
-          op_and(r, 0x01FE); op_ora(r, rd_abs(r, 0x1C7D, 0));
-          op_clc(r);
-          wr_dp(r, 0x0E, r->a);
-          op_adc(r, 0x2000); op_tay(r);
-          op_lda(r, rd_abs(r, 0x0000, r->y)); op_and(r, 0x03FF); op_asl(r); op_tay(r);
-          op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x0007);
-          gone = !f_z(r);
-        }
-      }
-    }
+  if (x < 0x0800 && y < 0x0200) {
+    uint16_t cell = map_cell(s, (uint16_t)((x >> 2) + 1), (uint16_t)((y >> 2) + 1));
+    dp_set(s, 0x0E, cell);
+    gone = attr_of(s, wram_get(s, W_LEVEL_MAP + cell)) & 0x0007;
   }
-  if (gone) {                                                  /* 8902 */
-    op_ldy(r, rd_abs(r, 0x0114, 0));
-    jsr_keep(r, 0x8FF9);                                       /* free the object */
-  }
-  leave_to(r, 0x877D);
+  if (gone) free_obj(s, o);
+  jump_to(s, 0x0E877D);
 }
 
 /* 0E:8A48 (in 0E:890B): it lands on a special tile (attribute bit 11) not
- * yet taken (bit 13 of 7F:670B[map offset], then set): 0E:8ACE; it sticks
- * there ($08 = the map offset, timer 15, animation $09CB / $30 / 10 / 20,
- * handler 0E:8AFE), on the tile's grid (x to 8 + 4, y to 8), $0E = 2. */
-static void fall_stick(Regs *r) {
-  jsr_keep(r, 0x8ACE);
-  op_push16(r, r->x); op_ldx(r, rd_dp(r, 0x0E));
-  op_lda(r, rd_long(r, 0x7F670B, r->x)); op_ora(r, 0x2000);
-  nat_w16(r->s, (0x7F670B + r->x) & 0xFFFFFF, r->a);
-  op_ldx(r, op_pull16(r));
-  op_lda(r, rd_dp(r, 0x0E)); wr_f(r, r->x, OBJ_TARGET, r->a);
-  op_lda(r, 0x000F); wr_f(r, r->x, OBJ_COUNTER, r->a);
-  op_lda(r, 0x09CB); wr_f(r, r->x, OBJ_PARTS, r->a);
-  op_lda(r, 0x0030); wr_f(r, r->x, OBJ_DRAW, r->a);
-  op_lda(r, 0x000A); wr_f(r, r->x, OBJ_ANIM_STEP, r->a);
-  op_lda(r, 0x0014); wr_f(r, r->x, OBJ_ANIM_PERIOD, r->a);
-  wr_f(r, r->x, OBJ_ANIM_TIME, 0);
-  op_lda(r, 0x8AFE); wr_f(r, r->x, OBJ_HANDLER, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_X)); op_and(r, 0xFFF8); op_adc(r, 0x0004); wr_f(r, r->x, OBJ_X, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_Y)); op_and(r, 0xFFF8); wr_f(r, r->x, OBJ_Y, r->a);
-  op_lda(r, 0x0002); wr_f(r, r->x, OBJ_MOVE, r->a);
-  wr_f(r, r->x, OBJ_ATTR, 0);
+ * yet taken (bit 13 of 7F:670B[cell], then set): 0E:8ACE; it sticks
+ * there ($08 = the cell, timer 15, animation $09CB / $30 / 10 / 20,
+ * handler 0E:8AFE), on the tile's grid (x to 8 + 4, y to 8), $0E = 2.
+ * The x adc has no clc: its carry is 0E:8ACE's (from its cmp / cpx), so x
+ * can end at 8 + 5. */
+static void fall_stick(Snes *s, uint16_t o) {
+  call_with(s, 0x8ACE, o, 0);
+  uint16_t carry = s->cpu.p & 1;
+  uint16_t cell = dp_get(s, 0x0E);
+  uint32_t taken = (0x7F670Bu + cell) & 0xFFFFFF;
+  nat_w16(s, taken, nat_r16(s, taken) | 0x2000);
+  obj_set(s, o, OBJ_TARGET, cell);
+  obj_set(s, o, OBJ_COUNTER, 0x000F);
+  obj_set(s, o, OBJ_PARTS, 0x09CB);
+  obj_set(s, o, OBJ_DRAW, 0x0030);
+  obj_set(s, o, OBJ_ANIM_STEP, 0x000A);
+  obj_set(s, o, OBJ_ANIM_PERIOD, 0x0014);
+  obj_set(s, o, OBJ_ANIM_TIME, 0);
+  obj_set(s, o, OBJ_HANDLER, 0x8AFE);
+  obj_set(s, o, OBJ_X, (uint16_t)((obj_get(s, o, OBJ_X) & 0xFFF8) + 4 + carry));
+  obj_set(s, o, OBJ_Y, obj_get(s, o, OBJ_Y) & 0xFFF8);
+  obj_set(s, o, OBJ_MOVE, 0x0002);
+  obj_set(s, o, OBJ_ATTR, 0);
+}
+
+/* a burst of size 31 (0E:95F3, dp $08 / $0A = the size) */
+static void burst(Snes *s, uint16_t o) {
+  dp_set(s, 0x08, 0x001F);
+  dp_set(s, 0x0A, 0x001F);
+  call_with(s, 0x95F3, o, 0);
 }
 
 /* 0E:8A99 (in 0E:890B): it hit something solid: freed, or with bit 9 of
- * its $0E first 0E:8ACE, a sound ($9C), a burst (size 31, 0E:95F3) and
- * three pieces (0E:8EDF) */
-static void fall_hit(Regs *r) {
-  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x0200);
-  if (!f_z(r)) {
-    jsr_keep(r, 0x8ACE);
-    op_lda(r, 0x009C); jsr_keep(r, 0xC005);
-    op_lda(r, 0x001F); wr_dp(r, 0x08, r->a); wr_dp(r, 0x0A, r->a);
-    jsr_keep(r, 0x95F3);
-    jsr_keep(r, 0x8EDF); jsr_keep(r, 0x8EDF); jsr_keep(r, 0x8EDF);
+ * its $0E first 0E:8ACE, a sound ($9C), a burst and three pieces (0E:8EDF) */
+static void fall_hit(Snes *s, uint16_t o) {
+  if (obj_get(s, o, OBJ_MOVE) & 0x0200) {
+    call_with(s, 0x8ACE, o, 0);
+    call_with(s, 0xC005, o, 0x009C);
+    burst(s, o);
+    for (int i = 0; i < 3; i++) call_with(s, 0x8EDF, o, 0);
   }
-  op_ldy(r, rd_abs(r, 0x0114, 0));
-  jsr_keep(r, 0x8FF9);
+  free_obj(s, o);
 }
 
 /* 0E:890B  Falling / thrown object (state handler): move; $0E bit 7 = a
- * lifetime in $1E (freed when it runs out); gravity ($18:$1A += $0.28, up to
- * $10 px/frame) unless bit 3; then the map tile it's in decides: solid
- * (attributes 0-2) stops it (bit 0/2: freed, or 0E:95F3 first when bit 9),
- * else it falls on (bit 4) or picks its sprite ($10 = $E0-$E5) from its
- * speed (the falling cases and the bit 9 break never seen in play, forced). */
+ * lifetime in $1E (freed when it runs out); gravity ($18:$1A += $0.28; a
+ * speed that would reach $10 px/frame isn't stored, only its fraction)
+ * unless bit 3; then the map tile it's in decides: solid (attributes 0-2)
+ * stops it (bit 0/2: freed, or a burst first when bit 9), else it falls on
+ * (bit 4) or picks its sprite ($10 = $E0-$E5) from its speed (the falling
+ * cases and the bit 9 break never seen in play, forced). With bit 6 it
+ * sticks to special tiles or breaks on solid ones. dp $0E = the cell, dp
+ * $0C = its map address. Leaves to 0E:877D or 0E:8778 (clean C, registers
+ * dead at both). */
 void kaw_fall(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  uint16_t to = 0x877D;
-  move(r);
-  lda_f(r, OBJ_MOVE); op_and(r, 0x0080);
-  if (!f_z(r)) {
-    lda_f(r, OBJ_COUNTER); op_lda(r, (uint16_t)(r->a - 1));            /* dec a */
-    if (f_n(r)) {
-      op_ldy(r, rd_abs(r, 0x0114, 0));
-      jsr_keep(r, 0x8FF9);                                     /* free */
-      goto out;
+  uint16_t o = s->cpu.x;
+  move_obj(s, o);
+  uint16_t mv = obj_get(s, o, OBJ_MOVE);
+  if (mv & 0x0080) {
+    uint16_t t = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+    if (t & 0x8000) { free_obj(s, o); goto next; }
+    obj_set(s, o, OBJ_COUNTER, t);
+  }
+  if (!(mv & 0x0008)) {                                        /* 8925 */
+    uint32_t v = ((uint32_t)obj_get(s, o, OBJ_VY) << 16 | obj_get(s, o, OBJ_VY_FRAC)) + 0x2800;
+    obj_set(s, o, OBJ_VY_FRAC, (uint16_t)v);
+    if ((uint16_t)(v >> 16) != 0x0010) obj_set(s, o, OBJ_VY, (uint16_t)(v >> 16));
+  }
+  if (mv & 0x0400) goto next;                                  /* 8940 */
+  uint16_t cell = map_cell(s, obj_get(s, o, OBJ_X) >> 2, obj_get(s, o, OBJ_Y) >> 2);
+  dp_set(s, 0x0E, cell);
+  uint16_t at = (uint16_t)(cell + 0x2000);
+  dp_set(s, 0x0C, at);
+  uint16_t a = attr_of(s, wram_get(s, at));
+  if (mv & 0x0040) {                                           /* 8A23 */
+    if ((a & 0x0800) && !(nat_r16(s, (0x7F670Bu + cell) & 0xFFFFFF) & 0x2000)) {
+      fall_stick(s, o);                                        /* a special tile not taken */
+      goto next;
     }
-    sta_f(r, OBJ_COUNTER);
+    if (a & 0x000F) fall_hit(s, o);                            /* 8AF0: solid: it breaks or goes */
+    goto next;
   }
-  lda_f(r, OBJ_MOVE); op_and(r, 0x0008);                           /* 8925 */
-  if (f_z(r)) {
-    lda_f(r, OBJ_VY_FRAC); op_clc(r); op_adc(r, 0x2800); sta_f(r, OBJ_VY_FRAC);
-    lda_f(r, OBJ_VY); op_adc(r, 0x0000); op_cmp(r, 0x0010);
-    if (!f_z(r)) sta_f(r, OBJ_VY);
-  }
-  lda_f(r, OBJ_MOVE); op_and(r, 0x0400);                           /* 8940 */
-  if (!f_z(r)) { to = 0x877D; goto out; }                     /* (8947: jmp $877d) */
-  wr_abs(r, 0x1C7D, 0, 0);
-  lda_f(r, OBJ_Y); op_lsr(r); op_lsr(r); op_and(r, 0x00FE); wr_abs(r, 0x1C7E, 0, r->a);
-  lda_f(r, OBJ_X); op_lsr(r); op_lsr(r); op_and(r, 0x01FE); op_ora(r, rd_abs(r, 0x1C7D, 0));
-  op_clc(r); wr_dp(r, 0x0E, r->a); op_adc(r, 0x2000); op_tay(r);
-  wr_dp(r, 0x0C, r->y);
-  op_lda(r, rd_abs(r, 0x0000, r->y)); op_and(r, 0x03FF); op_asl(r); op_tay(r);
-  lda_f(r, OBJ_MOVE); op_and(r, 0x0040);
-  if (!f_z(r)) {                                               /* 8A23: dp $0C = the map address */
-    op_ldy(r, rd_dp(r, 0x0C));
-    op_lda(r, rd_abs(r, 0x0000, r->y)); op_and(r, 0x03FF); op_asl(r); op_tay(r);
-    op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x0800);
-    if (!f_z(r)) {                                             /* 8A38: a special tile */
-      op_push16(r, r->x); op_ldx(r, rd_dp(r, 0x0E));
-      op_lda(r, rd_long(r, 0x7F670B, r->x)); op_ldx(r, op_pull16(r));
-      op_and(r, 0x2000);
-      if (f_z(r)) { fall_stick(r); goto out; }
+  if (a & 0x0007) {                                            /* 897C */
+    if (!(a & 0x0005)) {                                       /* step back out of it and stop */
+      uint32_t x = ((uint32_t)obj_get(s, o, OBJ_X) << 16 | obj_get(s, o, OBJ_X_FRAC))
+                 - ((uint32_t)obj_get(s, o, OBJ_VX) << 16 | obj_get(s, o, OBJ_VX_FRAC));
+      obj_set(s, o, OBJ_X_FRAC, (uint16_t)x);
+      obj_set(s, o, OBJ_X, (uint16_t)(x >> 16));
+      obj_set(s, o, OBJ_VX, 0);
+      obj_set(s, o, OBJ_VX_FRAC, 0);
+      if (obj_get(s, o, OBJ_VY) & 0x8000) {
+        obj_set(s, o, OBJ_VY, 0);
+        obj_set(s, o, OBJ_VY_FRAC, 0);
+      }
+      goto next_via_1c;
     }
-    op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x000F);     /* 8AF0 */
-    if (!f_z(r)) fall_hit(r);                                  /* solid: it breaks or goes */
-    to = 0x877D; goto out;
+    if (mv & 0x0200) burst(s, o);                              /* 89B8 (never seen in play) */
+    free_obj(s, o);
+    goto next;
   }
-  op_lda(r, rd_abs(r, 0xE100, r->y)); op_and(r, 0x0007);       /* 897C */
-  if (!f_z(r)) {
-    op_and(r, 0x0005);
-    if (f_z(r)) {
-      /* step back out of it and stop */
-      lda_f(r, OBJ_X_FRAC); op_sec(r); op_sbc(r, rd_f(r, r->x, OBJ_VX_FRAC)); sta_f(r, OBJ_X_FRAC);
-      lda_f(r, OBJ_X); op_sbc(r, rd_f(r, r->x, OBJ_VX)); sta_f(r, OBJ_X);
-      stz_f(r, OBJ_VX); stz_f(r, OBJ_VX_FRAC);
-      lda_f(r, OBJ_VY);
-      if (f_n(r)) { stz_f(r, OBJ_VY); stz_f(r, OBJ_VY_FRAC); }
-      to = NEXT_VIA_1C; goto out;
-    }
-    lda_f(r, OBJ_MOVE); op_and(r, 0x0200);                         /* 89A8 */
-    if (!f_z(r)) {                                             /* 89B8 (never seen in play) */
-      op_lda(r, 0x001F); wr_dp(r, 0x08, r->a); wr_dp(r, 0x0A, r->a);
-      jsr_keep(r, 0x95F3);
-    }
-    op_ldy(r, rd_abs(r, 0x0114, 0));
-    jsr_keep(r, 0x8FF9);                                       /* free */
-    goto out;
-  }
-  lda_f(r, OBJ_MOVE); op_and(r, 0x0010);                           /* 89CB */
-  if (!f_z(r)) { to = NEXT_VIA_1C; goto out; }
-  lda_f(r, OBJ_VX);
-  if (f_z(r)) { op_lda(r, 0x00E5); sta_f(r, OBJ_TILE); to = NEXT_VIA_1C; goto out; }   /* 8A1B */
-  lda_f(r, OBJ_VY); op_clc(r); op_adc(r, 0x0001); op_cmp(r, 0x0002);
-  if (!f_c(r)) { op_lda(r, 0x00E2); sta_f(r, OBJ_TILE); to = NEXT_VIA_1C; goto out; }  /* 89E4 */
-  lda_f(r, OBJ_VY);                                              /* 89EC */
-  if (!f_n(r)) {                                                 /* 8A06: falling (never seen in play) */
-    op_cmp(r, 0x0002);
-    op_lda(r, f_n(r) ? 0x00E3 : 0x00E4); sta_f(r, OBJ_TILE);
-    to = NEXT_VIA_1C; goto out;
-  }
-  op_clc(r); op_adc(r, 0x0002);
-  if (!f_n(r)) { op_lda(r, 0x00E1); sta_f(r, OBJ_TILE); to = NEXT_VIA_1C; goto out; }  /* 89FE */
-  op_lda(r, 0x00E0); sta_f(r, OBJ_TILE);
-  to = NEXT_VIA_1C;
-out:
-  leave_to(r, to);
+  if (mv & 0x0010) goto next_via_1c;                           /* 89CB */
+  uint16_t vy = obj_get(s, o, OBJ_VY), tile;
+  if (obj_get(s, o, OBJ_VX) == 0) tile = 0x00E5;               /* 8A1B */
+  else if ((uint16_t)(vy + 1) < 2) tile = 0x00E2;              /* 89E4: vy 0 or -1 */
+  else if (!(vy & 0x8000)) tile = vy == 1 ? 0x00E3 : 0x00E4;   /* 8A06: falling (never seen in play) */
+  else tile = vy == 0xFFFE ? 0x00E1 : 0x00E0;                  /* 89FE / rising fast */
+  obj_set(s, o, OBJ_TILE, tile);
+next_via_1c:
+  jump_to(s, 0x0E8778);
+  return;
+next:
+  jump_to(s, 0x0E877D);
 }
 
 /* 0E:BD56  Spawn an object from a template: X = template offset into

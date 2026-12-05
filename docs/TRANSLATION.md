@@ -605,6 +605,25 @@ The pipe and rope handlers (`handlers.c`: `0E:A993`, `AA7F`, `AADB`,
 `A703`) are written the same way, and the handlers in `effects.c`, plain
 C already, no longer set A and X as the original leaves them for the last
 object of a frame (that was thought live; the analysis shows it isn't).
+Later batches did the same for the larger handlers: in `combat.c` a unit
+getting back to its type's state (`0E:CA8A`, a loop over the type's
+tables), the shooter (`C2E1`), a unit on a hook or carried (`BA38`, `BA9B`), the end
+of an action (`85D1`, with its quirk for the record at `$0844`), the waits
+and the password check (`0E:ECF7`: the loop over the 17-byte entries at
+`0B:8000`; its "found" path was checked by hand, since the tests don't
+type a password); in `handlers.c` the turn at a ledge (`0E:B309`) and the
+flying and falling objects (`88BA`, `890B`); in `units.c` the turn
+(`B3CF`) and the followed countdown (`A013`); in `effects.c` the rolling
+object (`BB2F`), the unit maker (`B6D8`) and the special object's waits
+(`946C`, `94F9`); and every handler in `bosses.c` (the routines there that
+return with `rts` stay literal: their callers may read what they leave).
+Two carries turned out to come from the routine itself, not from the
+caller: the random routine `0E:9379` adds with the carry of its own index
+test (so no carry is passed in), and a falling object that sticks to a
+special tile is placed with an `adc` that has no `clc`, so the carry left
+by `0E:8ACE` (its `cmp` / `cpx`) can put it one pixel further right. The
+hook is checked by its own verify run (`verify_hook`: the king moved onto
+Cavern 1's hook, carried, then let go with up).
 
 ```sh
 build/kaw-headless rom/kaw.sfc -l 5 -n 3000 -J work/handlers/5.txt   # handlers run (counts)

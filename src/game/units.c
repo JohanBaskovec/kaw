@@ -59,10 +59,9 @@ void kaw_check_lists(Snes *s) {
   nat_rtl(s);
 }
 
-/* random number (0E:9379) with the carry the original has at that call: the
- * routine adds without clc */
-static uint16_t random_c(Snes *s, bool carry) {
-  nat_setp(s, FLAG_C, carry);
+/* a random number (0E:9379; its adc takes the carry from its own index
+ * test, so the caller's carry doesn't matter) */
+static uint16_t random16(Snes *s) {
   nat_call_near(s, CODE_RANDOM & 0xFFFF);
   return s->cpu.a;
 }
@@ -88,13 +87,13 @@ void kaw_spawn_units(Snes *s) {
   uint16_t max = wram_get(s, W_SPAWNED_MAX);
   dp_set(s, 0x0C, max);
   if (wram_get(s, W_SPAWNED) >= max) { c->a = wram_get(s, W_SPAWNED); goto out; }
-  uint16_t r = (uint16_t)(random_c(s, true) & wram_get(s, W_SPAWN_MASK));
+  uint16_t r = (uint16_t)(random16(s) & wram_get(s, W_SPAWN_MASK));
   if (r >= wram_get(s, W_SPAWN_CHANCE)) { c->a = r; goto out; }
 
   wram_set(s, 0x1C7D, 0);
   dp_set(s, 0x0E, count);
   for (uint16_t i = 0; i != count; i += 2)                /* the first call has C = 1, then 0 (cpx) */
-    wram_set(s, W_SPAWN_SCORE + i, (uint16_t)(random_c(s, i == 0) & 0x00FF));
+    wram_set(s, W_SPAWN_SCORE + i, (uint16_t)(random16(s) & 0x00FF));
   bool v = c->p & FLAG_V;                                 /* V of the last add, here random's */
   for (int y = 0x2E; y >= 0; y -= 2) {
     wram_set(s, 0x0114, (uint16_t)y);
@@ -639,17 +638,16 @@ void kaw_turn_round(Snes *s) { Regs rr = regs_enter(s), *r = &rr; turn_round(r);
 
 /* 0E:B3CF (secondary handler): the turn's 23 frames ($1E); then back to
  * 0E:B969, not turning, animation $1724 / 3. Next object. */
-void kaw_turning(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  uint16_t t = (uint16_t)(rd_f(r, r->x, OBJ_COUNTER) - 1);
-  wr_f(r, r->x, OBJ_COUNTER, t); nat_nz16(s, t);
-  if (f_n(r)) {
-    op_lda(r, 0xB969); wr_f(r, r->x, OBJ_HANDLER2, r->a);
-    op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0xFFFD); wr_f(r, r->x, OBJ_MOVE, r->a);
-    op_lda(r, 0x1724); wr_f(r, r->x, OBJ_PARTS, r->a);
-    op_lda(r, 0x0003); wr_f(r, r->x, OBJ_ANIM_PERIOD, r->a);
+void kaw_turning(Snes *s) {                                   /* (clean C: registers dead at 877D) */
+  uint16_t o = s->cpu.x;
+  uint16_t t = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+  obj_set(s, o, OBJ_COUNTER, t);
+  if (t & 0x8000) {
+    obj_set(s, o, OBJ_HANDLER2, 0xB969);
+    obj_set(s, o, OBJ_MOVE, obj_get(s, o, OBJ_MOVE) & 0xFFFD);
+    obj_set(s, o, OBJ_PARTS, 0x1724);
+    obj_set(s, o, OBJ_ANIM_PERIOD, 0x0003);
   }
-  regs_leave(r);
   jump_to(s, 0x0E877D);
 }
 
@@ -790,14 +788,13 @@ void kaw_list_upload_2(Snes *s) {                            /* 04:CD23 */
 /* 0E:A013 (an object's handler): the camera follows it (dp $FC = it,
  * 7F:646F = 1) while its count ($1E) runs down; past 0, 7F:6465 = 1 (the
  * level is left) */
-void kaw_followed_countdown(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  wr_dp(r, 0xFC, r->x);
-  op_lda(r, 0x0001); nat_w16(s, 0x7F646F, r->a);
-  uint16_t v = (uint16_t)(rd_f(r, r->x, OBJ_COUNTER) - 1);
-  wr_f(r, r->x, OBJ_COUNTER, v); nat_nz16(s, v);
-  if (v & 0x8000) { op_lda(r, 0x0001); nat_w16(s, 0x7F6465, r->a); }
-  regs_leave(r);
+void kaw_followed_countdown(Snes *s) {                       /* (clean C: registers dead at 877D) */
+  uint16_t o = s->cpu.x;
+  dp_set(s, 0xFC, o);
+  nat_w16(s, 0x7F646F, 0x0001);
+  uint16_t t = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+  obj_set(s, o, OBJ_COUNTER, t);
+  if (t & 0x8000) nat_w16(s, 0x7F6465, 0x0001);
   jump_to(s, 0x0E877D);
 }
 
