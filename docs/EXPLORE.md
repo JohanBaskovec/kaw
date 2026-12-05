@@ -104,6 +104,28 @@ finds). About 700 frames a second on one core; verify mode checks a find in
 about 2 seconds. `kaw-headless -Q` stops a replay at the file's `polls`
 rather than its `frames` (the same point in the game whatever the timing).
 
+## First results (December 2026)
+
+`tools/explore/run_all.sh 180 work/explore -v 120`: every level for 3
+minutes with cheats and from power-on for 6, 4 at a time (about 35 minutes
+on 4 cores).
+
+- The baseline (the title and every level with a minute of random play, as
+  the regression's busy runs) runs 17,337 instructions. The explorer ran
+  **1,776 more** (19,113, about 10% more): 1,331 in bank `0E` (game logic),
+  287 in `0D` (level setup), 92 in `04`, 45 in `0B`, 15 in `0F`, 6 in `00`.
+  Each level found 150 to 850 on its own; they overlap.
+- **718 finds checked in verify mode, no differences**; the new code was
+  reached again in 711 (28 more weren't checked for lack of time).
+- A first run without the crash check counted about 2,000 more, nearly all
+  garbage: outcome values past the game's table (`7F:6465` = 0, 8 to 12)
+  jump through data and run "code" in bank `06`.
+
+The explorer covers in half an hour what random play per level misses, but
+it's still far from the ~55-60 KB of code the game has (`docs/ROM_ANALYSIS.md`):
+longer runs, playthroughs as starting points, and more targeted cheats
+(bosses beaten, the password screen) are the next steps.
+
 ## Limits
 
 - Random input finds code; it doesn't judge whether the game behaves right.
