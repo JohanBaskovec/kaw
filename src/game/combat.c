@@ -800,6 +800,20 @@ static bool pair_cfee(Regs *r) {
   return true;
 }
 
+/* 0E:D0E3 (jsr): attribute bits $0E00 of the object X cleared */
+static void attr_clear(Regs *r) {
+  op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xF1FF); wr_f(r, r->x, OBJ_ATTR, r->a);
+}
+void kaw_attr_clear(Snes *s) { Regs rr = regs_enter(s), *r = &rr; attr_clear(r); regs_leave(r); nat_rts(s); }
+
+/* 0E:D0B8 (jsr, level $15's boss hit: 0E:CC85, 0E:CF4D): 0E:D0E3 for each
+ * of the parts at DB $0775-$0781 */
+void kaw_boss21_attr_clear(Snes *s) {
+  Regs rr = regs_enter(s), *r = &rr;
+  for (uint16_t a = 0x0775; a <= 0x0781; a += 2) { op_ldx(r, rd_abs(r, a, 0)); attr_clear(r); }
+  regs_leave(r); nat_rts(s);
+}
+
 /* Runs the translated pair handler at h (0E:C22F's target, with its
  * registers in r and the original's stack: 0E:C10B's and 0E:C22F's return
  * addresses pushed). Returns 0 if h isn't translated; 1 when it finished

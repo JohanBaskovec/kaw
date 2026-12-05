@@ -182,6 +182,8 @@ void kaw_credits_text(Snes *s);         /* 0D:F1E8 */
 void kaw_text_cell(Snes *s);            /* 0D:F229 */
 void kaw_ending_start(Snes *s);         /* 0E:E3BD */
 void kaw_ending_next_frame(Snes *s);    /* 0E:E424 */
+void kaw_boss21_attr_clear(Snes *s);    /* 0E:D0B8 */
+void kaw_attr_clear(Snes *s);           /* 0E:D0E3 */
 void kaw_collide(Snes *s);             /* 0E:C107 */
 void kaw_random(Snes *s);              /* 0E:9379 */
 void kaw_hud_update(Snes *s);          /* 04:CD69 */

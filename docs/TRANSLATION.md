@@ -279,6 +279,7 @@ C**. DMA transfers (~8-9 s) are hardware time and stay as they are.
 | `04:D2C5`, `0D:F66E`, `0D:E68B` | `kaw_hdma_setup` (`loading.c`), `kaw_tiles_ahead`, `kaw_find_doors` (`tiles.c`) | once per level / ~50-100 | the HDMA channels and windows set up at a level's start (levels `$15` / `$0B`: channel 7 and BG3's window too); whether the three tiles ahead of a unit block it; the map's door tile pairs (`$1C8`/`$1C9`, `$1CA`/`$1CB`) |
 | `0E:E4F0`, `0E:E4FA`, `0E:E514`, `0E:E533`, `0E:E57E` | `kaw_scene_*` (`mainloop.c`) | each title / attract frame | **the title / attract scene loop** (`0E:E4D8`) between its VBlank waits, like the gameplay loop: the scene script's command, objects, sprites; a button press skips (script to `$05BC`); the natives end where the original pushes / pulls the leader or waits; mouse mode hands over |
 | `0E:E3BD`, `0E:E424`; `0E:E673`, `0E:E677`, `0E:E71E`; `0D:F1E8`, `0D:F229` | `kaw_ending_*` (`mainloop.c`), `kaw_script_spawn_*`, `kaw_script_credits_text`, `kaw_credits_text`, `kaw_text_cell` (`script.c`) | the ending, after the last level | **the ending**: its scene loop (one frame in two, the wait at `0E:E41D` a resume point), the script commands that make the parade's objects and units, and the credits' text writer (a byte per tile into the tile buffer, 1 = a new attribute word). Reached with the targeted run in "Forced rare paths" (level 21, `poke:7F6465:2`) |
+| `0E:D0B8`, `0E:D0E3` | `kaw_boss21_attr_clear`, `kaw_attr_clear` (`combat.c`) | level 21's boss hit | attribute bits `$0E00` cleared on the seven parts at DB `$0775`-`$0781` (from the pair handlers `0E:CC85` and `0E:CF4D` on level `$15`); the last original code exploration round 5 found (555 finds, all checked without differences) |
 | `0E:BE11`, `0E:BEE0` | `kaw_hud_objects`, `kaw_pointer_objects` (`hud.c`) | once per level | the status bar's objects (marker, leader's picture, type box) and the mouse pointer and its marker |
 | `04:B6C0` | `kaw_script_vram_copy` (`loading.c`) | level loads | screen-script VRAM copy |
 | `0D:F782` | `kaw_copy_to_buffer` (`loading.c`) | level loads | copy into the streaming buffer; jump native ending at the stream (`0D:F724`, below) |
@@ -611,6 +612,14 @@ opened by builders, `kaw_read_tiles` (a tile reader no level calls),
 screen's `option_step` and `kaw_password_flip`, and the ending's
 `kaw_screen_05fe` / `kaw_won_last` (now run by the `ending` forced entry).
 Everything else is a few lines per function (error paths, full pools).
+Since then, forced entries cover the bosses' parts dying (`cc85_dead_11`,
+`cfee_dead_11`, `cfee_4`, `cf4d_11`: the hit part's countdown zeroed at the
+handler), the panel's states 8-10 (`panel_8`), the end of a level and the
+story's scroll script (`won_1`) and the training levels' end
+(`won_t1`, `won_t1_score`), each confirmed with a coverage build
+(`GCOV_PREFIX`). Still unreached: the score screen `04:B3AE` (called from
+a screen script not seen yet), `kaw_read_tiles`, a ram troop dropping out
+on a hazard, some door and mouse-picking branches.
 
 Long busy runs: `kaw-headless -N verify -R SEED -l LEVEL -n 7000` adds random
 input (like the MAME monkey script); ten such levels checked ~750,000 calls with

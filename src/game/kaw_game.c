@@ -398,6 +398,8 @@ void kaw_install_natives(Snes *s) {
   snes_set_native(s, 0x0EE974, kaw_menu_buttons, "menu_buttons", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0EEF9A, kaw_menu_script_long, "menu_script_long", SNES_NATIVE_RTL);
   snes_set_native(s, 0x0EDF76, kaw_barrels_action_near, "barrels_action_near", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0ED0B8, kaw_boss21_attr_clear, "boss21_attr_clear", SNES_NATIVE_RTS);
+  snes_set_native(s, 0x0ED0E3, kaw_attr_clear, "attr_clear", SNES_NATIVE_RTS);
   snes_set_native(s, 0x0E86BD, kaw_object_step_8d67, "object_step_8d67", SNES_NATIVE_RTS);
   snes_set_native_guard(s, 0x04C5C7, kaw_joypad_guard);
   snes_set_native_guard(s, 0x04C22A, kaw_input_frame_guard);

@@ -56,8 +56,20 @@ cc85_hurt_21  21  3000 0EC107 -e 1:force:0ECC85:d79:12:1:9000 -e 1:force:0ECC85:
 bosses_21     21  3000 0EC107 -e 1:force:0ECC85:d79:12:1:9000 -e 1:force:0ECC85:d7B:12:1:9000 -e 1:force:0ECF4D:d79:36:0:9000 -e 1:force:0ECF4D:d7B:36:0:9000 -e 1:force:0ECFEE:-:78F:0:9000 -e 1:force:0ECE6F:d79:38:0:9000
 # the ending (level 21 won by the poke; Start skips the victory pages): its loop, the credits, the parade
 ending        21 12500 0EE445 -e 1800:poke:7F6465:2 -i 2500:S -i 2504:- -i 4000:S -i 4004:- -i 6000:S -i 6004:- -i 9000:S -i 9004:-
+# levels won by the poke: level 1 (its end screen, the score added, the story's scroll script after it),
+# Training 1 with no score and with 100 (the training levels' screens, 0E:8107)
+won_1          1  7000 04B550 -e 1800:poke:7F6465:2 -i 2500:S -i 2504:- -i 4000:S -i 4004:-
+won_t1        24  7000 0E8107 -e 1800:poke:7F6465:2 -i 2500:S -i 2504:- -i 4000:S -i 4004:-
+won_t1_score  24  7000 0E8107 -e 1800:poke:7F6465:2 -e 1800:poke:7F6567:64 -i 2500:S -i 2504:- -i 4000:S -i 4004:-
 pair_cd7c     11  3000 0EC107 -e 1:force:0EC107:-:FC24:CD7C:9000 -e 1:force:0EC107:-:FD24:CD7C:9000 -e 1:force:0EC107:-:102EC:CD7C:9000 -e 1:force:0EC107:-:102F4:CD7C:9000 -e 1:force:0ECD7C:d79:12:1:9000 -e 1:force:0ECD7C:d7B:12:1:9000
 pair_cfee     11  3000 0EC107 -e 1:force:0EC107:-:FC24:CFEE:9000 -e 1:force:0EC107:-:FD24:CFEE:9000 -e 1:force:0EC107:-:102EC:CFEE:9000 -e 1:force:0EC107:-:102F4:CFEE:9000 -e 1:force:0ECFEE:-:78F:0:9000 -e 1:force:0ECFEE:d79:12:1:9000 -e 1:force:0ECFEE:d7B:12:1:9000
+# bosses' parts dying: the hit part's countdown ($36) 0 at the handler, so the hit takes it below 0
+cc85_dead_11  11  3000 0EC107 -e 1:force:0ECC85:d79:12:1:9000 -e 1:force:0ECC85:d7B:12:1:9000 -e 1:force:0ECC85:d79:36:0:9000 -e 1:force:0ECC85:d7B:36:0:9000
+cfee_dead_11  11  3000 0EC107 -e 1:force:0EC107:-:FC24:CFEE:9000 -e 1:force:0EC107:-:FD24:CFEE:9000 -e 1:force:0EC107:-:102EC:CFEE:9000 -e 1:force:0EC107:-:102F4:CFEE:9000 -e 1:force:0ECFEE:-:78F:0:9000 -e 1:force:0ECFEE:d79:12:1:9000 -e 1:force:0ECFEE:d7B:12:1:9000 -e 1:force:0ECFEE:d79:36:0:9000 -e 1:force:0ECFEE:d7B:36:0:9000
+cfee_4         4  3000 0EC107 -e 1:force:0EC107:-:FC24:CFEE:9000 -e 1:force:0EC107:-:FD24:CFEE:9000 -e 1:force:0EC107:-:102EC:CFEE:9000 -e 1:force:0EC107:-:102F4:CFEE:9000 -e 1:force:0ECFEE:-:78F:0:9000 -e 1:force:0ECFEE:d79:36:0:9000 -e 1:force:0ECFEE:d7B:36:0:9000
+cf4d_11       11  3000 0EC107 -e 1:force:0EC107:-:FC24:CF4D:9000 -e 1:force:0EC107:-:FD24:CF4D:9000 -e 1:force:0EC107:-:102EC:CF4D:9000 -e 1:force:0EC107:-:102F4:CF4D:9000 -e 1:force:0ECF4D:d79:36:0:9000 -e 1:force:0ECF4D:d7B:36:0:9000
+# the status bar panel's states 8-10 (04:F5E7's upload): no code seen sets state 8
+panel_8        5  3000 0E830B -e 2000:poke:7E0021:8
 roller_slow   26  3000 0EC107 -e 1:force:0EC7A2:d79:14:2:9000 -e 1:force:0EC7A2:d7B:14:2:9000 -e 1:force:0EC7A2:d79:12:4:9000 -e 1:force:0EC7A2:d7B:12:4:9000
 roller_killed 26  3000 0EC107 -e 1:force:0EC7A2:d79:14:2:9000 -e 1:force:0EC7A2:d7B:14:2:9000 -e 1:force:0EC7A2:d79:12:0:9000 -e 1:force:0EC7A2:d7B:12:0:9000 -e 1:force:0EC7A2:d79:36:5:9000 -e 1:force:0EC7A2:d7B:36:5:9000
 menu_0356      -  2500 0EE8AF -e 1:force:0EE8AF:-:7F6601:0356:3000
