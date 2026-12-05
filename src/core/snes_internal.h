@@ -153,6 +153,10 @@ struct Snes {
   bool nmi_flag;              /* $4210 bit 7 */
   bool irq_flag;              /* $4211 bit 7 */
   uint16_t joy_auto[4];       /* $4218-$421F */
+  uint32_t pad_polls;         /* joypad 1 latches the game read ($4218/$4219), counted at the next latch */
+  bool pad_read;              /* the latest latch was read */
+  uint16_t (*pad_source)(void *user, uint32_t poll);   /* host: joypad 1's buttons by read count (replays) */
+  void *pad_source_user;
   uint64_t autojoy_busy_until;
   Port port[2];
   uint8_t joy_strobe;

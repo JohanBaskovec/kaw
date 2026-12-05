@@ -146,7 +146,12 @@ npx wrangler deploy                # Workers (uses wrangler.jsonc)
 ./build/kaw-headless rom/kaw.sfc -O -l 1 -G -e 1605:noenemies -e 1700:list ...   # the sandbox (docs/SANDBOX.md)
 ./build/kaw-headless rom/kaw.sfc -O -G -L my.kawlevel ...                          # play a level file (docs/EDITOR.md)
 ./build/kaw-headless rom/kaw.sfc -O -G -E 1:empty -e 1800:editor:put:House:1900:280 ...   # the level editor
+./build/kaw-headless rom/kaw.sfc -N off -I find.inp -S       # replay an input file (kaw-explore's finds, docs/EXPLORE.md)
 ```
+
+`build/kaw-explore` (built when zlib is found: `zlib1g-dev` on Debian and
+Ubuntu) explores the game for code no test runs and checks the translated
+code on it: `docs/EXPLORE.md`.
 
 ## Tests
 

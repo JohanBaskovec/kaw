@@ -77,6 +77,12 @@ target_link_libraries(kaw_game PUBLIC kaw_core)
 if(NOT EMSCRIPTEN)
   add_executable(kaw-headless src/tools/headless.c src/tools/png.c)
   target_link_libraries(kaw-headless PRIVATE kaw_game kaw_core)
+  # coverage-guided explorer (docs/EXPLORE.md): needs zlib for its saved states
+  find_package(ZLIB QUIET)
+  if(ZLIB_FOUND)
+    add_executable(kaw-explore src/tools/explore.c)
+    target_link_libraries(kaw-explore PRIVATE kaw_game kaw_core ZLIB::ZLIB m)
+  endif()
 endif()
 
 # ---- SDL3 front end (desktop and web) ----

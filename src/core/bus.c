@@ -56,8 +56,10 @@ static uint8_t io_read(Snes *s, uint16_t lo) {
   case 0x4216: return s->rdmpy & 0xFF;
   case 0x4217: return s->rdmpy >> 8;
   case 0x4218: case 0x421A: case 0x421C: case 0x421E:
+    if (lo == 0x4218) s->pad_read = true;
     return s->joy_auto[(lo - 0x4218) >> 1] & 0xFF;
   case 0x4219: case 0x421B: case 0x421D: case 0x421F:
+    if (lo == 0x4219) s->pad_read = true;
     return s->joy_auto[(lo - 0x4218) >> 1] >> 8;
   }
   if (lo >= 0x4300 && lo < 0x4380) return dma_read_reg(s, lo);

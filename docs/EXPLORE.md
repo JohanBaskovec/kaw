@@ -1,0 +1,116 @@
+# Exploring the game for untested code
+
+Verify mode (`docs/TRANSLATION.md`) only checks code that runs, and the usual
+test runs (random input for a minute per level) never reach a large part of
+the game: finished and lost levels, the ending, the password screen, bosses
+beaten, rare unit behaviour. `kaw-explore` looks for that code automatically.
+
+## How it works
+
+`src/tools/explore.c` is a coverage-guided explorer (the idea behind fuzzers
+like AFL, and "Go-Explore" in research):
+
+1. It keeps an **archive of machine states**, starting from power-on or from
+   a level's start (got into as `kaw-headless -l LEVEL -G` does).
+2. It picks a state (favouring those chosen rarely and those that led to new
+   code before), loads it, and plays 1 to 5 seconds of semi-random input
+   (0 to 3 buttons held for 1 to 30 frames, Start rarely).
+3. Every 30 frames it checks which instructions ran (the CPU profile, one
+   count per instruction start) against everything run so far. A state is
+   archived when **new instructions ran**, or when it's a **new situation**:
+   a level, a screen (the VBlank handler), a level's outcome (`7F:6465`), a
+   64-pixel square for the leader, or a different number of units out. A
+   stretch that crashes (the BRK / COP vector `00:801D` runs, or code in a
+   data bank) is dropped: nothing from it counts.
+4. With `-c`, **cheats** now and then (sandbox commands, `docs/SANDBOX.md`):
+   no enemies, troops refilled, or the level ended in each of the ways the
+   game handles (`poke:7F6465:N`, N = 1 to 7: entries of `00:8572`; the game
+   itself writes 1, 2, 3 and 6), which reaches the
+   end-of-level code at once.
+
+It runs the original code only (natives off): that's what coverage counts.
+The machine is deterministic, so every state can be reached again from its
+input. States are kept in memory only, compressed (zlib): they hold data
+from the ROM.
+
+## Output
+
+In the output directory:
+
+- `coverage.bin`: one byte per ROM offset, 1 where an instruction started
+  (no ROM data);
+- `report.txt`: totals, and each stretch of new code (bank:start-end, how
+  many instructions, the state that first ran it);
+- `finds/CELL.inp`: for each state that ran new code, its input from
+  power-on. These files hold only button presses and sandbox commands, so
+  they can be shared and committed;
+
+- `verify.txt` (with `-v`): the translated code checked on the finds (below).
+
+An input file:
+
+```
+# kaw-explore: cell 104, frame 2492 (kaw-headless ROM -I work/ex2/finds/00104.inp)
+# wram a0bc3eced3b85520
+level 5
+frames 2492
+polls 2324
+p0:-
+p520:S
+p523:-
+...
+p1853!poke:7F6465:4
+```
+
+Inputs are keyed by **the game's joypad reads**, not by frames: `pN:BUTTONS`
+is what joypad 1 holds at the latches from the game's Nth read on
+(`snes_pad_polls`: the auto-joypad latches the game read at `$4218`/`$4219`),
+`pN!COMMAND` a sandbox command once the reads get there. (`FRAME:BUTTONS` and
+`FRAME!COMMAND` by frame, as `-i` / `-e`, work too.) `kaw-headless ROM -N off
+-I FILE -S` replays it and prints the WRAM hash, which matches the `# wram`
+line: the replay reached exactly the same state.
+
+With natives on the replay doesn't stay in step for long: translated code
+loads a level in fewer frames, the game reads the joypad during loading too,
+and what follows (the random numbers among it) shifts. So the translated
+code isn't checked by replaying from power-on but in the explorer itself:
+
+## Checking the translated code on the finds
+
+With `-v SECONDS`, after exploring, `kaw-explore` switches the same machine
+to verify mode and, for each state that ran new code, loads the state it
+started from and replays that stretch of input (1 to 10 seconds). Verify
+mode checks every translated routine against the original from the same
+state, so the run doesn't have to stay in step with the explorer's. The
+profile (which counts the original code verify mode runs as well) shows
+whether the new code was reached again. `verify.txt` lists each find: the
+differences verify reported (the same lines as `kaw-headless -N verify`),
+and how many of up to 8 samples of the new code ran.
+
+## Use
+
+```sh
+cmake --build build -j4                                 # builds kaw-explore when zlib is found
+tools/explore/baseline.sh work/explore                  # what the usual test runs cover: work/explore/baseline.bin
+build/kaw-explore rom/kaw.sfc -o work/explore/l5 -l 5 -t 600 -c -v 300 -b work/explore/baseline.bin
+tools/explore/run_all.sh 180 work/explore -v 120        # every level (4 at a time) and from power-on, then merged
+python3 tools/explore/covmerge.py -c work/explore/baseline.bin work/explore/explored.bin
+build/kaw-headless rom/kaw.sfc -N off -I work/explore/l5/finds/00119.inp -S   # replay a find exactly
+```
+
+`kaw-explore` options: `-l LEVEL`, `-t SECONDS`, `-r SEED`, `-b
+coverage.bin` (what counts as known), `-c` (cheats), `-v SECONDS` (check the
+finds). About 700 frames a second on one core; verify mode checks a find in
+about 2 seconds. `kaw-headless -Q` stops a replay at the file's `polls`
+rather than its `frames` (the same point in the game whatever the timing).
+
+## Limits
+
+- Random input finds code; it doesn't judge whether the game behaves right.
+  Verify mode does that, on the finds (`-v`).
+- Long chains of deliberate actions (build a ladder, then send a particular
+  unit up it) are unlikely by chance. Recorded playthroughs, or a find from
+  one as the starting state, would get past those.
+- Cheated states can be ones the game never makes. Code reached only through
+  a cheat is still worth translating, but a difference found there may be
+  the cheat's doing (as with the open-bus reads in `docs/TRANSLATION.md`).

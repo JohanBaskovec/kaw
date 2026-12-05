@@ -86,7 +86,8 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/game/kaw_mem.h` | Names for the game's memory (object fields, variables, code addresses) and accessors |
 | `src/platform/sdl/main.c` | SDL3 front end (desktop + web), SDL callback model |
 | `src/platform/web/index.html` | Web page: ROM picker, IndexedDB, canvas |
-| `src/tools/headless.c` | `kaw-headless`: screenshots, CPU traces, audio dumps |
+| `src/tools/headless.c` | `kaw-headless`: screenshots, CPU traces, audio dumps, input-file replays (`-I`) |
+| `src/tools/explore.c`, `tools/explore/` | `kaw-explore`: coverage-guided explorer that finds code no test runs, with cheats, and checks the translated code on what it finds (`docs/EXPLORE.md`) |
 | `src/game/wide.c` | Widescreen and zoom: the game-specific half (core half in `ppu.c`, `snes.h`) |
 | `src/game/menus.c` | In-game menus (main menu entries, Options, Keys, pause) on the game's menu engine |
 | `src/game/pointer.c` | Menu pointer and buttons: the first clean (plain C) subsystem |
@@ -123,6 +124,7 @@ regression test must pass, and `--update` it only after checking against MAME.
 cmake -S . -B build -DCMAKE_PREFIX_PATH=$PWD/work/deps/sdl3 && cmake --build build -j4
 tests/regress.sh                                  # everything, ~7 min on 4 cores (needs rom/); before pushing
 tests/regress.sh --quick 5 6                      # frame hashes, verify levels 5 6 + menus, ~35 s
+tools/explore/baseline.sh && tools/explore/run_all.sh 180 work/explore -v 120   # find untested code, verify it (docs/EXPLORE.md)
 build/kaw-headless rom/kaw.sfc -N verify -l 1 ... # check translated code on one level
 python3 tools/analysis/profile.py prof.bin        # what to translate next (-p prof.bin)
 python3 tools/analysis/coverage.py OFF.bin ON.bin  # share of used instructions translated
@@ -196,5 +198,6 @@ updating, passwords (no save RAM), compression format, level map format.
 - `docs/SANDBOX.md`: debugging sandbox (no enemies, flat ground, spawning, troops), objects, map format
 - `docs/EDITOR.md`: level editor: what a level is made of, the level file, playing custom levels, plan
 - `docs/PATHFINDING.md`: pathfinding design: how units walk, climb, fall and die; hazards, bridges; the plan
+- `docs/EXPLORE.md`: `kaw-explore`, the coverage-guided explorer: how it works, input files, checking finds in verify mode
 
 Keep these docs updated as facts are verified or decisions change.

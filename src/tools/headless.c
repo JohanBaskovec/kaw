@@ -44,7 +44,7 @@
  *                        FRAME, and the frames after it from there, so inputs
  *                        keep their place in the level when translated code
  *                        makes the way in a frame shorter or longer
- *     -D FRAME:PATH      dump memory after FRAME: WRAM (128 KB), VRAM (64 KB),
+ *     -D FRAME:PATH      dump memory after FRAME (0: the last frame): WRAM (128 KB), VRAM (64 KB),
  *                        CGRAM (512 bytes), OAM (544 bytes), in that order
  *     -Z ZOOM:FRAME:PATH.png  save the zoomed view (as the front ends compose it,
  *                        2x, nearest) after FRAME, e.g. -Z 0.5:3000:out.png
@@ -67,6 +67,17 @@
  *                        docs/SANDBOX.md): list, templates, noenemies, kill:OBJ,
  *                        army:N0,..,N6, floor:X0:X1:Y, spawn:TEMPLATE:X:Y,
  *                        move:OBJ:X:Y (it runs at the next gameplay frame)
+ *     -I FILE            replay an input file (kaw-explore's finds, docs/EXPLORE.md):
+ *                        "level N" (as -l), "frames N" (as -n, unless -n is
+ *                        given), "pREADS:BUTTONS" (joypad 1 from that many of
+ *                        the game's joypad reads on: in step whatever the
+ *                        timing), "pREADS!COMMAND" (a sandbox command once
+ *                        the reads get there), "FRAME:BUTTONS" / "FRAME!COMMAND"
+ *                        (by frame, as -i / -e); "polls N" (with -Q: stop
+ *                        at the frame the reads get there, not at "frames")
+ *     -Q                 with -I: stop when the game's joypad reads reach the
+ *                        file's "polls" (the same point in the game with natives
+ *                        on or off, whose frames differ)
  *     -x SPEED           simulate playing at SPEED (e.g. 2) with "music at
  *                        normal speed": per 1/60 s of simulated real time, run
  *                        SPEED frames and 533 audio samples
@@ -98,6 +109,15 @@ static void opt_capture(void *u, int k) { (void)u; opt_capturing_key = k; printf
 static bool opt_capturing(void *u) { (void)u; return opt_capturing_key >= 0; }
 static void opt_reset(void *u) { (void)u; printf("reset keys\n"); }
 typedef struct { int frame; uint16_t buttons; } Input;
+typedef struct { int frame; char cmd[96]; } FileCmd;
+/* -I's inputs by joypad reads: the buttons latched at read count `poll` */
+static Input *poll_in; static int npoll_in;
+static uint16_t poll_source(void *user, uint32_t poll) {
+  (void)user;
+  static int k; static uint16_t b;
+  while (k < npoll_in && (uint32_t)poll_in[k].frame <= poll) b = poll_in[k++].buttons;
+  return b;
+}
 
 static FILE *trace_file;
 static long trace_left = -1;
@@ -206,8 +226,16 @@ int main(int argc, char **argv) {
   uint32_t *profile = NULL;
   int profile_from = 1;
   SnesNativeMode native = SNES_NATIVE_ON;
+  Input *file_in = NULL; int nfile_in = 0;             /* -I */
+  FileCmd *file_cmd = NULL; int nfile_cmd = 0;
+  FileCmd *poll_cmd = NULL; int npoll_cmd = 0;
+  int frames_given = 0, file_frames = 0, end_on_polls = 0;
+  uint32_t file_polls = 0;
+  const char *input_file = NULL;
   for (int i = 2; i < argc; i++) {
-    if (!strcmp(argv[i], "-n") && i + 1 < argc) frames = atoi(argv[++i]);
+    if (!strcmp(argv[i], "-n") && i + 1 < argc) { frames = atoi(argv[++i]); frames_given = 1; }
+    else if (!strcmp(argv[i], "-I") && i + 1 < argc) input_file = argv[++i];
+    else if (!strcmp(argv[i], "-Q")) end_on_polls = 1;
     else if (!strcmp(argv[i], "-s") && i + 1 < argc && nshots < 1024) {
       char *c = strchr(argv[++i], ':');
       if (!c) continue;
@@ -286,6 +314,38 @@ int main(int argc, char **argv) {
     }
   }
 
+  if (input_file) {                                    /* -I: an input file */
+    FILE *inf = fopen(input_file, "r");
+    if (!inf) { perror(input_file); return 1; }
+    char line[256];
+    int cap_in = 0, cap_cmd = 0, cap_pin = 0, cap_pcmd = 0;
+    while (fgets(line, sizeof line, inf)) {
+      line[strcspn(line, "\r\n")] = 0;
+      int fr, n;
+      if (line[0] == '#' || !line[0]) continue;
+      if (sscanf(line, "level %d", &n) == 1) warp_level = n;
+      else if (sscanf(line, "polls %d", &n) == 1) file_polls = (uint32_t)n;
+      else if (sscanf(line, "p%d%n", &fr, &n) == 1 && line[n] == ':') {
+        if (npoll_in == cap_pin) { cap_pin = cap_pin ? cap_pin * 2 : 1024; poll_in = realloc(poll_in, cap_pin * sizeof *poll_in); }
+        poll_in[npoll_in].frame = fr; poll_in[npoll_in].buttons = parse_buttons(line + n + 1); npoll_in++;
+      } else if (sscanf(line, "p%d%n", &fr, &n) == 1 && line[n] == '!') {
+        if (npoll_cmd == cap_pcmd) { cap_pcmd = cap_pcmd ? cap_pcmd * 2 : 64; poll_cmd = realloc(poll_cmd, cap_pcmd * sizeof *poll_cmd); }
+        poll_cmd[npoll_cmd].frame = fr; snprintf(poll_cmd[npoll_cmd].cmd, sizeof poll_cmd[0].cmd, "%s", line + n + 1); npoll_cmd++;
+      }
+      else if (sscanf(line, "frames %d", &n) == 1) file_frames = n;
+      else if (sscanf(line, "%d%n", &fr, &n) == 1 && line[n] == ':') {
+        if (nfile_in == cap_in) { cap_in = cap_in ? cap_in * 2 : 1024; file_in = realloc(file_in, cap_in * sizeof *file_in); }
+        file_in[nfile_in].frame = fr; file_in[nfile_in].buttons = parse_buttons(line + n + 1); nfile_in++;
+      } else if (sscanf(line, "%d%n", &fr, &n) == 1 && line[n] == '!') {
+        if (nfile_cmd == cap_cmd) { cap_cmd = cap_cmd ? cap_cmd * 2 : 64; file_cmd = realloc(file_cmd, cap_cmd * sizeof *file_cmd); }
+        file_cmd[nfile_cmd].frame = fr; snprintf(file_cmd[nfile_cmd].cmd, sizeof file_cmd[0].cmd, "%s", line + n + 1); nfile_cmd++;
+      } else fprintf(stderr, "%s: can't read \"%s\"\n", input_file, line);
+    }
+    fclose(inf);
+    if (file_frames && !frames_given) frames = file_frames;
+    if (end_on_polls && file_polls && !frames_given) frames = 1 << 30;   /* (stopped below) */
+  }
+
   FILE *f = fopen(rom_path, "rb");
   if (!f) { perror(rom_path); return 1; }
   fseek(f, 0, SEEK_END);
@@ -314,7 +374,8 @@ int main(int argc, char **argv) {
   }
   if (wide) kaw_wide_set(s, wide);
   else if (nzooms || mouse_view > 0 || rts_from) kaw_wide_install(s);  /* zoom renders need the game layer (and rts.c hides the pointer through it) */
-  if (nsandbox) kaw_sandbox_install(s, on_sandbox, NULL);
+  if (nsandbox || input_file) kaw_sandbox_install(s, on_sandbox, NULL);   /* (-I: always, as kaw-explore) */
+  if (npoll_in) snes_set_pad_source(s, poll_source, NULL);
   if (level_path) {
     static KawLevel lv;
     FILE *f = fopen(level_path, "rb");
@@ -364,6 +425,7 @@ int main(int argc, char **argv) {
     }
     if (profile && fr == profile_from) snes_set_profile(s, profile, size);
     for (int k = 0; k < ninputs; k++) if (inputs[k].frame == fr) buttons = inputs[k].buttons;
+    { static int ki; while (ki < nfile_in && file_in[ki].frame <= fr) { if (file_in[ki].frame == fr) buttons = file_in[ki].buttons; ki++; } }
     if (random_seed && fr >= 1300) {
       /* hold a random combination of 0-3 buttons for 1-30 frames (Start rarely) */
       static uint32_t rng = 0; static int hold = 0;
@@ -421,6 +483,9 @@ int main(int argc, char **argv) {
     int n;
     while ((n = snes_audio_read(s, buf, 2048)) > 0) if (audio) fwrite(buf, 4, n, audio);
     for (int k = 0; k < nsandbox; k++) if (sandbox[k].frame == fr) kaw_sandbox_command(s, sandbox[k].cmd);
+    { static int kc; while (kc < nfile_cmd && file_cmd[kc].frame <= fr) { if (file_cmd[kc].frame == fr) kaw_sandbox_command(s, file_cmd[kc].cmd); kc++; } }
+    { static int kp; while (kp < npoll_cmd && (uint32_t)poll_cmd[kp].frame <= snes_pad_polls(s)) kaw_sandbox_command(s, poll_cmd[kp++].cmd); }
+    if (end_on_polls && file_polls && snes_pad_polls(s) >= file_polls) frames = fr;   /* -Q: the last frame */
     if (objects_frame && fr == objects_frame) {           /* -o */
       const uint8_t *w = snes_wram(s);
       #define W16(a) ((uint16_t)(w[(a)] | w[(a) + 1] << 8))
@@ -437,7 +502,7 @@ int main(int argc, char **argv) {
       }
       #undef W16
     }
-    if (dump_path && fr == dump_frame) {
+    if (dump_path && (fr == dump_frame || (dump_frame == 0 && fr == frames))) {
       FILE *df = fopen(dump_path, "wb");
       if (df) {
         fwrite(snes_wram(s), 1, 0x20000, df);

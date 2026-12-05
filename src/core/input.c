@@ -57,6 +57,8 @@ static uint8_t shift_bit(Port *p) {
 
 /* Called at the start of vblank when auto-read is enabled. */
 void input_autojoy(Snes *s) {
+  if (s->pad_read) { s->pad_polls++; s->pad_read = false; }
+  if (s->pad_source) s->port[0].buttons = s->pad_source(s->pad_source_user, s->pad_polls);
   for (int i = 0; i < 2; i++) {
     Port *p = &s->port[i];
     latch_port(p);

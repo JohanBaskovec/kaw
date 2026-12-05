@@ -237,6 +237,13 @@ const uint16_t *snes_vram(const Snes *s);           /* 32K words, read only */
 const uint16_t *snes_cgram(const Snes *s);          /* 256 colours (BGR555), read only */
 const uint8_t *snes_oam(const Snes *s);             /* 544 bytes, read only */
 uint64_t snes_frame_count(const Snes *s);
+/* Joypad 1 reads, for replays that stay in step whatever the timing
+ * (natives can make loading take fewer frames): the count of latches the
+ * game read ($4218/$4219), updated at each auto-joypad latch; and a source
+ * that gives joypad 1's buttons at each latch from that count (NULL: the
+ * buttons snes_set_joypad set). */
+uint32_t snes_pad_polls(const Snes *s);
+void snes_set_pad_source(Snes *s, uint16_t (*fn)(void *user, uint32_t poll), void *user);
 
 /* Optional profile: master cycles spent per instruction, accumulated into
  * counts[] indexed by LoROM file offset (len = ROM size). NULL turns it off. */

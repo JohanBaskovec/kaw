@@ -219,6 +219,8 @@ uint8_t bus_read_a(Snes *s, uint32_t addr, bool side_effects);
 uint8_t snes_peek(Snes *s, uint32_t addr) { return bus_read_a(s, addr, false); }
 uint8_t *snes_wram(Snes *s) { return s->wram; }
 uint64_t snes_frame_count(const Snes *s) { return s->frames; }
+uint32_t snes_pad_polls(const Snes *s) { return s->pad_polls; }
+void snes_set_pad_source(Snes *s, uint16_t (*fn)(void *user, uint32_t poll), void *user) { s->pad_source = fn; s->pad_source_user = user; }
 void snes_set_trace(Snes *s, SnesTraceFn fn, void *user) { s->trace = fn; s->trace_user = user; }
 void snes_set_profile(Snes *s, uint32_t *counts, size_t len) { s->profile = counts; s->profile_len = len; }
 uint64_t snes_profile_dma(const Snes *s) { return s->profile_dma; }
@@ -241,6 +243,7 @@ void snes_load_state(Snes *s, const void *buf) {
   memcpy(s->audio, keep.audio, sizeof s->audio);
   s->audio_wr = keep.audio_wr; s->audio_rd = keep.audio_rd;
   s->trace = keep.trace; s->trace_user = keep.trace_user;
+  s->pad_source = keep.pad_source; s->pad_source_user = keep.pad_source_user;
   s->natives = keep.natives; s->native_mode = keep.native_mode; s->in_shadow = keep.in_shadow;
   s->profile = keep.profile; s->profile_len = keep.profile_len; s->profile_nested = keep.profile_nested; s->profile_dma = keep.profile_dma;
   s->ppu.w = keep.ppu.w; s->ppu.wide = keep.ppu.wide; s->ppu.wide_next = keep.ppu.wide_next;
