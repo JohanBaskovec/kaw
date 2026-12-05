@@ -615,8 +615,14 @@ type a password); in `handlers.c` the turn at a ledge (`0E:B309`) and the
 flying and falling objects (`88BA`, `890B`); in `units.c` the turn
 (`B3CF`) and the followed countdown (`A013`); in `effects.c` the rolling
 object (`BB2F`), the unit maker (`B6D8`) and the special object's waits
-(`946C`, `94F9`); and every handler in `bosses.c` (the routines there that
-return with `rts` stay literal: their callers may read what they leave).
+(`946C`, `94F9`); every handler in `bosses.c` (the routines there that
+return with `rts` stay literal: their callers may read what they leave);
+and the 24 handlers of the units' actions in `actions.c` (the builders'
+catapult, tent, barrels, ladder and ram, the archers, class 4, class 6's
+spreading effect, the bomb, the casters). Where the original passes on the
+X a callee leaves (the new object from `0E:8FCF`, or what `0D:FB11` and
+`0E:A4F6` leave), the C does too, and a handler that frees itself with
+`0E:8FF9` without loading Y keeps the Y it was entered with.
 Two carries turned out to come from the routine itself, not from the
 caller: the random routine `0E:9379` adds with the carry of its own index
 test (so no carry is passed in), and a falling object that sticks to a
