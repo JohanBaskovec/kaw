@@ -109,7 +109,7 @@ if [ "$mode" != "--quick" ]; then
   # 7. recordings
   for r in "$root"/tests/recordings/*.inp; do
     n=$(basename "$r" .inp)
-    [ -x "$explore" ] && run_explore rec_verify_$n 1800 -o "$out/rec_$n" -I "$r" -t 0 -a -v 1500
+    [ -x "$explore" ] && run_explore rec_verify_$n 7200 -o "$out/rec_$n" -I "$r" -t 0 -a -v 1500
     run rec_$n 300 -N off -I "$r" -S
     run noint_rec_$n 600 -N on -I "$r" $(tr noint_rec_$n)
   done

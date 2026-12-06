@@ -150,7 +150,10 @@ hand, the "Well done" and password screens, the start of level 2 (11,503
 frames; 387 instructions the busy runs don't reach, 147 the first
 exploration rounds didn't either). `training2_6.inp`: the training levels 2 to 6
 played through by hand, with their "Well done" screens (65,363 frames,
-13,857 different instructions of the original code run along it).
+13,857 different instructions of the original code run along it). `training6_world1.inp`:
+from training level 6 to the first level of the real world (132,633
+frames). The long ones take most of the regression's time: each 5-second
+stretch is verified.
 
 ## Use
 
