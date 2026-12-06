@@ -216,6 +216,7 @@ void bus_write_a(Snes *s, uint32_t addr, uint8_t v);            /* no timing */
 /* cpu.c */
 void cpu_reset(Snes *s);
 void cpu_step(Snes *s);
+void snes_step(Snes *s);   /* cpu_step and the scheduler, as snes_run_frame runs them */
 void cpu_trace_line(Snes *s, char *buf, size_t n);
 
 /* dma.c */

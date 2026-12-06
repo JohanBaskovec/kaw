@@ -8,7 +8,7 @@ Each milestone ends with something that can be checked.
 | 0 | Planning and documentation | ✅ Done |
 | 1 | ROM analysis | ✅ Done (see `docs/ROM_ANALYSIS.md`); coverage keeps growing |
 | 2 | Native boot: desktop and web builds | ✅ Done: the whole game runs natively (still by interpreting its code) |
-| 3 | Game logic translated and verified | 🚧 In progress: native-function mechanism, verify harness and profiler done; 32 routines (plus helpers) translated, ~93% of gameplay CPU work (not counting DMA) native (see `docs/TRANSLATION.md`) |
+| 3 | Game logic translated and verified | ✅ Done: about 660 entry points native, as plain C; normal play runs no original instruction; recorded playthroughs verified frame for frame (see `docs/TRANSLATION.md`) |
 | 4 | Mouse support | ✅ SNES Mouse and mouse & keyboard (RTS-style) controls, desktop and web ([MOUSE.md](MOUSE.md)); feel to check on real devices |
 | 5 | Native renderer | ✅ Done, built together with milestone 6: the play view is drawn from the game's map and object data, status bar as a separate layer, pixel-identical to faithful mode at 1× ([WIDESCREEN.md](WIDESCREEN.md)) |
 | 6 | Widescreen and smooth zoom | ✅ Done: any window shape, zoom 0.5×-4× (wheel, keys, buttons, pinch), desktop and web ([WIDESCREEN.md](WIDESCREEN.md)) |
@@ -84,6 +84,24 @@ browser. Result: it goes well beyond that, the whole game is playable.
 
 **Done when:** the full game is playable natively, and recorded play sessions
 match the emulator frame for frame.
+
+Result (December 2026): with natives on, the game's whole run (boot, title,
+menus, every level, the attract demo, the recordings) steps no original
+instruction (`tests/regress.sh` checks the CPU traces stay empty). The
+translated code is plain C with names from `src/game/kaw_mem.h`, no register
+emulation left. Verify mode runs the original next to every translated call
+and keeps the original's timing, so a recording replayed in verify mode is
+the original run, frame for frame (WRAM compared every 1000 joypad reads),
+with every translated call along it checked: the three recordings in
+`tests/recordings/` (level 1; the training levels 2 to 6; training 6 to the
+first real level: 209,499 frames, about 19 million calls checked, no
+difference). The interpreter that is the reference here is itself compared
+with MAME (frames and audio, `tools/compare/`). The harness compares against
+our own interpreter rather than MAME directly: MAME can't run translated C.
+With natives on (not verify), natives take no emulated time, so lag frames
+and loading are shorter than the original's; the game's logic is the same,
+the frames between differ (`docs/TRANSLATION.md`, "Timing"). Still open, as
+ongoing work: paths no recording or test reaches (`kaw-explore` finds them).
 
 ## 4. Mouse support
 

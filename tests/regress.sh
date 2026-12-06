@@ -16,8 +16,10 @@
 #     pathfinding (src/game/path.c): ladders, the arch over the water, safe and
 #     fatal drops, refusals, the turn, an enemy on the way
 #  7. recorded playthroughs (tests/recordings/*.inp, docs/EXPLORE.md): the
-#     replay (-N off) reaches the recorded state, and every 5-second stretch
-#     of it passes verify mode (kaw-explore -I -a; skipped without kaw-explore)
+#     replay (-N off) reaches the recorded state; the same replay in verify
+#     mode (every translated call checked) has no difference and keeps the
+#     original's timing frame for frame: WRAM as the joypad is latched, every
+#     1000 reads, is the same as the replay's (-P)
 #  8. forced rare paths (tests/forced.txt): branches play never takes, forced
 #     with sandbox commands, pass verify mode
 #  9. no interpreter in normal play: the runs of 3 and 5, the title, menus,
@@ -60,8 +62,6 @@ run_explore() {      # the same with kaw-explore
 }
 explore="$build/kaw-explore"
 rc_of() { cat "$out/$1.rc" 2>/dev/null || echo missing; }
-# a recording's verify shards: one per 30,000 frames (its "frames" line)
-rec_shards() { local f; f=$(sed -n 's/^frames //p' "$1"); echo $(( (${f:-0} + 29999) / 30000 )); }
 # a run's CPU trace (9: original code run with natives on), at most 100 lines
 tr() { echo "-t $out/$1.trace -T 100"; }
 
@@ -109,14 +109,10 @@ run frames 300 -N off -n 2400 $start $shots
 # the runs, longest first
 if [ "$mode" != "--quick" ]; then
   # 7. recordings
-  # (the verify of a long recording is split into shards of ~30,000 frames,
-  # kaw-explore -s K/N, run in parallel)
   for r in "$root"/tests/recordings/*.inp; do
-    n=$(basename "$r" .inp); k=0; shards=$(rec_shards "$r")
-    while [ -x "$explore" ] && [ $k -lt $shards ]; do
-      run_explore rec_verify_${n}_$k 4200 -o "$out/rec_${n}_$k" -I "$r" -t 0 -a -v 3000 -s $k/$shards; k=$((k + 1))
-    done
-    run rec_$n 900 -N off -I "$r" -S
+    n=$(basename "$r" .inp)
+    run rec_verify_$n 5400 -N verify -I "$r" -Q -P 1000
+    run rec_$n 900 -N off -I "$r" -S -P 1000
     run noint_rec_$n 900 -N on -I "$r" $(tr noint_rec_$n)
   done
   forced_runs
@@ -159,7 +155,7 @@ run verify_menus_6 900 -N verify -n $((f+20)) -i 1160:S -i 1164:- -i 1360:D -i 1
 # the original pause (Start in a level, menus layer off): dims, waits for Start, brightens
 run verify_pause 900 -N verify -l 1 -n 2500 -i 900:S -i 904:- -i 1400:S -i 1404:- -i 1900:S -i 1904:- -i 2200:S -i 2204:-
 # the attract demo ended by a button (on to the main menu)
-run verify_demo_button 900 -N verify -n 3500 -i 3100:A -i 3104:-
+run verify_demo_button 900 -N verify -n 4400 -i 3980:A -i 3984:-
 # 2. verify a unit on a hook (0E:BA38): on Cavern 1 the king moved onto the
 # hook is carried (0E:C630), and up lets go (play rarely gets there)
 run verify_hook 900 -N verify -l 5 -G -g 899 -e 1605:noenemies -e 1700:move:091D:1288:166 -e 1700:walk:091D:0 -i 1900:U -i 1910:- -n 2200
@@ -736,13 +732,11 @@ if [ "$mode" != "--quick" ]; then
     n=$(basename "$r" .inp)
     want=$(sed -n 's/^# wram //p' "$r"); got=$(sed -n 's/^wram //p' "$out/rec_$n.out")
     [ -n "$want" ] && [ "$want" = "$got" ] || { echo "recording $n: the replay didn't reach the recorded state ($want / $got)"; fail=1; }
-    if [ -x "$explore" ]; then
-      k=0; shards=$(rec_shards "$r")
-      while [ $k -lt $shards ]; do
-        [ "$(rc_of rec_verify_${n}_$k)" = 0 ] || { echo "recording $n: translated code differs from the original, or not all checked (see $out/rec_${n}_$k/verify.txt)"; fail=1; }
-        k=$((k + 1))
-      done
-    else echo "recording $n: verify skipped (no build/kaw-explore: it needs zlib)"; fi
+    [ "$(rc_of rec_verify_$n)" = 0 ] && grep -Eq "^verify: [0-9]+ calls checked, 0 with differences" "$out/rec_verify_$n.out" ||
+      { echo "recording $n: translated code differs from the original in verify mode (see $out/rec_verify_$n.out)"; fail=1; }
+    k=$(( $(sed -n 's/^polls //p' "$r") / 1000 ))
+    [ "$(grep -c "^poll " "$out/rec_verify_$n.out")" -ge "$k" ] && [ "$(grep "^poll " "$out/rec_verify_$n.out" | head -n "$k")" = "$(grep "^poll " "$out/rec_$n.out" | head -n "$k")" ] ||
+      { echo "recording $n: verify mode's timing or state differs from the original's (poll lines in $out/rec_verify_$n.out and rec_$n.out)"; fail=1; }
   done
   [ $fail = 0 ] && echo "recordings: OK"
   # 8.

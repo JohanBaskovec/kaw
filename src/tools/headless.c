@@ -78,6 +78,9 @@
  *                        the reads get there), "FRAME:BUTTONS" / "FRAME!COMMAND"
  *                        (by frame, as -i / -e); "polls N" (with -Q: stop
  *                        at the frame the reads get there, not at "frames")
+ *     -P STEP[:DIR]      with -I: every STEP joypad reads, print a WRAM hash
+ *                        as the joypad is latched (with DIR: save WRAM to
+ *                        DIR/pREADS.bin), to compare runs in different modes
  *     -Q                 with -I: stop when the game's joypad reads reach the
  *                        file's "polls" (the same point in the game with natives
  *                        on or off, whose frames differ)
@@ -115,8 +118,24 @@ typedef struct { int frame; uint16_t buttons; } Input;
 typedef struct { int frame; char cmd[96]; } FileCmd;
 /* -I's inputs by joypad reads: the buttons latched at read count `poll` */
 static Input *poll_in; static int npoll_in;
+static int poll_step; static const char *poll_dir; static uint32_t poll_next;   /* -P */
+/* -P: WRAM as the joypad is latched (the start of VBlank), the same instant
+ * of the game in every mode */
+static void poll_state(Snes *s, uint32_t poll) {
+  if (poll_step <= 0 || poll < poll_next) return;
+  const uint8_t *w = snes_wram(s);
+  uint64_t h = 0xcbf29ce484222325ull;
+  for (int k = 0; k < 0x20000; k++) { h ^= w[k]; h *= 0x100000001b3ull; }
+  printf("poll %u frame %llu wram %016llx\n", poll, (unsigned long long)snes_frame_count(s), (unsigned long long)h);
+  fflush(stdout);   /* (verify mode reports on stderr, to the same file in the regression) */
+  if (poll_dir) {
+    char pth[600]; snprintf(pth, sizeof pth, "%s/p%u.bin", poll_dir, poll);
+    FILE *pf = fopen(pth, "wb"); if (pf) { fwrite(w, 1, 0x20000, pf); fclose(pf); }
+  }
+  while (poll_next <= poll) poll_next += (uint32_t)poll_step;
+}
 static uint16_t poll_source(void *user, uint32_t poll) {
-  (void)user;
+  poll_state(user, poll);
   static int k; static uint16_t b;
   while (k < npoll_in && (uint32_t)poll_in[k].frame <= poll) b = poll_in[k++].buttons;
   return b;
@@ -261,6 +280,11 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "-b")) blood_shots = 1;
     else if (!strcmp(argv[i], "-V") && i + 1 < argc) mouse_view = (float)atof(argv[++i]);
     else if (!strcmp(argv[i], "-S")) state_hash = 1;
+    else if (!strcmp(argv[i], "-P") && i + 1 < argc) {
+      static char dir[512];
+      if (sscanf(argv[++i], "%d:%511s", &poll_step, dir) == 2) poll_dir = dir;
+      poll_next = (uint32_t)poll_step;
+    }
     else if (!strcmp(argv[i], "-O")) menus = 1;
     else if (!strcmp(argv[i], "-Y") && i + 1 < argc) save_dir = argv[++i];
     else if (!strcmp(argv[i], "-G")) getin = 1;
@@ -389,7 +413,7 @@ int main(int argc, char **argv) {
   if (wide) kaw_wide_set(s, wide);
   else if (nzooms || mouse_view > 0 || rts_from) kaw_wide_install(s);  /* zoom renders need the game layer (and rts.c hides the pointer through it) */
   if (nsandbox || input_file) kaw_sandbox_install(s, on_sandbox, NULL);   /* (-I: always, as kaw-explore) */
-  if (npoll_in) snes_set_pad_source(s, poll_source, NULL);
+  if (npoll_in) snes_set_pad_source(s, poll_source, s);
   if (level_path) {
     static KawLevel lv;
     FILE *f = fopen(level_path, "rb");
@@ -428,6 +452,10 @@ int main(int argc, char **argv) {
   uint16_t buttons = 0;
   double frame_credit = 0, sample_credit = 0;
   if (speed != 1.0) snes_set_audio_decoupled(s, true);
+  /* frames are numbered by the machine's frame count: a call that ran past
+   * VBlank (a verified routine that crosses it runs to its end) has run the
+   * next frame too, and that frame's inputs and commands follow it */
+  uint64_t frame_base = snes_frame_count(s);
   for (int fr = 1; fr <= frames; fr++) {
     if (speed != 1.0) {
       /* frames run in bursts of `speed` per simulated display refresh; audio
@@ -466,7 +494,7 @@ int main(int argc, char **argv) {
       bool paused = kaw_menu_screen(s) == KAW_SCREEN_PAUSE;
       if (kaw_in_level(s) && !paused && snes_wram(s)[0x96] == 15) {
         getin = 0; buttons = 0;
-        if (getin_at) fr = getin_at;      /* -g: the frames numbered from here */
+        if (getin_at) { fr = getin_at; frame_base = snes_frame_count(s) - (uint64_t)(fr - 1); }   /* -g: the frames numbered from here */
       }
       else buttons = (fr - 700) % 40 < 3 ? (paused ? SNES_PAD_A : SNES_PAD_START) : 0;
     }
@@ -496,7 +524,7 @@ int main(int argc, char **argv) {
       snes_set_mouse(s, 0, dx, dy, ((buttons & SNES_PAD_A) ? 1 : 0) | ((buttons & SNES_PAD_B) ? 2 : 0));
     }
     else snes_set_joypad(s, 0, buttons);
-    snes_run_frame(s);
+    if (snes_frame_count(s) - frame_base < (uint64_t)fr) snes_run_frame(s);
     int16_t buf[4096];
     int n;
     while ((n = snes_audio_read(s, buf, 2048)) > 0) if (audio) fwrite(buf, 4, n, audio);

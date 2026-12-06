@@ -33,11 +33,12 @@ then the output is cleaned up by hand into readable C.
 └──────────────────────────────────────────────────────────┘
 ```
 
-## Current implementation (milestone 2)
+## Current implementation
 
-The "game logic" layer is the original 65816 code, run by the core's
-interpreter, with translated C functions replacing routines one at a time
-(milestone 3, `docs/TRANSLATION.md`).
+The "game logic" layer is translated C (milestone 3, `docs/TRANSLATION.md`):
+in normal play no original instruction runs. The original 65816 code, run by
+the core's interpreter, is faithful mode, verify mode's reference, and what
+runs on paths no test has reached.
 
 | Piece | Status |
 |---|---|
@@ -69,11 +70,14 @@ numbers with the same inputs (gameplay frames are pixel-identical), and audio
 loudness/spectrum (`tools/compare/`). A frame-hash regression test
 (`tests/regress.sh`) guards against changes.
 
-For milestone 3, the interpreter itself becomes the reference: translated C
-functions run alongside the original code, both get the same inputs, and their
-RAM is compared every frame; the first difference points straight at a
-translation bug. Recorded input sessions become regression
-tests. This works only in faithful mode, so the faithful paths must always
+For milestone 3, the interpreter itself is the reference: in verify mode
+each translated function's original runs next to it from the same machine
+state, and the results (registers, all of memory, I/O) are compared at every
+call; the first difference points straight at a translation bug. The run
+continues from the original's result with the original's timing, so recorded
+input sessions replayed that way stay frame for frame on the original's run
+and are regression tests (`docs/TRANSLATION.md`, "Verification"). This works
+only because the interpreter is kept, so the faithful paths must always
 keep working.
 
 ## Renderers

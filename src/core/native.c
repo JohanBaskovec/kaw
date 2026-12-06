@@ -14,6 +14,7 @@
  */
 #include <setjmp.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,6 +51,7 @@ struct NativeTable {
    * interpreted code, from another native's run is verified on its own) */
   Snes *snap0[MAX_VERIFY_DEPTH], *snapA[MAX_VERIFY_DEPTH];
   struct DspState *dsp0[MAX_VERIFY_DEPTH], *dspA[MAX_VERIFY_DEPTH];
+  Snes *snapF; struct DspState *dspF;   /* the call run as the interpreter runs it (verify) */
   int depth;
   /* natives running now, innermost last: where to go if original code they
    * call unwinds past their frame (see call_original) */
@@ -71,6 +73,7 @@ void native_free(Snes *s) {
   if (!t) return;
   free(t->bits); free(t->nat); free(t->hooks);
   for (int i = 0; i < MAX_VERIFY_DEPTH; i++) { free(t->snap0[i]); free(t->snapA[i]); free(t->dsp0[i]); free(t->dspA[i]); }
+  free(t->snapF); free(t->dspF);
   free(t);
   s->natives = NULL;
 }
@@ -163,14 +166,23 @@ static void report(struct NativeTable *t, const char *fmt, ...) {
   t->report(t->report_user, buf);
 }
 
-/* ---- machine snapshots ---- */
+/* ---- machine snapshots ----
+ * Without the frame buffers (most of the machine's size): only the scheduler
+ * draws lines, and of the runs verify makes only the one it continues from
+ * has the scheduler, so the pictures it draws are the ones to keep. */
+#define FB_FROM offsetof(Snes, ppu.front_height)
+#define FB_TO (offsetof(Snes, ppu.front) + sizeof ((Snes *)0)->ppu.front)
+static void copy_machine(Snes *dst, const Snes *src) {
+  memcpy(dst, src, FB_FROM);
+  memcpy((char *)dst + FB_TO, (const char *)src + FB_TO, sizeof *dst - FB_TO);
+}
 static void save(Snes *s, Snes *dst, struct DspState *dsp_dst) {
-  memcpy(dst, s, sizeof *s);
+  copy_machine(dst, s);
   memcpy(dsp_dst, s->apu.dsp, dsp_state_size());
 }
 static void load(Snes *s, const Snes *src, const struct DspState *dsp_src) {
   struct DspState *dsp = s->apu.dsp;
-  memcpy(s, src, sizeof *s);
+  copy_machine(s, src);
   s->apu.dsp = dsp;
   memcpy(dsp, dsp_src, dsp_state_size());
 }
@@ -202,12 +214,39 @@ static bool at_end(const Snes *s, const CallEnd *e) {
   return false;
 }
 /* Interprets until the call has ended (bounded). */
-static bool run_to_end(Snes *s, const CallEnd *e) {
+static bool run_to_end_with(Snes *s, const CallEnd *e, void (*step)(Snes *)) {
   for (long k = 0; k < 200000000L; k++) {
     if (at_end(s, e)) return true;
-    cpu_step(s);
+    step(s);
   }
   return false;
+}
+static bool run_to_end(Snes *s, const CallEnd *e) { return run_to_end_with(s, e, cpu_step); }
+
+/* Interprets the call as snes_run_frame would, with the scheduler between
+ * instructions (line events, HDMA, VBlank, the joypad's auto-read) and
+ * interrupts taken when they come; for a call verified by instruction count,
+ * an interrupt handler's instructions don't count. */
+static bool run_faithful(Snes *s, const Native *n, const CallEnd *e) {
+  Cpu *c = &s->cpu;
+  if (!n->steps) {
+    snes_step(s);                            /* the first instruction (at the entry, not dispatched) */
+    return run_to_end_with(s, e, snes_step);
+  }
+  for (int k = 0; k < n->steps; ) {
+    uint8_t pb = c->pb; uint16_t pc = c->pc, sp = c->s;
+    bool irq = c->nmi_pending || (c->irq_line && !(c->p & FLAG_I));
+    snes_step(s);
+    if (irq && (c->pb != pb || c->pc != pc)) {   /* the handler: run it until it returns here */
+      for (long g = 0; !(c->s == sp && c->pb == pb && c->pc == pc); g++) {
+        if (g == 200000000L) return false;
+        snes_step(s);
+      }
+      continue;
+    }
+    k++;
+  }
+  return true;
 }
 
 /* Compares the original's result (a) with the native result (b). */
@@ -284,12 +323,33 @@ static void verify(Snes *s, Native *n) {
   }
   Snes *snap0 = t->snap0[d0], *snapA = t->snapA[d0];
   struct DspState *dsp0 = t->dsp0[d0], *dspA = t->dspA[d0];
-  bool nmi = s->cpu.nmi_pending;
-  s->cpu.nmi_pending = false;
   save(s, snap0, dsp0);
   uint16_t outer_low = s->sp_low, sp0 = s->cpu.s;
-
   CallEnd end = call_end(s, n);
+
+  /* Outside native code, the run continues from the call as the interpreter
+   * runs it (with the scheduler and interrupts, as in -N off), so a verified
+   * run keeps the original's timing frame for frame. The original is then run
+   * again without them (line events and NMIs held back, as native code holds
+   * them) for the comparison, which is what the native can match. Inside
+   * native code or another verified call (reached through original code a
+   * native calls or ends with),
+   * there's no scheduler, and that run is both. */
+  bool faithful = d0 == 0 && t->nrunning == 0;
+  uint16_t low_f = sp0;
+  if (faithful) {
+    if (!t->snapF) { t->snapF = malloc(sizeof(Snes)); t->dspF = malloc(dsp_state_size()); }
+    s->sp_low = sp0;
+    s->in_shadow = true;
+    if (!run_faithful(s, n, &end))
+      report(t, "%s (%06X): the original didn't return (with interrupts)", n->name, n->addr);
+    s->in_shadow = false;
+    low_f = s->sp_low;
+    save(s, t->snapF, t->dspF);
+    load(s, snap0, dsp0);
+  }
+  bool nmi = s->cpu.nmi_pending;
+  s->cpu.nmi_pending = false;
   s->sp_low = sp0;
   s->in_shadow = true;
   cpu_step(s);                              /* the first instruction (at the entry, not dispatched) */
@@ -326,9 +386,14 @@ static void verify(Snes *s, Native *n) {
   }
   /* continue from the original's result; an outer verified call's range
    * includes this one's pushes */
-  load(s, snapA, dspA);
+  if (faithful) {
+    load(s, t->snapF, t->dspF);
+    if (low_f < low) low = low_f;
+  } else {
+    load(s, snapA, dspA);
+    s->cpu.nmi_pending = s->cpu.nmi_pending || nmi;
+  }
   s->sp_low = low < outer_low ? low : outer_low;
-  s->cpu.nmi_pending = s->cpu.nmi_pending || nmi;
 }
 
 void nat_exec_hooks(Snes *s, uint32_t addr) {

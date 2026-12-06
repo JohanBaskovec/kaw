@@ -18,12 +18,15 @@ SNES ports) and the N64 "recomp" projects (static recompilation). See
 
 ## Current status
 
-**Milestone 3 (translation) in progress; widescreen and zoom done** (`docs/WIDESCREEN.md`);
+**Milestone 3 (translation) done**: normal play runs no original instruction, and verify mode checks
+every translated call along the recorded playthroughs, frame for frame against the original's timing;
+**widescreen and zoom done** (`docs/WIDESCREEN.md`);
 SNES Mouse support and mouse & keyboard (RTS-style) controls done (`docs/MOUSE.md`);
 in-game Options / Keys / pause menus done, with saves (6 slots and an autosave; `docs/MENUS.md`);
 level editor done, first version (main menu > Editor; `docs/EDITOR.md`).
 The whole game runs natively on desktop and web on our own SNES core. Translated C functions (`src/game/`)
-replace original routines one at a time; everything else is still interpreted.
+replace the original routines; the interpreter stays for faithful mode, as verify mode's
+reference, and for paths no test reaches.
 Process, verification and status: `docs/TRANSLATION.md`. Licence: **MIT** (code
 only, never game data).
 

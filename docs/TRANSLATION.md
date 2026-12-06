@@ -42,23 +42,41 @@ Modes (`snes_set_native_mode`, `kaw-headless -N`, `KAW_NATIVE=` in the front end
 In `verify` mode, at each call of a translated function the core:
 
 1. snapshots the whole machine;
-2. runs the original routine until it returns. Line events and NMIs are held
-   back, so the routine runs uninterrupted, just as native code does;
-3. restores the snapshot and runs the C function;
-4. compares CPU registers and flags (less what the function's flags say its
+2. runs the original routine until it returns as the interpreter runs it
+   (`-N off`): with the scheduler between instructions (line events, HDMA,
+   VBlank, the joypad's auto-read) and interrupts taken when they come. This
+   is the result the run continues from;
+3. restores the snapshot and runs the original again, with line events and
+   NMIs held back, so the routine runs uninterrupted, just as native code
+   does: this is the result the C function must match;
+4. restores the snapshot and runs the C function;
+5. compares CPU registers and flags (less what the function's flags say its
    callers never read: `SNES_NATIVE_FLAGS_DEAD` the flags, `_CV_DEAD` C and V,
    `_A_DEAD` A, `_AXY_DEAD` A, X, Y and the flags, `_C_ONLY` all of those but
    the carry, `_NZV_DEAD` N, Z and V), all of WRAM, VRAM, CGRAM, OAM, the WRAM port,
    VRAM address, APU ports, DMA and CPU I/O registers, and reports every
-   difference (first ones listed in detail);
-5. continues from the **original's** result, so verifying never changes how
-   the game plays.
+   difference (first ones listed in detail) between 3 and 4;
+6. continues from the **original's** result (2), so verifying never changes
+   how the game plays, nor when: a replay in verify mode is the same as in
+   `off` mode at every frame (WRAM as the joypad is latched, frame numbers),
+   while every translated call along it is checked. That is how the
+   recordings are checked (below).
+
+(Until step 2 was added, the original ran only without the scheduler, and
+the run continued from that: a routine that crossed VBlank took its NMI
+late, so a verify replay drifted from the original's timing, 37 frames by
+the first joypad read, and a recording's inputs landed elsewhere. The frame
+buffers aren't part of the snapshots: only step 2 draws lines, so its
+pictures are the ones to keep, and the snapshots are a third of the size,
+which made verify mode faster despite the extra run.)
 
 Verification nests: when a translated function runs original code that calls
 another translated function (the object dispatcher runs interpreted handlers
 that call `kaw_terrain`, for example), that inner call is verified on its own
 the same way, and the outer function continues from the inner original's
 result. So a difference is reported at the function where it starts.
+Inside native code (or another verified call) there's no scheduler, so
+there steps 2 and 3 are one run.
 
 Stack bytes pushed during the call, below the final stack pointer, aren't
 compared: they only hold stale pushes and return addresses that nothing
@@ -173,12 +191,35 @@ it with `-N on` to see what's left to translate.
 Native code takes no emulated CPU time (`nat_charge` exists for when that
 matters). So in `on` mode the game spends less time per frame on work and more
 idling until VBlank. Results are the same; only lag frames, where the original
-couldn't finish a frame's work in time, become rarer. Frame-exact comparisons
-with MAME and the frame-hash test use `off` mode.
+couldn't finish a frame's work in time, become rarer, and loading is
+quicker (40 to 50 frames sooner to level 1). So a recording made in one mode
+replays in the other by joypad reads (`pN:` lines), not by frames; its
+inputs then land at the same point of the game's logic, but the frames
+between differ, as on a faster console. Frame-exact comparisons with MAME
+and the frame-hash test use `off` mode, and translated code is checked frame
+for frame in `verify` mode, which keeps the original's timing (above):
+`tests/regress.sh` replays each recording in `tests/recordings/` in
+verify mode and compares it with the `off` replay every 1000 joypad reads
+(`kaw-headless -P 1000`: a WRAM hash as the joypad is latched).
+`kaw-headless` numbers frames by the machine's frame count, so a run's
+frame-numbered inputs and sandbox commands land on the same frames in
+verify and `off` mode (a verified call that crosses VBlank runs to its end
+inside one `snes_run_frame`, and the frame it ran into isn't run again).
 
 ## Status
 
-Gameplay profile (5 levels, frames 2000-6000, `profile.py` with DMA time
+**Milestone 3 is done (December 2026).** In normal play the interpreter
+steps no original instruction ("Toward no interpreter" below; the
+regression's CPU traces check it). No translation emulates registers any
+more ("Clean subsystems"). Every translated call along the recordings in
+`tests/recordings/` (209,499 frames: level 1, the training levels 2 to 6,
+training 6 to the first real level) is checked in verify mode, about 19
+million calls with no difference, on the original's timeline frame for frame
+("Verification", "Timing"). What's left is ongoing: paths no recording or
+test reaches (`kaw-explore -u`, forced paths), more recordings, readability.
+The history below is kept as it happened.
+
+Early gameplay profile (5 levels, frames 2000-6000, `profile.py` with DMA time
 counted apart): interpreted working CPU time went from 169.1 s (`-N off`) to
 11.4 s (`-N on`), i.e. **about 93% of the gameplay work now runs as native
 C**. DMA transfers (~8-9 s) are hardware time and stay as they are.

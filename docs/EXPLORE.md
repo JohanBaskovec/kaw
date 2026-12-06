@@ -145,10 +145,13 @@ verify mode, not only those that ran new code; `-t 0` skips exploring:
 `kaw-explore ROM -o DIR -I REC.inp -t 0 -a -v 1500` checks the translated
 code along a whole playthrough (exit code 3 on a difference, or when the
 `-v` budget ran out first). `-s K/N` checks only every Nth stretch
-(stretch number % N = K), so one recording's check can be split over CPUs:
-`tests/regress.sh` runs one shard per 30,000 frames. Recordings in
-`tests/recordings/` are part of `tests/regress.sh`: each must replay to its
-`# wram` hash and pass that check. `level1.inp`: level 1 played through by
+(stretch number % N = K), so one recording's check can be split over CPUs.
+Recordings in `tests/recordings/` are part of `tests/regress.sh`: each must
+replay to its `# wram` hash, and its replay in verify mode (`kaw-headless
+-N verify -I REC.inp -Q -P 1000`) must have no difference and be the same as
+the `off` replay every 1000 joypad reads (verify mode keeps the original's
+timing: `docs/TRANSLATION.md`, "Verification"); that checks every translated
+call along the whole recording, frame for frame. `level1.inp`: level 1 played through by
 hand, the "Well done" and password screens, the start of level 2 (11,503
 frames; 387 instructions the busy runs don't reach, 147 the first
 exploration rounds didn't either). `training2_6.inp`: the training levels 2 to 6

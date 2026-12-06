@@ -104,6 +104,12 @@ static void scheduler(Snes *s) {
   }
 }
 
+/* One instruction (or interrupt entry) and the line events it reaches. */
+void snes_step(Snes *s) {
+  cpu_step(s);
+  scheduler(s);
+}
+
 void snes_run_frame(Snes *s) {
   if (!s->rom) return;
   s->frame_done = false;
