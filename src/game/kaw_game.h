@@ -459,6 +459,7 @@ void kaw_hammer_top(Snes *s);         /* 0E:F834 */
 void kaw_hammer_drop(Snes *s);        /* 0E:F842 */
 void kaw_hammer_steam(Snes *s);       /* 0E:F866 */
 void kaw_hammer_spark(Snes *s);       /* 0E:FAEB */
+void kaw_hammer_hit(Snes *s);         /* 0E:FB20 */
 void kaw_boss21(Snes *s);             /* 0E:FE3B */
 void kaw_boss21_gun(Snes *s);         /* 0E:FEF9 */
 void kaw_home_in(Snes *s);            /* 0E:FF43 */

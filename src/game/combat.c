@@ -695,6 +695,21 @@ static bool pair_cec8(Regs *r) {
   return true;
 }
 
+/* 0E:CEDD: something meets type $1D (a Steam Hammer part): unless the
+ * other one has bit 0 of its state, or the part at $0779 is already
+ * smoking (handler 0E:FA7F), the part at $0787 sparks once (handler
+ * 0E:FB20) */
+static bool pair_cedd(Regs *r) {
+  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x001D);
+  if (f_z(r)) op_ldx(r, rd_dp(r, DP_COLL_B));
+  op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0001);
+  if (!f_z(r)) return true;
+  op_ldx(r, rd_abs(r, 0x0779, 0)); op_lda(r, rd_f(r, r->x, OBJ_HANDLER)); op_cmp(r, 0xFA7F);
+  if (f_z(r)) return true;
+  op_ldx(r, rd_abs(r, 0x0787, 0)); op_lda(r, 0xFB20); wr_f(r, r->x, OBJ_HANDLER, r->a);
+  return true;
+}
+
 /* 0E:CF02: something meets type $19 (made $7B): the other ($79) is
  * knocked down: handler 0E:F563, secondary handler 0E:877D, counter $40,
  * moving again, parts $1D2C, drawing $20, animation step 1 period 4, no
@@ -900,6 +915,7 @@ int kaw_pair_run(Regs *r, uint16_t h) {
     case 0xCD7C: done = pair_cd7c(r); break;
     case 0xCE6F: done = pair_ce6f(r); break;
     case 0xCEC8: done = pair_cec8(r); break;
+    case 0xCEDD: done = pair_cedd(r); break;
     case 0xCF02: done = pair_cf02(r); break;
     case 0xCF4D: done = pair_cf4d(r); break;
     case 0xCFEE: done = pair_cfee(r); break;

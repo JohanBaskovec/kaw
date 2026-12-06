@@ -87,5 +87,7 @@ option_digits option_digits_l12.inp 0 -
 restart       restart_l11.inp       0 -
 script_wait10 wait10_l21.inp        0 -
 spread        spread_l6.inp         0 -
+fall_bus      fall_bus_l13.inp      0 -
+hammer_hit    hammer_hit_l11.inp    0 -
 # no force: on level 12 a unit's waypoint offset (0E:A257) points past the ROM, read as open bus
 waypoint_bus  12  3000 0EA257

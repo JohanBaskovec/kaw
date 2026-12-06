@@ -254,6 +254,7 @@ void kaw_install_natives(Snes *s) {
     snes_set_native_jump(s, 0x0EF842, kaw_hammer_drop, "hammer_drop", SNES_NATIVE_AXY_DEAD, next2, 2);
     snes_set_native_jump(s, 0x0EF866, kaw_hammer_steam, "hammer_steam", SNES_NATIVE_AXY_DEAD, next2, 2);
     snes_set_native_jump(s, 0x0EFAEB, kaw_hammer_spark, "hammer_spark", SNES_NATIVE_AXY_DEAD, next, 1);
+    snes_set_native_jump(s, 0x0EFB20, kaw_hammer_hit, "hammer_hit", SNES_NATIVE_AXY_DEAD, next, 1);
     snes_set_native_jump(s, 0x0EFE3B, kaw_boss21, "boss21", SNES_NATIVE_AXY_DEAD, next, 1);
     snes_set_native_jump(s, 0x0EFEF9, kaw_boss21_gun, "boss21_gun", SNES_NATIVE_AXY_DEAD, next, 1);
     snes_set_native(s, 0x0EFF43, kaw_home_in, "home_in", SNES_NATIVE_RTS);

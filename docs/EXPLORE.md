@@ -255,6 +255,22 @@ Sounds screen is tested by pressing each button (`verify_menus_6`, the
 sandbox's `pointer` command), the others by their finds
 (`tests/forced/spell_above_l2.inp`, `pair_a0f6_l2.inp`).
 
+## Sixth round (December 2026)
+
+`KAW_SEED=600`, `-v 120 -u`: **877 finds checked, 3 with differences**, all
+on level 13 in the falling object's handler (`0E:890B`). An object in the
+map's last rows reads its "special tile taken" flag at `7F:670B` + its
+cell, which runs past bank `7F` into unmapped `80:6xxx`: open bus, the
+operand's bank byte `$7F`, so the tile counts as taken and the object falls
+on. The native read whatever the bus last held and stuck it to the tile
+instead; it now reads through `long_get`, as other table reads past their
+end do (`docs/TRANSLATION.md`). A replay from power-on drifts and misses
+it, so the test is the find itself, replayed by the explorer
+(`tests/forced/fall_bus_l13.inp`). `-u` also showed two blocks of level 11's
+Steam Hammer still original, now translated: the pair handler `0E:CEDD` (a
+part hit) and the spark it sets off once (`0E:FB20`), tested by their find
+(`tests/forced/hammer_hit_l11.inp`).
+
 ## Limits
 
 - Random input finds code; it doesn't judge whether the game behaves right.

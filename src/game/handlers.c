@@ -452,8 +452,7 @@ static void fall_stick(Snes *s, uint16_t o) {
   call_with(s, 0x8ACE, o, 0);
   uint16_t carry = s->cpu.p & 1;
   uint16_t cell = dp_get(s, 0x0E);
-  uint32_t taken = (0x7F670Bu + cell) & 0xFFFFFF;
-  nat_w16(s, taken, nat_r16(s, taken) | 0x2000);
+  nat_w16(s, (0x7F670Bu + cell) & 0xFFFFFF, long_get(s, 0x7F670B, cell) | 0x2000);
   obj_set(s, o, OBJ_TARGET, cell);
   obj_set(s, o, OBJ_COUNTER, 0x000F);
   obj_set(s, o, OBJ_PARTS, 0x09CB);
@@ -494,7 +493,9 @@ static void fall_hit(Snes *s, uint16_t o) {
  * stops it (bit 0/2: freed, or a burst first when bit 9), else it falls on
  * (bit 4) or picks its sprite ($10 = $E0-$E5) from its speed (the falling
  * cases and the bit 9 break never seen in play, forced). With bit 6 it
- * sticks to special tiles or breaks on solid ones. dp $0E = the cell, dp
+ * sticks to special tiles or breaks on solid ones (the map's last rows
+ * reach past 7F:670B + cell into unmapped 80:6xxx, open bus: taken; found
+ * by kaw-explore on level 13). dp $0E = the cell, dp
  * $0C = its map address. Leaves to 0E:877D or 0E:8778 (clean C, registers
  * dead at both). */
 void kaw_fall(Snes *s) {
@@ -518,7 +519,7 @@ void kaw_fall(Snes *s) {
   dp_set(s, 0x0C, at);
   uint16_t a = attr_of(s, wram_get(s, at));
   if (mv & 0x0040) {                                           /* 8A23 */
-    if ((a & 0x0800) && !(nat_r16(s, (0x7F670Bu + cell) & 0xFFFFFF) & 0x2000)) {
+    if ((a & 0x0800) && !(long_get(s, 0x7F670B, cell) & 0x2000)) {   /* past bank 7F: open bus */
       fall_stick(s, o);                                        /* a special tile not taken */
       goto next;
     }

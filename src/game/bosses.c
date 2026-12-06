@@ -463,6 +463,20 @@ void kaw_hammer_spark(Snes *s) {
   next(s);
 }
 
+/* 0E:FB20: a Steam Hammer part that was hit (0E:CEDD gives it this
+ * handler, once): a spark (0E:FB47) at -20, -8 moving (4, 2), then it does
+ * nothing more (handler 0E:877D) */
+void kaw_hammer_hit(Snes *s) {
+  uint16_t o = s->cpu.x;
+  dp_set(s, 0x45, (uint16_t)(obj_get(s, o, OBJ_X) - 0x14));
+  dp_set(s, 0x47, (uint16_t)(obj_get(s, o, OBJ_Y) - 8));
+  dp_set(s, 0x08, 0x0004);
+  dp_set(s, 0x0A, 0x0002);
+  nat_call_near(s, 0xFB47);
+  obj_set(s, dp_get(s, 0x59), OBJ_HANDLER, 0x877D);
+  next(s);
+}
+
 /* 0E:F7D5: every $200 frames, something spawned at the part's position
  * (0E:F7F0) */
 void kaw_hammer_spawner(Snes *s) {

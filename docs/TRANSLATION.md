@@ -675,7 +675,9 @@ make a register live. Table reads in plain C go through `long_get` (`kaw_mem.h`)
 an `lda table,x` whose index runs past the ROM reads open bus, the
 operand's bank byte, and the waypoints of level 12 do that
 (`tests/forced.txt`: `waypoint_bus`, no force needed; the 1,700-frame
-verify run of level 12 doesn't get there).
+verify run of level 12 doesn't get there), and so does a falling object
+(`0E:890B`) in level 13's last map rows, its cell past `7F:670B` reaching
+`80:6xxx` (`fall_bus`, a kaw-explore find).
 
 ```sh
 build/kaw-headless rom/kaw.sfc -l 5 -n 3000 -J work/handlers/5.txt   # handlers run (counts)
