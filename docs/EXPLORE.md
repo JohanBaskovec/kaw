@@ -143,7 +143,10 @@ and checks that the replays reach the same state.
 With `-a` (and `-v`), every 5-second stretch of the recording is checked in
 verify mode, not only those that ran new code; `-t 0` skips exploring:
 `kaw-explore ROM -o DIR -I REC.inp -t 0 -a -v 1500` checks the translated
-code along a whole playthrough (exit code 3 on a difference). Recordings in
+code along a whole playthrough (exit code 3 on a difference, or when the
+`-v` budget ran out first). `-s K/N` checks only every Nth stretch
+(stretch number % N = K), so one recording's check can be split over CPUs:
+`tests/regress.sh` runs one shard per 30,000 frames. Recordings in
 `tests/recordings/` are part of `tests/regress.sh`: each must replay to its
 `# wram` hash and pass that check. `level1.inp`: level 1 played through by
 hand, the "Well done" and password screens, the start of level 2 (11,503
@@ -152,8 +155,7 @@ exploration rounds didn't either). `training2_6.inp`: the training levels 2 to 6
 played through by hand, with their "Well done" screens (65,363 frames,
 13,857 different instructions of the original code run along it). `training6_world1.inp`:
 from training level 6 to the first level of the real world (132,633
-frames). The long ones take most of the regression's time: each 5-second
-stretch is verified.
+frames).
 
 ## Use
 

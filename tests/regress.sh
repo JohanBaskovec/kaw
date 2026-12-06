@@ -60,6 +60,8 @@ run_explore() {      # the same with kaw-explore
 }
 explore="$build/kaw-explore"
 rc_of() { cat "$out/$1.rc" 2>/dev/null || echo missing; }
+# a recording's verify shards: one per 30,000 frames (its "frames" line)
+rec_shards() { local f; f=$(sed -n 's/^frames //p' "$1"); echo $(( (${f:-0} + 29999) / 30000 )); }
 # a run's CPU trace (9: original code run with natives on), at most 100 lines
 tr() { echo "-t $out/$1.trace -T 100"; }
 
@@ -107,11 +109,15 @@ run frames 300 -N off -n 2400 $start $shots
 # the runs, longest first
 if [ "$mode" != "--quick" ]; then
   # 7. recordings
+  # (the verify of a long recording is split into shards of ~30,000 frames,
+  # kaw-explore -s K/N, run in parallel)
   for r in "$root"/tests/recordings/*.inp; do
-    n=$(basename "$r" .inp)
-    [ -x "$explore" ] && run_explore rec_verify_$n 7200 -o "$out/rec_$n" -I "$r" -t 0 -a -v 1500
-    run rec_$n 300 -N off -I "$r" -S
-    run noint_rec_$n 600 -N on -I "$r" $(tr noint_rec_$n)
+    n=$(basename "$r" .inp); k=0; shards=$(rec_shards "$r")
+    while [ -x "$explore" ] && [ $k -lt $shards ]; do
+      run_explore rec_verify_${n}_$k 4200 -o "$out/rec_${n}_$k" -I "$r" -t 0 -a -v 3000 -s $k/$shards; k=$((k + 1))
+    done
+    run rec_$n 900 -N off -I "$r" -S
+    run noint_rec_$n 900 -N on -I "$r" $(tr noint_rec_$n)
   done
   forced_runs
   # the attract demo (the title left alone): its input script played to its
@@ -731,7 +737,11 @@ if [ "$mode" != "--quick" ]; then
     want=$(sed -n 's/^# wram //p' "$r"); got=$(sed -n 's/^wram //p' "$out/rec_$n.out")
     [ -n "$want" ] && [ "$want" = "$got" ] || { echo "recording $n: the replay didn't reach the recorded state ($want / $got)"; fail=1; }
     if [ -x "$explore" ]; then
-      [ "$(rc_of rec_verify_$n)" = 0 ] || { echo "recording $n: translated code differs from the original, or not all checked (see $out/rec_$n/verify.txt)"; fail=1; }
+      k=0; shards=$(rec_shards "$r")
+      while [ $k -lt $shards ]; do
+        [ "$(rc_of rec_verify_${n}_$k)" = 0 ] || { echo "recording $n: translated code differs from the original, or not all checked (see $out/rec_${n}_$k/verify.txt)"; fail=1; }
+        k=$((k + 1))
+      done
     else echo "recording $n: verify skipped (no build/kaw-explore: it needs zlib)"; fi
   done
   [ $fail = 0 ] && echo "recordings: OK"

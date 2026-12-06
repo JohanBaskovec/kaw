@@ -95,6 +95,7 @@ static uint64_t total_mismatches(Snes *s) {
  * verify mode; the profile (which counts the original code verify runs too)
  * shows whether the new code was reached again */
 static int rec_states, verify_rec;       /* -I: the states along the recording; -a: check them all */
+static int shard_k, shard_n = 1;         /* -s K/N: only the states c with c % N == K (to split one check over CPUs) */
 static int verify_finds(Snes *s, double seconds, const char *path) {
   vlog = fopen(path, "w");
   if (!vlog) return 0;
@@ -107,6 +108,7 @@ static int verify_finds(Snes *s, double seconds, const char *path) {
   int checked = 0, bad = 0, all = 0, left = 0;
   for (int c = 1; c < ncells; c++) {
     if (!cells[c].newcode && !(verify_rec && c < rec_states)) continue;
+    if (c % shard_n != shard_k) continue;
     if (difftime(time(NULL), v0) >= seconds) { left++; continue; }
     const Cell *cc = &cells[c];
     int p = cc->parent;
@@ -362,7 +364,7 @@ static uint16_t random_buttons(int *hold, uint16_t b, bool start_ok) {
 }
 
 int main(int argc, char **argv) {
-  if (argc < 2) { fprintf(stderr, "usage: %s ROM -o DIR [-l LEVEL] [-t SECONDS] [-r SEED] [-b coverage.bin] [-c] [-v SECONDS] [-u] [-I recording.inp [-a]]\n", argv[0]); return 2; }
+  if (argc < 2) { fprintf(stderr, "usage: %s ROM -o DIR [-l LEVEL] [-t SECONDS] [-r SEED] [-b coverage.bin] [-c] [-v SECONDS] [-u] [-I recording.inp [-a] [-s K/N]]\n", argv[0]); return 2; }
   const char *out = NULL, *base_path = NULL, *rec_path = NULL;
   double seconds = 600, verify_seconds = 0;
   int cheats = 0, want_untranslated = 0;
@@ -376,6 +378,9 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "-v") && i + 1 < argc) verify_seconds = atof(argv[++i]);
     else if (!strcmp(argv[i], "-I") && i + 1 < argc) rec_path = argv[++i];
     else if (!strcmp(argv[i], "-a")) verify_rec = 1;
+    else if (!strcmp(argv[i], "-s") && i + 1 < argc) {
+      if (sscanf(argv[++i], "%d/%d", &shard_k, &shard_n) != 2 || shard_n < 1 || shard_k < 0 || shard_k >= shard_n) { fprintf(stderr, "-s K/N: 0 <= K < N\n"); return 2; }
+    }
     else if (!strcmp(argv[i], "-u")) want_untranslated = 1;
   }
   if (rec_path) {
