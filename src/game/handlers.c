@@ -32,13 +32,6 @@
 #define TURN        0xB38E   /* 0E:B38E: turn around */
 #define TILE_ADDR   0xAFB0   /* 0E:AFB0: Y = map address under the object (native) */
 
-/* lda $nn,x / sta $nn,x / stz $nn,x */
-static uint16_t lda_f(Regs *r, uint16_t off) { return op_lda(r, rd_f(r, r->x, off)); }
-static void sta_f(Regs *r, uint16_t off) { wr_f(r, r->x, off, r->a); }
-static void stz_f(Regs *r, uint16_t off) { wr_f(r, r->x, off, 0); }
-/* lda $nn,x ; and #m ; sta $nn,x */
-static void and_f(Regs *r, uint16_t off, uint16_t m) { lda_f(r, off); op_and(r, m); sta_f(r, off); }
-
 /* 0E:A549  Target is a marker ($8000/$FFFF in $08): when the unit is at the
  * marked spot ($E6/$E8), or off screen, it leaves (counted per type, 0E:A5C2
  * frees it): true. X = the unit when it stays. */
@@ -411,19 +404,18 @@ void kaw_turn_at_edge(Snes *s) {
 
 /* 0E:8D29  Position += velocity, 16.16 fixed point: y ($04:$06) += ($18:$1A),
  * then x ($00:$02) += ($14:$16). Flags from the last adc. */
-static void move(Regs *r) {
-  lda_f(r, OBJ_Y_FRAC); op_clc(r); op_adc(r, rd_f(r, r->x, OBJ_VY_FRAC)); sta_f(r, OBJ_Y_FRAC);
-  lda_f(r, OBJ_Y); op_adc(r, rd_f(r, r->x, OBJ_VY)); sta_f(r, OBJ_Y);
-  lda_f(r, OBJ_X_FRAC); op_clc(r); op_adc(r, rd_f(r, r->x, OBJ_VX_FRAC)); sta_f(r, OBJ_X_FRAC);
-  lda_f(r, OBJ_X); op_adc(r, rd_f(r, r->x, OBJ_VX)); sta_f(r, OBJ_X);
+static uint16_t move_exact(Snes *s, uint16_t o) {
+  obj_set(s, o, OBJ_Y_FRAC, nat_adc16(s, obj_get(s, o, OBJ_Y_FRAC), obj_get(s, o, OBJ_VY_FRAC), false));
+  obj_set(s, o, OBJ_Y, adc_carry(s, obj_get(s, o, OBJ_Y), obj_get(s, o, OBJ_VY)));
+  obj_set(s, o, OBJ_X_FRAC, nat_adc16(s, obj_get(s, o, OBJ_X_FRAC), obj_get(s, o, OBJ_VX_FRAC), false));
+  uint16_t x = adc_carry(s, obj_get(s, o, OBJ_X), obj_get(s, o, OBJ_VX));
+  obj_set(s, o, OBJ_X, x);
+  return x;
 }
 void kaw_move(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  move(r);
-  regs_leave(r);
+  s->cpu.a = move_exact(s, s->cpu.x);                          /* (A = the new x, flags of its adc) */
   nat_rts(s);
 }
-
 /* 0E:88BA  Flying object (state handler): move; freed (0E:8FF9) once outside
  * the map ($800 x $200 pixels) or inside a solid tile (attribute bits 0-2 of
  * the map word at 7E:2000 + its cell, rounded to the nearer one). dp $0E =
@@ -563,27 +555,32 @@ next:
  * fields $0E-$2E, $32-$3C and $08. Returns X = the new object, or $FFFF
  * when the pool is full. */
 void kaw_spawn(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  op_ldy(r, r->x);                                             /* txy */
-  op_push16(r, r->y);                                          /* phy */
-  jsr_keep(r, 0x8FCF);                                         /* allocate */
-  r->y = op_pull16(r);                                         /* ply */
-  op_cmp_v(r, r->x, 0xFFFF);
-  if (!f_z(r)) {
-    op_lda(r, r->x);                                           /* txa ; tyx ; tay */
-    op_ldx(r, r->y);
-    op_ldy(r, r->a);
-    static const uint8_t field[24] = {
-      0x0E, 0x10, 0x12, 0x14, 0x16, 0x18, 0x1A, 0x1C, 0x1E, 0x20, 0x22, 0x24,
-      0x26, 0x28, 0x2A, 0x2C, 0x2E, 0x32, 0x34, 0x36, 0x38, 0x3A, 0x3C, 0x08 };
-    for (int i = 0; i < 24; i++) {
-      r->a = rd_long(r, 0x049EA6 + 2 * i, r->x);
-      wr_abs(r, field[i], r->y, r->a);
-    }
-    nat_nz16(s, r->a);                                         /* (flags of the last lda) */
-    op_ldx(r, r->y);                                           /* tyx */
+  uint16_t tpl = s->cpu.x;
+  s->cpu.y = tpl;                                              /* txy (phy / ply around the call) */
+  nat_nz16(s, tpl);
+  nat_call_near(s, 0x8FCF);                                    /* allocate */
+  uint16_t o = s->cpu.x;
+  s->cpu.y = tpl;
+  if (o == 0xFFFF) {                                           /* the pool is full: A as 0E:8FCF */
+    nat_setp(s, FLAG_C, true);                                 /* leaves it, the flags of cpx #$FFFF */
+    nat_setp(s, FLAG_Z, true);
+    nat_setp(s, FLAG_N, false);
+    nat_rts(s);
+    return;
   }
-  regs_leave(r);
+  static const uint8_t field[24] = {
+    0x0E, 0x10, 0x12, 0x14, 0x16, 0x18, 0x1A, 0x1C, 0x1E, 0x20, 0x22, 0x24,
+    0x26, 0x28, 0x2A, 0x2C, 0x2E, 0x32, 0x34, 0x36, 0x38, 0x3A, 0x3C, 0x08 };
+  uint16_t v = 0;
+  for (int i = 0; i < 24; i++) {
+    v = long_get(s, 0x049EA6 + 2 * i, tpl);
+    db_set(s, (uint16_t)(field[i] + o), v);
+  }
+  s->cpu.a = v;                                                /* A = the last word, X = Y = the */
+  s->cpu.x = o;                                                /* object (tyx: N/Z from it), the */
+  s->cpu.y = o;                                                /* carry of cpx #$FFFF */
+  nat_nz16(s, o);
+  nat_setp(s, FLAG_C, false);
   nat_rts(s);
 }
 
@@ -676,52 +673,39 @@ static bool grid_arrive(Snes *s) {
 }
 
 void kaw_grid_walk(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  lda_f(r, OBJ_RECOVER);
-  if (f_n(r)) { uint16_t v = (uint16_t)(rd_f(r, r->x, OBJ_RECOVER) + 1); wr_f(r, r->x, OBJ_RECOVER, v); nat_nz16(s, v); }
-  lda_f(r, OBJ_COUNTDOWN);
-  if (!f_z(r)) {
-    uint16_t v = (uint16_t)(rd_f(r, r->x, OBJ_COUNTDOWN) - 1); wr_f(r, r->x, OBJ_COUNTDOWN, v); nat_nz16(s, v);
-    if (f_z(r)) { op_lda(r, 0x0030); sta_f(r, OBJ_DRAW); }
+  uint16_t o = s->cpu.x, v = obj_get(s, o, OBJ_RECOVER);
+  if (v & 0x8000) obj_set(s, o, OBJ_RECOVER, (uint16_t)(v + 1));
+  if ((v = obj_get(s, o, OBJ_COUNTDOWN))) {
+    obj_set(s, o, OBJ_COUNTDOWN, --v);
+    if (!v) obj_set(s, o, OBJ_DRAW, 0x0030);
   }
-  lda_f(r, OBJ_GOAL_X); op_cmp(r, rd_f(r, r->x, OBJ_X));               /* F2BB */
-  if (f_z(r)) {
-    lda_f(r, OBJ_GOAL_Y); op_cmp(r, rd_f(r, r->x, OBJ_Y));
-    if (f_z(r)) {                                                     /* arrived */
-      regs_leave(r);
-      if (!grid_arrive(s)) return;                                    /* (it returned) */
-      rr = regs_enter(s);
-    }
+  if (obj_get(s, o, OBJ_GOAL_X) == obj_get(s, o, OBJ_X) && obj_get(s, o, OBJ_GOAL_Y) == obj_get(s, o, OBJ_Y)) {   /* F2BB: arrived */
+    if (!grid_arrive(s)) return;                                 /* (it returned) */
+    o = s->cpu.x;
   }
-  and_f(r, OBJ_GOAL_X, 0xFFF8);                                       /* F2DD */
-  and_f(r, OBJ_GOAL_Y, 0xFFF8);
-  stz_f(r, OBJ_VX_FRAC); stz_f(r, OBJ_VY_FRAC);
-  /* (axis, speed field, other speed field, snap field, facing, direction) */
-  uint16_t speed = 0, other = 0, snap = 0, face = 0, dir = 0, v = 0;
-  lda_f(r, OBJ_GOAL_X); op_cmp(r, rd_f(r, r->x, OBJ_X));
-  if (!f_z(r)) {
-    bool right = f_c(r);
-    speed = 0x14; other = 0x18; snap = 0x04;
-    v = right ? 0x0002 : 0xFFFE; face = right ? 0x6A00 : 0x2A00; dir = right ? 1 : 2;
-  } else {
-    lda_f(r, OBJ_GOAL_Y); op_cmp(r, rd_f(r, r->x, OBJ_Y));              /* F32B */
-    if (!f_z(r)) {
-      bool down = f_c(r);
-      speed = 0x18; other = 0x14; snap = 0x00;
-      v = down ? 0x0002 : 0xFFFE; face = down ? 0x6A00 : 0x2A00; dir = down ? 3 : 4;
-    }
+  obj_and(s, o, OBJ_GOAL_X, 0xFFF8);                             /* F2DD */
+  obj_and(s, o, OBJ_GOAL_Y, 0xFFF8);
+  obj_set(s, o, OBJ_VX_FRAC, 0);
+  obj_set(s, o, OBJ_VY_FRAC, 0);
+  uint16_t gx = obj_get(s, o, OBJ_GOAL_X), x = obj_get(s, o, OBJ_X);
+  uint16_t gy = obj_get(s, o, OBJ_GOAL_Y), y = obj_get(s, o, OBJ_Y);
+  if (gx != x) {                                                 /* x first: speed, other speed, facing, snap */
+    bool right = gx >= x;
+    obj_set(s, o, OBJ_VX, right ? 0x0002 : 0xFFFE);
+    obj_set(s, o, OBJ_VY, 0);
+    obj_set(s, o, OBJ_ATTR, right ? 0x6A00 : 0x2A00);
+    obj_and(s, o, OBJ_Y, 0xFFF8);
+    obj_set(s, o, OBJ_COUNTER, right ? 1 : 2);
+  } else if (gy != y) {                                          /* F32B */
+    bool down = gy >= y;
+    obj_set(s, o, OBJ_VY, down ? 0x0002 : 0xFFFE);
+    obj_set(s, o, OBJ_VX, 0);
+    if (down) { obj_and(s, o, OBJ_X, 0xFFF8); obj_set(s, o, OBJ_ATTR, 0x6A00); }   /* (the original's order) */
+    else { obj_set(s, o, OBJ_ATTR, 0x2A00); obj_and(s, o, OBJ_X, 0xFFF8); }
+    obj_set(s, o, OBJ_COUNTER, down ? 3 : 4);
   }
-  if (speed) {
-    /* the stores in the original's order (x: speed, other, face, snap;
-     * y: speed, other, then face/snap swapped for down) */
-    op_lda(r, v); sta_f(r, speed);
-    stz_f(r, other);
-    if (speed == 0x18 && dir == 3) { and_f(r, snap, 0xFFF8); op_lda(r, face); sta_f(r, OBJ_ATTR); }
-    else { op_lda(r, face); sta_f(r, OBJ_ATTR); and_f(r, snap, 0xFFF8); }
-    op_lda(r, dir); sta_f(r, OBJ_COUNTER);
-  }
-  move(r);                                                      /* F365 */
-  regs_leave(r);
+  s->cpu.x = o;                                                  /* F365: it moves (A = the new x) */
+  s->cpu.a = move_exact(s, o);
   nat_rtl(s);
 }
 

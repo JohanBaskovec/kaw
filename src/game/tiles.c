@@ -89,53 +89,47 @@ void kaw_scroll_accumulators(Snes *s) {
  * at 7E:2000-9FFF whose tile number is in the range gets a 12-byte record at
  * dp $0200 + 12n (map address, tile, param+1, first tile, frames, frames),
  * at most $4F of them ($07A1 = count - 1). 04:CFBD animates them. */
+static void rec_set(Snes *s, uint16_t rec, uint16_t k, uint16_t v) { nat_w16(s, (uint16_t)(s->cpu.d + rec + k), v); }
 void kaw_find_animated_tiles(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
   Cpu *c = nat_cpu(s);
   c->p &= ~(FLAG_M | FLAG_X);                                  /* rep #$30 */
-  op_lda(r, rd_dp(r, DP_LEVEL)); op_lda(r, (uint16_t)(r->a - 1)); op_asl(r); op_tax(r);
-  op_lda(r, rd_long(r, 0x0BD7A8, r->x)); wr_dp(r, 0x45, r->a);
-  wr_abs(r, 0x07A1, 0, 0);
-  op_ldx(r, 0x0200); wr_dp(r, 0x0E, r->x);
-  op_ldx(r, 0x0200);
+  dp_set(s, 0x45, long_get(s, 0x0BD7A8, (uint16_t)((dp_get(s, DP_LEVEL) - 1) << 1)));
+  db_set(s, 0x07A1, 0);
+  dp_set(s, 0x0E, 0x0200);
   for (;;) {
-    op_ldx(r, rd_dp(r, 0x45));
-    op_lda(r, rd_long(r, 0x0BD7E8, r->x)); op_cmp(r, 0x0000);
-    if (f_z(r)) break;                                         /* end of the list */
-    wr_dp(r, 0x08, r->a);
-    op_lda(r, rd_long(r, 0x0BD7EA, r->x)); wr_dp(r, 0x0C, r->a);
-    uint16_t first = rd_dp(r, 0x08), last = rd_dp(r, 0x0C);
-    for (r->x = 0; r->x != 0x8000; r->x += 2) {
-      uint16_t tile = nat_wram16(s, 0x2000 + r->x) & 0x03FF;
-      wr_abs(r, 0x0114, 0, tile);
+    uint16_t list = dp_get(s, 0x45), first = long_get(s, 0x0BD7E8, list);
+    cmp_flags(s, first, 0);
+    if (!first) { c->a = 0; c->x = list; break; }            /* end of the list (A, X, flags as the original's) */
+    dp_set(s, 0x08, first);
+    uint16_t last = long_get(s, 0x0BD7EA, list);
+    dp_set(s, 0x0C, last);
+    for (uint16_t m = 0; m != 0x8000; m += 2) {
+      uint16_t tile = nat_wram16(s, 0x2000 + m) & 0x03FF;
+      db_set(s, 0x0114, tile);
       if (tile < first || (tile != first && tile > last)) continue;
       /* E630: record it */
-      op_push16(r, r->x);
-      op_txa(r); op_clc(r); op_adc(r, 0x2000);
-      uint16_t rec = rd_dp(r, 0x0E), list = rd_dp(r, 0x45);
-      wr_dp(r, rec + 0x00, r->a);
-      wr_dp(r, rec + 0x06, rd_long(r, 0x0BD7E8, list));
-      wr_dp(r, rec + 0x02, rd_abs(r, 0x0114, 0));
-      wr_dp(r, rec + 0x04, (uint16_t)(rd_long(r, 0x0BD7EC, list) + 1));
-      uint16_t frames = rd_long(r, 0x0BD7EE, list);
-      wr_dp(r, rec + 0x08, frames);
-      wr_dp(r, rec + 0x0A, frames);
-      op_lda(r, rd_abs(r, 0x07A1, 0)); op_cmp(r, 0x004E);
-      if (f_z(r)) {                                            /* full: plx ; rtl */
-        r->x = op_pull16(r);
-        regs_leave(r);
+      uint16_t at = nat_adc16(s, m, 0x2000, false), rec = dp_get(s, 0x0E);
+      list = dp_get(s, 0x45);
+      rec_set(s, rec, 0x00, at);
+      rec_set(s, rec, 0x06, long_get(s, 0x0BD7E8, list));
+      rec_set(s, rec, 0x02, db_get(s, 0x0114));
+      rec_set(s, rec, 0x04, (uint16_t)(long_get(s, 0x0BD7EC, list) + 1));
+      uint16_t frames = long_get(s, 0x0BD7EE, list);
+      rec_set(s, rec, 0x08, frames);
+      rec_set(s, rec, 0x0A, frames);
+      uint16_t n = db_get(s, 0x07A1);
+      if (n == 0x004E) {                                       /* full: plx ; rtl */
+        c->a = n; c->x = m;
+        nat_setp(s, FLAG_C, true);
+        nat_nz16(s, m);
         nat_rtl(s);
         return;
       }
-      uint16_t n = (uint16_t)(rd_abs(r, 0x07A1, 0) + 1);       /* inc $07a1 */
-      wr_abs(r, 0x07A1, 0, n); nat_nz16(s, n);
-      op_lda(r, rd_dp(r, 0x0E)); op_clc(r); op_adc(r, 0x000C); wr_dp(r, 0x0E, r->a);
-      r->x = op_pull16(r);
+      db_set(s, 0x07A1, (uint16_t)(n + 1));
+      dp_set(s, 0x0E, nat_adc16(s, dp_get(s, 0x0E), 0x000C, false));
     }
-    /* flags of the last cpx #$8000 don't survive: the next lda/adc set them */
-    op_lda(r, rd_dp(r, 0x45)); op_clc(r); op_adc(r, 0x0008); wr_dp(r, 0x45, r->a);
+    dp_set(s, 0x45, nat_adc16(s, dp_get(s, 0x45), 0x0008, false));
   }
-  regs_leave(r);
   nat_rtl(s);
 }
 

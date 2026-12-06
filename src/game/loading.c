@@ -317,24 +317,26 @@ void kaw_level_objects(Snes *s) {
   nat_nz16(s, 0);                                          /* (lda: 0, the end) */
   /* FDF8: the boss's script (7E:0791..0797) from the table at 08:EABD (8
    * bytes an entry: level, step, start, step reader; ended by 0) */
-  Regs rr = regs_enter(s), *r = &rr;
-  op_lda(r, 0xFFFF); wr_abs(r, 0x078F, 0, r->a);
-  op_lda(r, 0x0000); nat_w16(s, 0x00079B, r->a);
-  op_ldx(r, 0x0000);
+  db_set(s, 0x078F, 0xFFFF);
+  nat_w16(s, 0x00079B, 0);
+  uint16_t i = 0, a;
   for (;;) {
-    op_lda(r, rd_long(r, 0x08EABD, r->x));
-    if (f_z(r)) break;
-    op_cmp(r, rd_dp(r, DP_LEVEL));
-    if (f_z(r)) {
-      op_lda(r, rd_long(r, 0x08EABF, r->x)); wr_abs(r, 0x0795, 0, r->a);
-      op_lda(r, rd_long(r, 0x08EAC1, r->x)); wr_abs(r, 0x0793, 0, r->a);
-      op_sec(r); op_sbc(r, rd_abs(r, 0x0795, 0)); wr_abs(r, 0x0791, 0, r->a);
-      op_lda(r, rd_long(r, 0x08EAC3, r->x)); wr_abs(r, 0x0797, 0, r->a);
+    a = long_get(s, 0x08EABD, i);
+    nat_nz16(s, a);
+    if (!a) break;                                           /* (A = 0, X = the end, as the original) */
+    if (a == dp_get(s, DP_LEVEL)) {
+      db_set(s, 0x0795, long_get(s, 0x08EABF, i));
+      db_set(s, 0x0793, long_get(s, 0x08EAC1, i));
+      db_set(s, 0x0791, nat_adc16(s, db_get(s, 0x0793), (uint16_t)~db_get(s, 0x0795), true));   /* sec ; sbc */
+      a = long_get(s, 0x08EAC3, i);
+      db_set(s, 0x0797, a);
+      nat_nz16(s, a);
       break;
     }
-    op_txa(r); op_clc(r); op_adc(r, 0x0008); op_tax(r);
+    i = nat_adc16(s, i, 0x0008, false);                      /* txa ; clc ; adc #8 ; tax */
   }
-  regs_leave(r);
+  c->a = a;
+  c->x = i;
   nat_rts(s);
 }
 
@@ -1086,42 +1088,23 @@ void kaw_level_palette(Snes *s) {
  * from 02:FEB9, or when its bit in 7F:6559 is set (level 8) $240 bytes from
  * 04:8706 + the same offset (0D:EFE8) */
 void kaw_unit_blocks_init(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  r->s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                /* rep #$30 */
-  op_lda(r, 0x0001); op_ldx(r, 0x0004); op_ldy(r, 0x0000);
-  do {
-    op_push16(r, r->y);                                      /* phy */
-    wr_dp(r, 0x0A, r->x);
-    wr_dp(r, 0x08, r->a);
-    op_lda(r, nat_r16(s, 0x7F6559)); op_and(r, rd_dp(r, 0x08));
-    if (!f_z(r)) {                                           /* 0D:EFE8 */
-      op_lda(r, rd_long(r, 0x00F59A, r->x)); op_tax(r); op_tay(r);
-      wr_dp(r, 0x2B, 0);
-      do {                                                   /* ($120 words: $240 bytes) */
-        op_lda(r, rd_long(r, 0x048706, r->y));
-        nat_set_wram16(s, 0x1E70Bu + r->x, r->a);
-        r->x = (uint16_t)(r->x + 2); r->y = (uint16_t)(r->y + 2);
-        wr_dp(r, 0x2B, (uint16_t)(rd_dp(r, 0x2B) + 1));
-        op_lda(r, rd_dp(r, 0x2B)); op_cmp(r, 0x0120);
-      } while (!f_z(r));
-    } else {
-      op_lda(r, rd_long(r, 0x00F59A, r->x)); op_tax(r);     /* 0D:EFCB */
-      for (op_ldy(r, 0); ; ) {
-        op_lda(r, rd_long(r, 0x02FEB9, r->y));
-        nat_set_wram16(s, 0x1E70Bu + r->x, r->a);
-        r->x = (uint16_t)(r->x + 2); r->y = (uint16_t)(r->y + 2);
-        op_cmp_v(r, r->y, 0x0120);
-        if (f_z(r)) break;
+  s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
+  for (uint16_t n = 0, bit = 1, x = 4; n < 4; n++, bit <<= 1, x += 2) {
+    dp_set(s, 0x0A, x);
+    dp_set(s, 0x08, bit);
+    uint16_t off = long_get(s, 0x00F59A, x);
+    if (nat_r16(s, 0x7F6559) & bit) {                        /* 0D:EFE8: $120 words */
+      for (uint16_t k = 0; k < 0x0120; k++) {
+        uint16_t at = (uint16_t)(off + 2 * k);
+        nat_set_wram16(s, 0x1E70Bu + at, long_get(s, 0x048706, at));
+        dp_set(s, 0x2B, (uint16_t)(k + 1));
       }
+    } else {                                                 /* 0D:EFCB: $120 bytes */
+      for (uint16_t y = 0; y != 0x0120; y += 2)
+        nat_set_wram16(s, 0x1E70Bu + (uint16_t)(off + y), long_get(s, 0x02FEB9, y));
     }
-    op_ldx(r, rd_dp(r, 0x0A)); r->x = (uint16_t)(r->x + 2);
-    op_lda(r, rd_dp(r, 0x08)); nat_setp(s, FLAG_C, r->a & 0x8000); op_lda(r, (uint16_t)(r->a << 1));
-    op_ldy(r, op_pull16(r));                                 /* ply */
-    r->y = (uint16_t)(r->y + 1);
-    op_cmp_v(r, r->y, 0x0004);
-  } while (!f_z(r));
-  regs_leave(r);
-  nat_rtl(s);
+  }
+  nat_rtl(s);                                                /* (its one caller, 0E:94F9, reads no register) */
 }
 
 /* 04:B75A (jsr, a screen script step): calls the routine at the step's
@@ -1268,21 +1251,16 @@ void kaw_screen_return(Snes *s) {
  * level's offset (03:F81E + 2 x (level - 1)) to 7F:FF21 */
 enum { FF21_START = 160, FF21_PASS = 278, FF21_LAST = 272, FF21_RTL = 44 };
 void kaw_level_words_ff21(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  op_lda(r, rd_dp(r, 0xFE)); r->a = (uint16_t)((r->a - 1) << 1); op_tax(r);
-  op_lda(r, rd_long(r, 0x03F81E, r->x)); op_tax(r);
-  op_ldy(r, 0);
+  uint16_t x = long_get(s, 0x03F81E, (uint16_t)((dp_get(s, 0xFE) - 1) << 1)), y = 0, a = 0;
   do {
-    op_lda(r, rd_long(r, 0x0BA742, r->x));
-    op_push16(r, r->x);                                      /* phx : tyx */
-    nat_set_wram16(s, 0x1FF21u + r->y, r->a);
-    op_pull16(r);                                            /* plx */
-    r->x = (uint16_t)(r->x + 2); r->y = (uint16_t)(r->y + 2);
-    op_cmp_v(r, r->y, 0x0014);
-    nat_charge(s, f_z(r) ? FF21_LAST : FF21_PASS);
-  } while (!f_z(r));
+    a = long_get(s, 0x0BA742, x);
+    nat_set_wram16(s, 0x1FF21u + y, a);
+    x += 2; y += 2;
+    nat_charge(s, y == 0x0014 ? FF21_LAST : FF21_PASS);
+  } while (y != 0x0014);
   nat_charge(s, FF21_START + FF21_RTL);
-  regs_leave(r);
+  s->cpu.a = a; s->cpu.x = x; s->cpu.y = y;                  /* (and the flags of cpy #$14) */
+  cmp_flags(s, y, 0x0014);
   nat_rtl(s);
 }
 
@@ -1291,24 +1269,21 @@ void kaw_level_words_ff21(Snes *s) {
  * the last 296; php, rep, ldy, ldx 92; plp, rts 70). */
 enum { COPY45_START = 92, COPY45_PASS = 302, COPY45_LAST = 296, COPY45_END = 70 };
 void kaw_copy_long_45(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
   nat_push8(s, s->cpu.p);                                    /* php */
   s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
-  uint16_t n = rd_dp(r, 0x45);
+  uint16_t n = dp_get(s, 0x45);
   if (n & 1) { s->cpu.pc = 0xF76A; return; }                 /* (original) */
-  uint32_t src = rd_dp(r, 0x08) | (uint32_t)(rd_dp(r, 0x0A) & 0xFF) << 16;
-  uint32_t dst = rd_dp(r, 0x0C) | (uint32_t)(rd_dp(r, 0x0E) & 0xFF) << 16;
-  r->x = 0; r->y = 0;
+  uint32_t src = dp_get(s, 0x08) | (uint32_t)(dp_get(s, 0x0A) & 0xFF) << 16;
+  uint32_t dst = dp_get(s, 0x0C) | (uint32_t)(dp_get(s, 0x0E) & 0xFF) << 16;
+  uint16_t i = 0, a = 0;
   do {
-    r->a = nat_r16(s, (src + r->y) & 0xFFFFFF);
-    op_push16(r, r->y);                                      /* phy : txy */
-    nat_w16(s, (dst + r->x) & 0xFFFFFF, r->a);
-    op_pull16(r);                                            /* ply */
-    r->x = (uint16_t)(r->x + 2); r->y = (uint16_t)(r->y + 2);
-    nat_charge(s, r->x != n ? COPY45_PASS : COPY45_LAST);
-  } while (r->x != n);
+    a = nat_r16(s, (src + i) & 0xFFFFFF);
+    nat_w16(s, (dst + i) & 0xFFFFFF, a);
+    i += 2;
+    nat_charge(s, i != n ? COPY45_PASS : COPY45_LAST);
+  } while (i != n);
   nat_charge(s, COPY45_START + COPY45_END);
-  regs_leave(r);
+  s->cpu.a = a; s->cpu.x = i; s->cpu.y = i;
   s->cpu.p = nat_pull8(s);                                   /* plp */
   nat_rts(s);
 }
@@ -1317,28 +1292,31 @@ void kaw_copy_long_45(Snes *s) {
  * text (0E:E75B), then draws the text whose pointer is 0B:81FA + 4 x
  * (level - 1) at 2, 2 (0E:E839) */
 void kaw_level_title(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
   s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
-  jsl_keep(r, 0x0EE75B);
-  op_lda(r, rd_dp(r, 0xFE)); r->a = (uint16_t)(r->a - 1);
-  nat_setp(s, FLAG_C, r->a & 0x4000);                        /* (asl : asl) */
-  r->a = (uint16_t)(r->a << 2); op_tax(r);
-  wr_dp(r, 0x0C, op_lda(r, rd_long(r, 0x0B81FA, r->x)));
-  wr_dp(r, 0x0E, op_lda(r, rd_long(r, 0x0B81FC, r->x)));
-  op_lda(r, 0x0002); wr_dp(r, 0x08, r->a); wr_dp(r, 0x0A, r->a);
-  jsl_keep(r, 0x0EE839);
-  regs_leave(r);
+  nat_call_long(s, 0x0EE75B);                                /* the text cleared */
+  uint16_t k = (uint16_t)(dp_get(s, 0xFE) - 1);
+  nat_setp(s, FLAG_C, k & 0x4000);                           /* (asl : asl) */
+  k = (uint16_t)(k << 2);
+  dp_set(s, 0x0C, long_get(s, 0x0B81FA, k));
+  dp_set(s, 0x0E, long_get(s, 0x0B81FC, k));
+  dp_set(s, 0x08, 0x0002);
+  dp_set(s, 0x0A, 0x0002);
+  s->cpu.x = k;                                              /* (what 0E:E839 may pass through) */
+  a_set(s, 0x0002);
+  nat_call_long(s, 0x0EE839);                                /* the title at 2, 2 */
   nat_rtl(s);
 }
 
 /* 0E:EF68 (jsl, a menu item): the object in 7F:65F7 at 7F:65F1 - 12,
  * 7F:65F3 + 4 (the menu pointer beside the item) */
 void kaw_menu_pointer_place(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  op_ldx(r, wram_get(s, W7F(0x65F7)));
-  op_lda(r, wram_get(s, W7F(0x65F1))); op_sec(r); op_sbc(r, 0x000C); wr_f(r, r->x, OBJ_X, r->a);
-  op_lda(r, wram_get(s, W7F(0x65F3))); op_clc(r); op_adc(r, 0x0004); wr_f(r, r->x, OBJ_Y, r->a);
-  regs_leave(r); nat_rtl(s);
+  uint16_t o = wram_get(s, W7F(0x65F7));
+  obj_set(s, o, OBJ_X, nat_adc16(s, wram_get(s, W7F(0x65F1)), (uint16_t)~0x000C, true));   /* sec ; sbc #12 */
+  uint16_t y = nat_adc16(s, wram_get(s, W7F(0x65F3)), 0x0004, false);
+  obj_set(s, o, OBJ_Y, y);
+  s->cpu.x = o;                                              /* (A, X and the adc's flags as the */
+  s->cpu.a = y;                                              /* original leaves them) */
+  nat_rtl(s);
 }
 
 /* 04:D5E5 (jsl): when 7F:65EB is set, command 4 to the sound

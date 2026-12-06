@@ -155,8 +155,9 @@ it with `-N on` to see what's left to translate.
 1. Read the routine and its callers in `work/dis/` (`tools/analysis/kawdis.py`).
    Note the M/X flags at entry, how it returns, and which registers and flags
    the callers use afterwards.
-2. Translate it **literally first**: same memory, same final register values,
-   same side effects (including odd ones, like a 16-bit store that clobbers the
+2. Translate it **literally first**: same memory, same final register values
+   (set from the values the original last loaded, compared or added: `a_set`,
+   `x_set`, `cmp_flags`, `nat_adc16`, in `kaw_util.h`), same side effects (including odd ones, like a 16-bit store that clobbers the
    next byte). Track the carry where results depend on it. Comment each block
    with the original address.
 3. Register it in `kaw_game.c` with `SNES_NATIVE_RTL` or `SNES_NATIVE_RTS`.
@@ -755,6 +756,26 @@ pieces (`0E:B673`, `B01E`, `B033`, `D3B4`, `B1E2`, `9EB1`). DB-relative
 words (`lda $0114`) are `db_get` / `db_set`. As before, natives-on runs
 of the old and new builds were compared after 6,000 frames of random play
 on eight levels.
+
+**No register mirror is left.** The fourth and fifth batches took the rest
+off the `Regs` mirror (the struct and its `op_*` instructions are gone
+from `kaw_util.h`): the SNES Mouse in levels, the tiles, the VBlank
+uploads, the handlers, the main loop and loading, the bosses' routines,
+the script engine (`script.c`: every opcode, the menu loop, the tally and
+the score boxes), the level setup (`levelsetup.c`), the units
+(`units.c`) and the rest of the actions (the dispatch, the builders'
+actions and their routines, the archers, the king, the spells). Each still
+ends with A, X, Y and the flags as the original leaves them where callers
+may read them, worked out from the original's last instructions (as
+above; `x_set` for an `ldx` / `tax` / `plx`, `dbx_get` / `dbx_set` for an
+`lda abs,y` through DB, which carries into the next bank, and
+`long_get` for an `lda long,x`). A loop keeps the C and V of its last
+`adc` by writing its step with `nat_adc16`. Pushes are dropped where only
+natives run before the pull; the ones the original uses as return
+addresses (`0E:932E`'s chosen action, returning to the `rtl` at `9331`; the joypad
+calls, the king's spell) are kept. Routines whose callers are known to
+read nothing (the bosses' script actions, the game and menu setup) are
+plain C with `SNES_NATIVE_AXY_DEAD`.
 
 ```sh
 build/kaw-headless rom/kaw.sfc -l 5 -n 3000 -J work/handlers/5.txt   # handlers run (counts)

@@ -47,43 +47,39 @@ void kaw_select_next_unit(Snes *s) {
  * 11), by |dx| + |dy| (a negative difference complemented, not negated);
  * none: the king (00:00E4). */
 void kaw_nearest_unit(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  op_lda(r, 0x7FFF); wr_dp(r, 0x08, r->a);
-  op_lda(r, 0xFFFF); wr_dp(r, 0x0A, r->a);
-  op_ldx(r, rd_dp(r, DP_LEADER)); op_cmp_v(r, r->x, rd_dp(r, 0x59));
-  if (f_z(r)) {
-    op_lda(r, rd_f(r, r->x, OBJ_X)); wr_dp(r, 0x2B, r->a);
-    op_lda(r, rd_f(r, r->x, OBJ_Y)); wr_dp(r, 0x2F, r->a);
-    op_ldy(r, 0x0024);
-    do {
-      op_lda(r, rd_abs(r, W_UNIT_GROUPS, r->y));
-      if (!f_n(r)) {
-        op_tax(r); op_lda(r, rd_f(r, r->x, OBJ_TARGET));
-        bool free = f_z(r);
-        if (!free) { op_cmp(r, 0xFEFE); free = f_z(r); }
-        if (!free) { op_cmp(r, 0xFFFF); free = f_z(r); }
-        if (free) op_cmp_v(r, r->x, rd_dp(r, DP_LEADER));
-        if (free && !f_z(r)) {
-          op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x0800);
-          if (f_z(r)) {
-            op_lda(r, rd_f(r, r->x, OBJ_X)); op_sec(r); op_sbc(r, rd_dp(r, 0x2B));
-            if (f_n(r)) op_eor(r, 0xFFFF);
-            wr_dp(r, 0x0C, r->a);
-            op_lda(r, rd_f(r, r->x, OBJ_Y)); op_sec(r); op_sbc(r, rd_dp(r, 0x2F));
-            if (f_n(r)) op_eor(r, 0xFFFF);
-            op_clc(r); op_adc(r, rd_dp(r, 0x0C));
-            op_cmp(r, rd_dp(r, 0x08));
-            if (!f_c(r)) { wr_dp(r, 0x08, r->a); wr_dp(r, 0x0A, r->x); }
-          }
-        }
-      }
-      op_ldy(r, (uint16_t)(r->y - 1)); op_ldy(r, (uint16_t)(r->y - 1));   /* dey ; dey */
-    } while (!f_n(r));
-    op_ldx(r, rd_dp(r, 0x0A)); op_cmp_v(r, r->x, 0xFFFF);
-    if (f_z(r)) { op_lda(r, nat_r16(s, 0x0000E4)); op_tax(r); }
-    wr_dp(r, DP_LEADER, r->x);
+  dp_set(s, 0x08, 0x7FFF);                                   /* the best distance */
+  dp_set(s, 0x0A, 0xFFFF);                                   /* the best unit */
+  uint16_t leader = dp_get(s, DP_LEADER), a = 0xFFFF;
+  if (leader != dp_get(s, 0x59)) {                           /* (A, X, Y and the flags as the */
+    s->cpu.a = a;                                            /* original leaves them) */
+    s->cpu.x = leader;
+    cmp_flags(s, leader, dp_get(s, 0x59));
+    nat_rtl(s);
+    return;
   }
-  regs_leave(r);
+  dp_set(s, 0x2B, obj_get(s, leader, OBJ_X));
+  dp_set(s, 0x2F, obj_get(s, leader, OBJ_Y));
+  for (uint16_t y = 0x0024; !(y & 0x8000); y -= 2) {
+    uint16_t u = a = db_get(s, (uint16_t)(W_UNIT_GROUPS + y));
+    if (u & 0x8000) continue;
+    a = obj_get(s, u, OBJ_TARGET);
+    if ((a && a != 0xFEFE && a != 0xFFFF) || u == dp_get(s, DP_LEADER)) continue;   /* has a target, or the leader */
+    if ((a = obj_get(s, u, OBJ_MOVE) & 0x0800)) continue;   /* leaving */
+    uint16_t dx = nat_adc16(s, obj_get(s, u, OBJ_X), (uint16_t)~dp_get(s, 0x2B), true);   /* sec ; sbc */
+    if (dx & 0x8000) dx ^= 0xFFFF;                           /* (complemented, not negated) */
+    dp_set(s, 0x0C, dx);
+    uint16_t dy = nat_adc16(s, obj_get(s, u, OBJ_Y), (uint16_t)~dp_get(s, 0x2F), true);
+    if (dy & 0x8000) dy ^= 0xFFFF;
+    a = nat_adc16(s, dy, dp_get(s, 0x0C), false);            /* (its V goes on) */
+    if (a < dp_get(s, 0x08)) { dp_set(s, 0x08, a); dp_set(s, 0x0A, u); }
+  }
+  uint16_t x = dp_get(s, 0x0A);
+  cmp_flags(s, x, 0xFFFF);
+  if (x == 0xFFFF) { x = a = nat_r16(s, 0x0000E4); nat_nz16(s, x); }   /* none: the king */
+  dp_set(s, DP_LEADER, x);
+  s->cpu.a = a;
+  s->cpu.x = x;
+  s->cpu.y = 0xFFFE;
   nat_rtl(s);
 }
 
@@ -795,35 +791,33 @@ void kaw_text_upload_later(Snes *s) {
  * 7F:FF35 (every second byte) as characters ('0' + it, at 7F:642D) at column
  * 20, rows 6, 8, 10, 12, 16, 18 (0E:E839), then the upload (0E:E897) */
 static void option_digits(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  op_lda(r, 0x0000); wr_dp(r, 0x2F, r->a);
-  op_ldx(r, 0x0000);
+  uint16_t x = 0, a = 0;
+  dp_set(s, 0x2F, 0);                                        /* the row offset */
   do {
-    wr_dp(r, 0x59, r->x);
-    uint8_t lo = (uint8_t)(r->x << 1);                       /* sep #$20 : txa : asl a : tax */
-    r->a = (uint16_t)((r->a & 0xFF00) | lo);
-    op_ldx(r, r->a);
-    uint8_t ch = (uint8_t)(nat_r8(s, (0x7FFF35u + r->x) & 0xFFFFFF) + 0x30);   /* lda : clc : adc #$30 */
-    { uint8_t m = (uint8_t)(ch - 0x30); bool v = (~(m ^ 0x30) & (m ^ ch) & 0x80) != 0;
-      nat_setp(s, FLAG_C, m + 0x30 > 0xFF); nat_setp(s, FLAG_V, v); }
+    dp_set(s, 0x59, x);
+    uint16_t at = (uint16_t)((a & 0xFF00) | (uint8_t)(x << 1));   /* sep #$20 : txa : asl a : tax (B kept) */
+    uint8_t d = nat_r8(s, (0x7FFF35u + at) & 0xFFFFFF), ch = (uint8_t)(d + 0x30);   /* lda : clc : adc #$30 */
+    nat_setp(s, FLAG_C, d + 0x30 > 0xFF);
+    nat_setp(s, FLAG_V, ~(d ^ 0x30) & (d ^ ch) & 0x80);
     nat_w8(s, 0x7F642D, ch);
-    r->a = (uint16_t)(r->a & 0xFF00); nat_nz8(s, 0);
     nat_w8(s, 0x7F642E, 0);
-    op_lda(r, 0x0014); wr_dp(r, 0x08, r->a);
-    op_lda(r, 0x0006); op_clc(r); op_adc(r, rd_dp(r, 0x2F)); wr_dp(r, 0x0A, r->a);
-    op_lda(r, 0x642D); wr_dp(r, 0x0C, r->a);
-    op_lda(r, 0x007F); wr_dp(r, 0x0E, r->a);
-    jsl_keep(r, 0x0EE839);
-    op_ldx(r, rd_dp(r, 0x59));
-    do {
-      op_lda(r, rd_dp(r, 0x2F)); op_clc(r); op_adc(r, 0x0002); wr_dp(r, 0x2F, r->a);
-      op_ldx(r, (uint16_t)(r->x + 1));
-      op_cmp_v(r, r->x, 0x0004);
-    } while (f_z(r));
-    op_cmp_v(r, r->x, 0x0007);
-  } while (!f_z(r));
-  jsl_keep(r, 0x0EE897);
-  regs_leave(r);
+    dp_set(s, 0x08, 0x0014);                                 /* column 20, row 6 + the offset */
+    dp_set(s, 0x0A, nat_adc16(s, 0x0006, dp_get(s, 0x2F), false));
+    dp_set(s, 0x0C, 0x642D);
+    dp_set(s, 0x0E, 0x007F);
+    s->cpu.a = 0x007F;
+    nat_call_long(s, 0x0EE839);                              /* the text */
+    x = dp_get(s, 0x59);
+    do {                                                     /* the next row (digit 4 skipped) */
+      a = nat_adc16(s, dp_get(s, 0x2F), 0x0002, false);
+      dp_set(s, 0x2F, a);
+      x++;
+    } while (x == 4);
+  } while (x != 7);
+  s->cpu.a = a;                                              /* (what 0E:E897 passes through as the */
+  s->cpu.x = x;                                              /* original: X, V; the flags of cpx #7) */
+  cmp_flags(s, x, 0x0007);
+  nat_call_long(s, 0x0EE897);                                /* the upload */
 }
 void kaw_option_digits(Snes *s) { option_digits(s); nat_rtl(s); }
 /* 0E:ED74 (jsr): jsl 0D:EE73 ; rts */
@@ -1065,32 +1059,22 @@ void kaw_boot_init(Snes *s) {
  * 7F:65E7 is set; else music 1, never seen in play);
  * brightness 0; then the loop (0E:8219) */
 void kaw_gameplay_start(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
   s->cpu.p &= (uint8_t)~(FLAG_M | FLAG_X);                   /* rep #$30 */
-  op_lda(r, 0x0000);
   nat_w16(s, 0x7F65FB, 0); nat_w16(s, 0x7F6575, 0); nat_w16(s, 0x7F6577, 0);
   nat_w16(s, 0x7F63B1, 0); nat_w16(s, 0x000023, 0);
-  wr_dp(r, 0xAC, 0); wr_dp(r, 0xAE, 0); wr_dp(r, 0xB0, 0); wr_dp(r, 0xDC, 0);
-  op_lda(r, 0x0000); nat_w16(s, 0x7F6567, 0);
-  op_lda(r, 0x0001); wr_abs(r, 0x011A, 0, r->a); nat_w16(s, 0x000799, r->a);
-  op_ldx(r, rd_dp(r, 0xE4));
-  op_lda(r, 0x0004); wr_f(r, r->x, OBJ_STATE, r->a);
-  op_lda(r, 0x00F1); wr_f(r, r->x, OBJ_LAYER, r->a);
-  op_lda(r, nat_r16(s, 0x7F65E7));
-  bool own = !f_z(r);
-  s->cpu.p |= FLAG_M;                                        /* sep #$20 ; rep #$10 */
-  uint8_t v = 0x01;                                          /* 0E:8209: music 1 (never seen in play) */
-  if (own) {
-    op_ldx(r, (uint16_t)(rd_dp(r, DP_LEVEL) - 1));           /* ldx $fe ; dex */
-    v = nat_r8(s, (0x0BD9C0u + r->x) & 0xFFFFFF);
-  }
-  r->a = (uint16_t)((r->a & 0xFF00) | v); nat_nz8(s, v);
-  nat_w8(s, 0x002140, (uint8_t)r->a);
-  s->cpu.p &= (uint8_t)~FLAG_M;                              /* rep #$20 */
-  wr_dp(r, DP_BRIGHTNESS, 0);
-  wr_dp(r, DP_VBLANK_COUNT, 0);
-  regs_leave(r);
-  jump_to(s, 0x0E8219);
+  dp_set(s, 0xAC, 0); dp_set(s, 0xAE, 0); dp_set(s, 0xB0, 0); dp_set(s, 0xDC, 0);
+  nat_w16(s, 0x7F6567, 0);
+  db_set(s, 0x011A, 0x0001);
+  nat_w16(s, 0x000799, 0x0001);
+  uint16_t o = dp_get(s, 0xE4);
+  obj_set(s, o, OBJ_STATE, 0x0004);
+  obj_set(s, o, OBJ_LAYER, 0x00F1);
+  uint8_t music = 0x01;                                      /* 0E:8209: music 1 (never seen in play) */
+  if (nat_r16(s, 0x7F65E7)) music = nat_r8(s, (0x0BD9C0u + (uint16_t)(dp_get(s, DP_LEVEL) - 1)) & 0xFFFFFF);
+  nat_w8(s, 0x002140, music);                                /* (sep #$20 ... rep #$20 around it) */
+  dp_set(s, DP_BRIGHTNESS, 0);
+  dp_set(s, DP_VBLANK_COUNT, 0);
+  jump_to(s, 0x0E8219);                                      /* (0E:8219 reads no register) */
 }
 
 /* 0E:E92F: the menu loop's frame after its input (0E:E92B, jsl 04:C111, where
@@ -1132,6 +1116,15 @@ void kaw_menu_after_vblank(Snes *s) {
  * brightness 0 and the script words 7F:6575 / 6577 cleared. Screens $0356
  * (two texts), $02CC (the options texts, 0D:F12E) and $0380 (0D:F238)
  * instead, never seen in play */
+/* a text (0E:E839, reads no register) at column x, row y from address
+ * bank:at */
+static void text_at(Snes *s, uint16_t x, uint16_t y, uint16_t at, uint16_t bank) {
+  dp_set(s, 0x08, x);
+  dp_set(s, 0x0A, y);
+  dp_set(s, 0x0C, at);
+  dp_set(s, 0x0E, bank);
+  nat_call_long(s, 0x0EE839);
+}
 void kaw_menu_setup(Snes *s) {
   Cpu *c = &s->cpu;
   c->p &= (uint8_t)~(FLAG_M | FLAG_X);                       /* rep #$30 */
@@ -1142,20 +1135,10 @@ void kaw_menu_setup(Snes *s) {
     nat_setp(s, FLAG_C, c->a >= other[i]); nat_nz16(s, (uint16_t)(c->a - other[i]));
     if (c->a != other[i]) continue;
     if (i == 0) {                                            /* E8E3: two texts (the level's from 0D:8003) */
-      Regs rr = regs_enter(s), *r = &rr;
-      op_lda(r, 0x000E); wr_dp(r, 0x08, r->a);
-      op_lda(r, 0x0008); wr_dp(r, 0x0A, r->a);
-      op_lda(r, 0x8000); wr_dp(r, 0x0C, r->a);
-      op_lda(r, 0x000D); wr_dp(r, 0x0E, r->a);
-      jsl_keep(r, 0x0EE839);
-      op_lda(r, rd_dp(r, DP_LEVEL)); op_lda(r, (uint16_t)(r->a - 1)); op_asl(r); op_asl(r); op_tax(r);
-      op_lda(r, rd_long(r, 0x0D8003, r->x)); wr_dp(r, 0x0C, r->a);
-      op_lda(r, rd_long(r, 0x0D8005, r->x)); wr_dp(r, 0x0E, r->a);
-      op_lda(r, 0x0001); wr_dp(r, 0x08, r->a);
-      op_lda(r, 0x000A); wr_dp(r, 0x0A, r->a);
-      jsl_keep(r, 0x0EE839);
-      jsl_keep(r, 0x0EE897);
-      regs_leave(r);
+      text_at(s, 0x000E, 0x0008, 0x8000, 0x000D);
+      uint16_t k = (uint16_t)((dp_get(s, DP_LEVEL) - 1) << 2);
+      text_at(s, 0x0001, 0x000A, long_get(s, 0x0D8003, k), long_get(s, 0x0D8005, k));
+      nat_call_long(s, 0x0EE897);                            /* the upload */
     } else nat_call_long(s, i == 1 ? 0x0DF12E : 0x0DF238);  /* E927: the options texts; E921 */
     jump_to(s, 0x0EE92B);                                    /* (brightness and script words left as they are) */
     return;

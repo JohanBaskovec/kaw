@@ -338,7 +338,7 @@ const uint16_t *kaw_level_base_map(int *level) { if (level) *level = g_base_leve
 static bool active(Snes *s) { return g_playing && wram_get(s, DP_LEVEL) == g_play.base; }
 
 uint16_t kaw_level_tbl16(Snes *s, uint32_t table, uint16_t off) {
-  s->mdr = (uint8_t)(table >> 16);                         /* (open bus: as rd_long) */
+  s->mdr = (uint8_t)(table >> 16);                         /* (open bus: as long_get) */
   if (!active(s)) return nat_r16(s, (table + off) & 0xFFFFFF);   /* (as the loaders read it) */
   const KawLevel *lv = &g_play;
   bool here = off == (uint16_t)((lv->base - 1) * 2);     /* (per-level tables: the base level's word) */

@@ -263,28 +263,27 @@ void kaw_mouse_scroll(Snes *s) {
  * went is the scroll (dp $0C / $0E, added to the camera dp $9E / $A2);
  * the pointer object (DB $1FC2) moved there with parts $1807; the unit
  * under it picked (04:BE8C), rtl. */
-static void edge_axis(Regs *r, uint16_t at, uint16_t lo, uint16_t hi, uint16_t to_lo, uint16_t to_hi, uint16_t dp) {
-  op_lda(r, rd_abs(r, at, 0));
-  if (f_n(r)) { wr_dp(r, dp, r->a); op_lda(r, to_lo); wr_abs(r, at, 0, r->a); return; }
-  op_cmp(r, lo);
-  if (!f_c(r)) { op_sec(r); op_sbc(r, lo); wr_dp(r, dp, r->a); op_lda(r, to_lo); wr_abs(r, at, 0, r->a); return; }
-  op_cmp(r, hi);
-  if (!f_c(r)) return;
-  op_sec(r); op_sbc(r, hi); wr_dp(r, dp, r->a); op_lda(r, to_hi); wr_abs(r, at, 0, r->a);
+static void edge_axis(Snes *s, uint16_t at, uint16_t lo, uint16_t hi, uint16_t to_lo, uint16_t to_hi, uint8_t dp) {
+  uint16_t v = db_get(s, at);
+  if (v & 0x8000) { dp_set(s, dp, v); db_set(s, at, to_lo); return; }
+  if (v < lo) { dp_set(s, dp, (uint16_t)(v - lo)); db_set(s, at, to_lo); return; }
+  if (v < hi) return;
+  dp_set(s, dp, (uint16_t)(v - hi));
+  db_set(s, at, to_hi);
 }
 void kaw_mouse_edge_scroll(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  wr_dp(r, 0x0E, 0);
-  edge_axis(r, 0x1FBD, 0x000D, 0x00E3, 0x0008, 0x00E8, 0x0C);
-  edge_axis(r, 0x1FBF, 0x0014, 0x008F, 0x000F, 0x0094, 0x0E);
-  op_lda(r, rd_dp(r, 0x9E)); op_clc(r); op_adc(r, rd_dp(r, 0x0C)); wr_dp(r, 0x9E, r->a);
-  op_lda(r, rd_dp(r, 0xA2)); op_clc(r); op_adc(r, rd_dp(r, 0x0E)); wr_dp(r, 0xA2, r->a);
-  op_ldx(r, rd_abs(r, 0x1FC2, 0));
-  op_lda(r, rd_abs(r, 0x1FBD, 0)); wr_dp(r, (uint16_t)(r->x + OBJ_X), r->a);
-  op_lda(r, rd_abs(r, 0x1FBF, 0)); wr_dp(r, (uint16_t)(r->x + OBJ_Y), r->a);
-  op_lda(r, 0x1807); wr_dp(r, (uint16_t)(r->x + OBJ_PARTS), r->a);
-  jsr_keep(r, 0xBE8C);
-  regs_leave(r);
+  dp_set(s, 0x0E, 0);
+  edge_axis(s, 0x1FBD, 0x000D, 0x00E3, 0x0008, 0x00E8, 0x0C);
+  edge_axis(s, 0x1FBF, 0x0014, 0x008F, 0x000F, 0x0094, 0x0E);
+  dp_set(s, 0x9E, nat_adc16(s, dp_get(s, 0x9E), dp_get(s, 0x0C), false));
+  dp_set(s, 0xA2, nat_adc16(s, dp_get(s, 0xA2), dp_get(s, 0x0E), false));   /* (its C and V go on) */
+  uint16_t o = db_get(s, 0x1FC2);
+  obj_set(s, o, OBJ_X, db_get(s, 0x1FBD));
+  obj_set(s, o, OBJ_Y, db_get(s, 0x1FBF));
+  obj_set(s, o, OBJ_PARTS, 0x1807);
+  s->cpu.x = o;
+  a_set(s, 0x1807);
+  nat_call_near(s, 0xBE8C);                                  /* the unit under it picked */
   nat_rtl(s);
 }
 /* (16-bit registers only, as always seen; the right edge and a negative

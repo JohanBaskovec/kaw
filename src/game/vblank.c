@@ -43,40 +43,45 @@ static void dma0(Snes *s, uint8_t mode, uint8_t bbad, uint32_t src, uint16_t siz
  * above it ($0715) and ends $A8 below ($0717). Each part longer than 127
  * lines is split in two halves (DB $0713); a $60-line part closes the first
  * one. The table ends with a 1-line entry of 0 and a 0 count. */
-static void bg3_window(Regs *r) {
-  Snes *s = r->s;
-#define T8(off, v) nat_w8(s, (0x7F65CF + (off) + r->x) & 0xFFFFFF, (uint8_t)(v))
-#define T16(off, v) nat_w16(s, (0x7F65CF + (off) + r->x) & 0xFFFFFF, (uint16_t)(v))
-  op_ldx(r, 0);
-  op_lda(r, rd_abs(r, 0x012A, 0)); op_sec(r); op_sbc(r, 0x0048); wr_abs(r, 0x0715, 0, r->a);
-  op_clc(r); op_adc(r, 0x00A8); wr_abs(r, 0x0717, 0, r->a);
-  op_lda(r, rd_abs(r, 0x0715, 0)); op_cmp(r, 0x0002);
-  if (f_c(r) && !f_n(r)) {
-    op_lsr(r); wr_abs(r, 0x0713, 0, r->a); op_cmp(r, 0x0080);
-    if (!f_c(r)) {
-      uint8_t half = (uint8_t)rd_abs(r, 0x0713, 0);
+static void bg3_window(Snes *s) {
+  uint16_t x = 0;
+#define T8(off, v) nat_w8(s, (0x7F65CF + (off) + x) & 0xFFFFFF, (uint8_t)(v))
+#define T16(off, v) nat_w16(s, (0x7F65CF + (off) + x) & 0xFFFFFF, (uint16_t)(v))
+  uint16_t top = nat_adc16(s, db_get(s, 0x012A), (uint16_t)~0x0048, true);   /* sec ; sbc #$48 */
+  db_set(s, 0x0715, top);
+  uint16_t bot = nat_adc16(s, top, 0x00A8, false);             /* (its V goes on) */
+  db_set(s, 0x0717, bot);
+  nat_setp(s, FLAG_C, top >= 2);
+  if (top >= 2 && !((top - 2) & 0x8000)) {                     /* (bcc / bmi after cmp #2) */
+    uint16_t half = top >> 1;
+    db_set(s, 0x0713, half);
+    nat_setp(s, FLAG_C, half >= 0x0080);
+    if (half < 0x0080) {
       T8(0, half);
-      T8(3, (uint8_t)rd_abs(r, 0x0715, 0) - half);                 /* (8-bit sbc: flags overwritten below) */
+      T8(3, (uint8_t)top - (uint8_t)half);
       T16(1, 0); T16(4, 0);
-      op_txa(r); op_clc(r); op_adc(r, 0x0006); op_tax(r);
+      x = nat_adc16(s, x, 0x0006, false);
       T8(0, 0x60); T8(3, 0x60);
-      op_lda(r, rd_dp(r, 0xEA)); T16(1, r->a); T16(4, r->a);
-      op_txa(r); op_clc(r); op_adc(r, 0x0006); op_tax(r);
+      uint16_t ea = dp_get(s, 0xEA);
+      T16(1, ea); T16(4, ea);
+      x = nat_adc16(s, x, 0x0006, false);
     }
-  } else {                                                          /* 8524 */
-    op_lda(r, rd_abs(r, 0x0717, 0)); op_cmp(r, 0x0002);
-    if (f_c(r) && !f_n(r)) {
-      op_lsr(r); wr_abs(r, 0x0713, 0, r->a);
-      uint8_t half = (uint8_t)rd_abs(r, 0x0713, 0);
+  } else {                                                     /* 8524 */
+    nat_setp(s, FLAG_C, bot >= 2);
+    if (bot >= 2 && !((bot - 2) & 0x8000)) {
+      uint16_t half = bot >> 1;
+      db_set(s, 0x0713, half);
       T8(0, half);
-      T8(3, (uint8_t)rd_abs(r, 0x0717, 0) - half);
-      op_lda(r, rd_dp(r, 0xEA)); T16(1, r->a); T16(4, r->a);
-      op_txa(r); op_clc(r); op_adc(r, 0x0006); op_tax(r);
+      T8(3, (uint8_t)bot - (uint8_t)half);
+      uint16_t ea = dp_get(s, 0xEA);
+      T16(1, ea); T16(4, ea);
+      x = nat_adc16(s, x, 0x0006, false);
     }
   }
-  T8(0, 0x01); T16(1, 0); T8(3, 0);                                 /* 8558 */
-  r->a = 0;
-  nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);           /* lda #$00 (8-bit) */
+  T8(0, 0x01); T16(1, 0); T8(3, 0);                            /* 8558 */
+  s->cpu.a = 0;                                                /* (A, X and the flags as the */
+  s->cpu.x = x;                                                /* original leaves them) */
+  nat_setp(s, FLAG_Z, true); nat_setp(s, FLAG_N, false);       /* lda #$00 (8-bit) */
   set_mx(s, true, false);
 #undef T8
 #undef T16
@@ -84,9 +89,7 @@ static void bg3_window(Regs *r) {
 
 /* 00:84B3 as a native (jsl from 00:8446 and 04:D2FB, the level's start) */
 void kaw_bg3_window(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  bg3_window(r);
-  regs_leave(r);
+  bg3_window(s);
   nat_rtl(s);
 }
 
@@ -96,7 +99,6 @@ void kaw_bg3_window(Snes *s) {
  * (or until $0128 + $C0 when negative), then the window table (00:84B3)
  * and BG3's scroll (both offsets inverted, the vertical one + $48), mode 1. */
 static void bg3_level(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
   uint16_t h = nat_r16(s, 0x0128), ea;
   if (h & 0x8000) {
     uint16_t e = (uint16_t)(h + 0x00C0);
@@ -105,8 +107,7 @@ static void bg3_level(Snes *s) {
     ea = h >= 0x0100 ? 0 : (uint16_t)((h & 0x00FF) | 0xFF00);
   }
   dp_set(s, 0xEA, ea);
-  bg3_window(r);
-  regs_leave(r);
+  bg3_window(s);
   h = nat_r16(s, 0x0128) ^ 0x00FF;
   w8(s, 0x2111, (uint8_t)h); w8(s, 0x2111, (uint8_t)(h >> 8));
   uint16_t v = (uint16_t)((nat_r16(s, 0x012A) ^ 0x00FF) + 0x0048);
