@@ -60,7 +60,7 @@ void kaw_nearest_unit(Snes *s) {
   dp_set(s, 0x2B, obj_get(s, leader, OBJ_X));
   dp_set(s, 0x2F, obj_get(s, leader, OBJ_Y));
   for (uint16_t y = 0x0024; !(y & 0x8000); y -= 2) {
-    uint16_t u = a = db_get(s, (uint16_t)(W_UNIT_GROUPS + y));
+    uint16_t u = a = dbx_get(s, W_UNIT_GROUPS, y);
     if (u & 0x8000) continue;
     a = obj_get(s, u, OBJ_TARGET);
     if ((a && a != 0xFEFE && a != 0xFFFF) || u == dp_get(s, DP_LEADER)) continue;   /* has a target, or the leader */

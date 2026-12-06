@@ -477,10 +477,10 @@ void kaw_make_king(Snes *s) {
   obj_set(s, o, OBJ_GOAL_X, 0); obj_set(s, o, OBJ_GOAL_Y, 0); obj_set(s, o, OBJ_TARGET, 0);
   uint16_t type = dp_get(s, 0xD4);
   obj_set(s, o, OBJ_UNIT, type);
-  db_set(s, (uint16_t)(0x0729 + type), 0x0001);
-  db_set(s, (uint16_t)(0x0721 + type), 0x0007);
-  uint16_t slot = db_get(s, (uint16_t)(0x0731 + type));
-  db_set(s, (uint16_t)(0x0739 + slot), o);
+  dbx_set(s, 0x0729, type, 0x0001);
+  dbx_set(s, 0x0721, type, 0x0007);
+  uint16_t slot = dbx_get(s, 0x0731, type);
+  dbx_set(s, 0x0739, slot, o);
   dp_set(s, DP_LEADER, o); dp_set(s, 0xE4, o);
   nat_w16(s, 0x7F6475, o);
   dp_set(s, 0x08, obj_get(s, o, OBJ_HEALTH));
@@ -503,14 +503,14 @@ void kaw_tiles_free(Snes *s) {
   uint16_t col = (uint16_t)((uint16_t)((dp_get(s, 0x08) >> 2) - 1) & 0x01FE);
   uint16_t at = nat_adc16(s, col | db_get(s, 0x1C7D), 0x2200, false);   /* (V of this adc) */
   dp_set(s, 0xBE, db_get(s, at));
-  dp_set(s, 0xC0, db_get(s, (uint16_t)(at + 0x0002)));
-  dp_set(s, 0xC2, db_get(s, (uint16_t)(at + 0x0200)));
-  dp_set(s, 0xBC, db_get(s, (uint16_t)(at + 0x0202)));
+  dp_set(s, 0xC0, dbx_get(s, at, 0x0002));
+  dp_set(s, 0xC2, dbx_get(s, at, 0x0200));
+  dp_set(s, 0xBC, dbx_get(s, at, 0x0202));
   nat_setp(s, FLAG_C, false);                                 /* (asl of a 10-bit tile) */
   static const uint8_t tile[4] = { 0xBE, 0xC0, 0xC2, 0xBC };
   for (int i = 0; i < 4; i++) {
     uint16_t y = s->cpu.y = (uint16_t)((dp_get(s, tile[i]) & 0x03FF) << 1);
-    if (db_get(s, (uint16_t)(W_TILE_ATTR + y)) & 0x0003) { a_set(s, 0xFFFF); nat_rts(s); return; }
+    if (dbx_get(s, W_TILE_ATTR, y) & 0x0003) { a_set(s, 0xFFFF); nat_rts(s); return; }
   }
   a_set(s, 0x0000);
   nat_rts(s);
@@ -565,8 +565,8 @@ void kaw_unit_leave(Snes *s) {
   uint16_t x = o;                                             /* (X: the last unit looked at) */
   for (;;) {
     s->cpu.y = obj_get(s, x, OBJ_UNIT) & 0x00FF;
-    uint16_t y = s->cpu.y = nat_adc16(s, dp_get(s, 0x08), db_get(s, (uint16_t)(0x0731 + s->cpu.y)), false);
-    uint16_t u = db_get(s, (uint16_t)(0x0739 + y));
+    uint16_t y = s->cpu.y = nat_adc16(s, dp_get(s, 0x08), dbx_get(s, 0x0731, s->cpu.y), false);
+    uint16_t u = dbx_get(s, 0x0739, y);
     if (!(u & 0x8000)) {
       x = u;
       if (obj_get(s, u, OBJ_TARGET) == dp_get(s, 0x0E)) {
@@ -588,13 +588,13 @@ void kaw_unit_leave(Snes *s) {
   s->cpu.x = o;                                               /* 8DB6 */
   uint16_t unit = obj_get(s, o, OBJ_UNIT);
   dp_set(s, 0x08, unit);
-  uint16_t y = nat_adc16(s, unit >> 8, db_get(s, (uint16_t)(0x0731 + (unit & 0x00FF))), false);
-  db_set(s, (uint16_t)(0x0739 + y), 0xFFFF);
+  uint16_t y = nat_adc16(s, unit >> 8, dbx_get(s, 0x0731, (unit & 0x00FF)), false);
+  dbx_set(s, 0x0739, y, 0xFFFF);
   uint16_t type = s->cpu.y = unit & 0x00FF;
-  uint16_t n = a_set(s, (uint16_t)(db_get(s, (uint16_t)(0x0729 + type)) - 1));
-  db_set(s, (uint16_t)(0x0729 + type), n);
+  uint16_t n = a_set(s, (uint16_t)(dbx_get(s, 0x0729, type) - 1));
+  dbx_set(s, 0x0729, type, n);
   if (n) { nat_rts(s); return; }
-  db_set(s, (uint16_t)(0x0721 + type), 0xFFFF);               /* 8DDF: the type's last unit */
+  dbx_set(s, 0x0721, type, 0xFFFF);               /* 8DDF: the type's last unit */
   dp_set(s, 0x2B, obj_get(s, o, OBJ_UNIT) & 0x00FF);
   nat_w16(s, (0x7F645F + nat_r16(s, 0x7F645D)) & 0xFFFFFF, dp_get(s, 0x2B));
   nat_w16(s, 0x7F645D, (uint16_t)(nat_r16(s, 0x7F645D) + 2));
@@ -647,19 +647,19 @@ void kaw_turning(Snes *s) {                                   /* (clean C: regis
 
 void kaw_group_alloc(Snes *s) {
   uint16_t x = s->cpu.x;
-  while (!(a_set(s, db_get(s, (uint16_t)(0x0721 + x))) & 0x8000)) {
+  while (!(a_set(s, dbx_get(s, 0x0721, x)) & 0x8000)) {
     x = s->cpu.x = (uint16_t)(x + 2);                         /* E2A5: the next group */
     cmp_flags(s, x, 0x0008);
     if (x == 0x0008) { a_set(s, 0x0001); nat_rts(s); return; }   /* none free: A = 1 */
   }
   uint16_t type = dp_get(s, 0xD4);
   dp_set(s, 0xD6, type);
-  db_set(s, (uint16_t)(0x0721 + x), type);
-  db_set(s, (uint16_t)(0x0729 + x), 0);
-  db_set(s, (uint16_t)(0x0719 + x), 0);
+  dbx_set(s, 0x0721, x, type);
+  dbx_set(s, 0x0729, x, 0);
+  dbx_set(s, 0x0719, x, 0);
   dp_set(s, 0xD4, x);
-  uint16_t base = s->cpu.y = db_get(s, (uint16_t)(0x0731 + x));
-  for (int i = 0; i < 12; i += 2) db_set(s, (uint16_t)(0x0739 + i + base), 0xFFFF);
+  uint16_t base = s->cpu.y = dbx_get(s, 0x0731, x);
+  for (int i = 0; i < 12; i += 2) dbx_set(s, 0x0739, i + base, 0xFFFF);
   a_set(s, 0x0000);
   nat_rts(s);
 }
@@ -677,13 +677,13 @@ static void type_upload(Snes *s, bool by_table, uint16_t src, uint16_t size, uin
   cmp_flags(s, job, 0x802E);
   if (job == 0x802E) {
     uint16_t d6 = dp_get(s, 0xD6), a;
-    if (by_table) a = db_get(s, (uint16_t)(0x85B6 + x_set(s, (uint16_t)(d6 << 1))));
+    if (by_table) a = dbx_get(s, 0x85B6, x_set(s, (uint16_t)(d6 << 1)));
     else a = (uint16_t)(xba(d6) << 2);
     dp_set(s, 0x25, nat_adc16(s, a, src, false));
     dp_set(s, 0x27, size);
     uint16_t d8 = dp_get(s, 0xD8);
     if (shifts == 0) a = (uint16_t)(xba((uint16_t)(d8 >> 1)) << 1);   /* lsr ; xba ; asl */
-    else a = (uint16_t)(db_get(s, (uint16_t)(0x85B6 + x_set(s, d8))) >> shifts);
+    else a = (uint16_t)(dbx_get(s, 0x85B6, x_set(s, d8)) >> shifts);
     dp_set(s, 0x29, nat_adc16(s, a, dst, false));             /* (C, V of this adc) */
     dp_set(s, DP_VBLANK_JOB, a_set(s, 0x8347));
     if (next) dp_set(s, 0x04, a_set(s, next));
@@ -707,7 +707,7 @@ void kaw_find_unit_of_type(Snes *s) {
   dp_set(s, 0x45, a_set(s, 0xFFFF));
   uint16_t y = 0x002E;
   do {
-    uint16_t u = a_set(s, db_get(s, (uint16_t)(0x0739 + y)));
+    uint16_t u = a_set(s, dbx_get(s, 0x0739, y));
     if (!(u & 0x8000)) {
       s->cpu.x = u;
       if (!a_set(s, obj_get(s, u, OBJ_TARGET))) {
@@ -740,7 +740,7 @@ static bool list_upload(Snes *s, uint16_t dst) {
   dp_set(s, 0x27, 0x0040);
   uint16_t n = (uint16_t)(wram_get(s, W7F(0x645D)) - 2);
   uint16_t slot = x_set(s, wram_get(s, (uint32_t)(W7F(0x645F) + n)));
-  dp_set(s, 0x29, nat_adc16(s, db_get(s, (uint16_t)(0x85B6 + slot)) >> 2, dst, false));   /* (C, V of this adc) */
+  dp_set(s, 0x29, nat_adc16(s, dbx_get(s, 0x85B6, slot) >> 2, dst, false));   /* (C, V of this adc) */
   dp_set(s, DP_VBLANK_JOB, a_set(s, 0x8347));
   return true;
 }
@@ -790,7 +790,7 @@ void kaw_mouse_pick(Snes *s) {
   dp_set(s, 0x0A, 0x0012);
   uint16_t y = 0x002E;
   for (;;) {
-    uint16_t u = a_set(s, db_get(s, (uint16_t)(0x0739 + y)));
+    uint16_t u = a_set(s, dbx_get(s, 0x0739, y));
     if (!(u & 0x8000)) {
       s->cpu.x = u;
       cmp_flags(s, u, dp_get(s, 0xFC));
@@ -906,7 +906,7 @@ void kaw_unit_step(Snes *s) {
   dp_set(s, 0x08, a_set(s, 0xFFFF)); dp_set(s, 0x45, 0xFFFF);
   uint16_t y = 0x002E;
   do {
-    uint16_t u = a_set(s, db_get(s, (uint16_t)(0x0739 + y)));
+    uint16_t u = a_set(s, dbx_get(s, 0x0739, y));
     if (!(u & 0x8000)) {
       s->cpu.x = u;
       uint16_t t = a_set(s, obj_get(s, u, OBJ_TARGET));

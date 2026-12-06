@@ -71,7 +71,7 @@ void kaw_hud_update(Snes *s) {
   uint16_t type = obj_get(s, dp_get(s, DP_LEADER), OBJ_UNIT) & 0x00FF;
   bool blank = type == 6;                                      /* the king: no count */
   if (!blank) {
-    uint16_t n = db_get(s, (uint16_t)(0x0729 + type));
+    uint16_t n = dbx_get(s, 0x0729, type);
     dp_set(s, 0x08, n);
     blank = !n;
     if (!blank) {
@@ -96,16 +96,16 @@ void kaw_hud_update(Snes *s) {
   for (uint16_t y = 0; y != 8; y += 2) {                       /* CE48: the four indicator slots */
     dp_set(s, DP_CUR_OBJ, y);
     dp_set(s, 0x45, x);
-    uint16_t v = db_get(s, (uint16_t)(0x0769 + y)), pos = long_get(s, 0x008712, x);
+    uint16_t v = dbx_get(s, 0x0769, y), pos = long_get(s, 0x008712, x);
     if (v & 0x8000) {
-      db_set(s, (uint16_t)(0x0769 + y), (uint16_t)(v + 1));
+      dbx_set(s, 0x0769, y, (uint16_t)(v + 1));
       a = nat_r16(s, 0x02E0F6);
       put_block(s, pos, nat_r16(s, 0x02E0F0), nat_r16(s, 0x02E0F2), nat_r16(s, 0x02E0F4), a);
     } else if (!v) {
       a = db_get(s, 0x0114);
       put_block(s, pos, a, a, a, a);
     } else {
-      db_set(s, (uint16_t)(0x0769 + y), (uint16_t)(v - 1));
+      dbx_set(s, 0x0769, y, (uint16_t)(v - 1));
       a = dp_get(s, 0x0E);
       put_block(s, pos, dp_get(s, 0x08), dp_get(s, 0x0A), dp_get(s, 0x0C), a);
     }

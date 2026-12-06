@@ -159,7 +159,7 @@ void kaw_damage(Snes *s) {
 static void unit_note(Snes *s, uint16_t v) {
   uint16_t o = s->cpu.x, a = obj_get(s, o, OBJ_STATE) & 0x0001;
   if (!a) {
-    db_set(s, (uint16_t)(0x0769 + (obj_get(s, o, OBJ_UNIT) & 0x00FF)), v);
+    dbx_set(s, 0x0769, (obj_get(s, o, OBJ_UNIT) & 0x00FF), v);
     a = v;
   }
   s->cpu.a = a;

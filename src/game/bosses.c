@@ -75,7 +75,7 @@ void kaw_boss_parts(Snes *s) {
   dp_set(s, 0x47, obj_get(s, head, OBJ_Y));
   uint16_t y = 2;
   do {
-    uint16_t p = db_get(s, (uint16_t)(0x0771 + y));
+    uint16_t p = dbx_get(s, 0x0771, y);
     obj_set(s, p, OBJ_X, (uint16_t)(obj_get(s, p, OBJ_GOAL_X) + dp_get(s, 0x45)));
     obj_set(s, p, OBJ_Y, (uint16_t)(obj_get(s, p, OBJ_GOAL_Y) + dp_get(s, 0x47)));
     uint16_t before = obj_get(s, p, OBJ_TARGET);
@@ -327,7 +327,7 @@ void kaw_critter_fall(Snes *s) {
   if ((uint16_t)(v >> 16) != 0x0010) obj_set(s, o, OBJ_VY, (uint16_t)(v >> 16));
   nat_call_near(s, 0xE213);                                   /* F545: Y = the map address under it */
   uint16_t tile = db_get(s, s->cpu.y) & 0x03FF;
-  if (db_get(s, (uint16_t)(W_TILE_ATTR + tile * 2)) & 0x0007) free_obj(s, dp_get(s, 0x59));
+  if (dbx_get(s, W_TILE_ATTR, tile * 2) & 0x0007) free_obj(s, dp_get(s, 0x59));
   next(s);
 }
 

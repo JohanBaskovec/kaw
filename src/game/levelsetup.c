@@ -88,7 +88,7 @@ void kaw_level_tables(Snes *s) {
   dp_set(s, 0x33, long_get(s, 0x0BD928, level_index(s)));
   uint16_t i = level_index_shl(s, 4);
   uint16_t v = 0;
-  for (int k = 0; k < 6; k++) db_set(s, (uint16_t)(0x07DB + 2 * k), v = long_get(s, 0x0BD5A8 + 2 * k, i));
+  for (int k = 0; k < 6; k++) dbx_set(s, 0x07DB, 2 * k, v = long_get(s, 0x0BD5A8 + 2 * k, i));
   a_set(s, v);
   nat_rtl(s);
 }

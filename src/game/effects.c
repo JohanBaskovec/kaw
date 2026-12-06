@@ -889,10 +889,10 @@ void kaw_unit_action_end(Snes *s) {
  * the spot and above-left none of bits 0-2 and 15; then the object goes
  * there (x rounded down to 8, y rounded down to 8 and 16 higher), handler
  * 0E:B257, timer ($1E) 50, and 0E:B286. Next object. */
-static uint16_t spot_attr(Snes *s, uint16_t tile) { return db_get(s, (uint16_t)(W_TILE_ATTR + ((tile & 0x03FF) << 1))); }
+static uint16_t spot_attr(Snes *s, uint16_t tile) { return dbx_get(s, W_TILE_ATTR, ((tile & 0x03FF) << 1)); }
 static void random_spot_place(Snes *s) {
   uint16_t o = s->cpu.x, at = dp_get(s, 0x0C);
-  uint16_t right = db_get(s, (uint16_t)(at + 2));
+  uint16_t right = db_get(s, (uint16_t)(at + 2));          /* (iny ; iny ; lda $0000,y: no carry) */
   if (right == db_get(s, 0x07DB) || !(spot_attr(s, right) & 0x0001)) { jump_to(s, 0x0E877D); return; }
   at = (uint16_t)(at - 0x0200);                              /* the row above */
   dp_set(s, 0x0C, at);

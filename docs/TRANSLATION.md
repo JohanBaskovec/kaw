@@ -775,7 +775,21 @@ natives run before the pull; the ones the original uses as return
 addresses (`0E:932E`'s chosen action, returning to the `rtl` at `9331`; the joypad
 calls, the king's spell) are kept. Routines whose callers are known to
 read nothing (the bosses' script actions, the game and menu setup) are
-plain C with `SNES_NATIVE_AXY_DEAD`.
+plain C with `SNES_NATIVE_AXY_DEAD`. Two exits came out wrong at first and
+verify caught them: the bosses' script (`0E:F05A`) with a step that has no
+action (`F141` jumps back to its `ldx $59 ; rts`, so A is the step's time:
+level 21's random play), and the ram's door opening (`0E:DECE`, whose rows
+end with `tya ; sbc ; tay`, so A is the last map address), which the
+random play doesn't reach: the recording `tests/recordings/training2_6.inp`
+caught it, where the ram breaks a door. A third came from the forced
+rare paths (`roller_slow`, `roller_killed`): a unit leaving its troop
+(`0E:8D67`) with a slot index of $FFFF stores to `$0739,y`, which with DB
+= $7E is 7F:0738, past the bank. An `lda abs,x` / `abs,y` adds the index
+to DB:operand in 24 bits, so its translation is `dbx_get(s, operand,
+index)`, not `db_get` of a 16-bit sum (which wraps inside the bank); the
+two only differ when the sum passes $FFFF, so every such site was changed
+to the operand / index form. Where the original adds to the register
+first (`iny ; iny ; lda $0000,y`) the 16-bit sum is right and stays.
 
 ```sh
 build/kaw-headless rom/kaw.sfc -l 5 -n 3000 -J work/handlers/5.txt   # handlers run (counts)

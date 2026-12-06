@@ -26,7 +26,7 @@ void kaw_update_objects(Snes *s) {
   uint16_t y = (uint16_t)(dp_get(s, DP_ACTIVE_COUNT2) - 2);
   for (;;) {
     db_set(s, 0x0114, y);                       /* the list index */
-    uint16_t o = db_get(s, (uint16_t)(0x0665 + y));
+    uint16_t o = dbx_get(s, 0x0665, y);
     dp_set(s, DP_CUR_OBJ, o);
     uint16_t h = long_get(s, 0x0E0024, o);     /* jmp ($0024,x) reads through bank 0E */
     c->x = o;

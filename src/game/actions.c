@@ -1231,7 +1231,7 @@ void kaw_door_open(Snes *s) {                                /* (php ... plp: A,
       y = (uint16_t)(y - 0x0200);
     }
   }
-  s->cpu.a = a; s->cpu.y = y;
+  s->cpu.a = s->cpu.y = y;                                    /* (tya ; sbc ; tay ends each row) */
   s->cpu.x = dp_get(s, 0x59);
   s->cpu.p = p; s->cpu.db = db;
   nat_rts(s);
@@ -2158,7 +2158,7 @@ static void spell_run(Snes *s, uint16_t side, uint16_t idx, uint16_t want, uint3
                       void (*effect)(Snes *)) {
   dp_set(s, 0x0E, a_set(s, side));
   dp_set(s, 0x45, a_set(s, idx));
-  if (db_get(s, (uint16_t)(0x8746 + idx)) != want) { jump_to(s, call); return; }
+  if (dbx_get(s, 0x8746, idx) != want) { jump_to(s, call); return; }
   spell_units(s, effect);
   nat_rts(s);
 }
