@@ -159,7 +159,9 @@ played through by hand, with their "Well done" screens (65,363 frames,
 13,857 different instructions of the original code run along it). `training6_world1.inp`:
 from training level 6 to the first level of the real world (132,633
 frames). `realworld1_2.inp`: the first level of the real world played
-through, then the second, lost (110,482 frames).
+through, then the second, lost (110,482 frames). `realworld2_cavern1.inp`:
+from the second level of the real world to the first cavern level
+(180,589 frames).
 
 ## Use
 
