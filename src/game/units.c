@@ -59,12 +59,6 @@ void kaw_check_lists(Snes *s) {
   nat_rtl(s);
 }
 
-/* a random number (0E:9379; its adc takes the carry from its own index
- * test, so the caller's carry doesn't matter) */
-static uint16_t random16(Snes *s) {
-  nat_call_near(s, CODE_RANDOM & 0xFFFF);
-  return s->cpu.a;
-}
 
 /* 0E:9014 (jsr, once per gameplay frame): maybe bring out a unit at a spawn
  * point. Nothing when there are no spawn points, W_SPAWNED >= W_SPAWNED_MAX

@@ -733,6 +733,29 @@ verify run of level 12 doesn't get there), and so does a falling object
 (`0E:890B`) in level 13's last map rows, its cell past `7F:670B` reaching
 `80:6xxx` (`fall_bus`, a kaw-explore find).
 
+**Routines whose callers can't all be found keep the original's exit, from
+values.** The third batch of clean C took the rest of `combat.c` and
+`effects.c`, the random routine `0E:9379`, the object loop `0E:875F` and
+the status bar's `04:CD69` off the register mirror. Many of them return
+with `rts` to code that isn't all traced (the damage `0E:C271`, the kill
+`9D32`, the dying `A136`, the drop `B286`, the burst `95F3`, the new
+objects `8F74`, `A0D1`, `9417`, `0B:ECEE` ...), so they still leave A, X,
+Y and the flags as the original does, but computed from the values the
+original last loaded, compared or added, not by copying each instruction:
+`a_set` (an `lda`: A and N/Z), `cmp_flags`, `sbc_carry` / `adc_carry` (an
+`sbc` / `adc` with the carry as it is: N, V, Z, C) and `nat_adc16` for a
+`clc ; adc` (all in `kaw_util.h`), and N/Z from X where the routine ends
+with `plx` or `ldx $59`. A callee gets the registers the original hands it
+(A, X, the flags), so what a callee passes through, V from the random
+routine for one, comes out the same. Where the exit is dead the C is
+plain: the camera `0F:EB37` (its caller `0F:EB33` is native and `0E:FCB1`,
+next, reads no register: `SNES_NATIVE_AXY_DEAD` for both), the gunner
+`0E:B969` (`0E:B309`, where it goes on, reads only X) and the handlers'
+pieces (`0E:B673`, `B01E`, `B033`, `D3B4`, `B1E2`, `9EB1`). DB-relative
+words (`lda $0114`) are `db_get` / `db_set`. As before, natives-on runs
+of the old and new builds were compared after 6,000 frames of random play
+on eight levels.
+
 ```sh
 build/kaw-headless rom/kaw.sfc -l 5 -n 3000 -J work/handlers/5.txt   # handlers run (counts)
 python3 tools/analysis/liveness.py rom/kaw.sfc --handlers work/handlers/5.txt

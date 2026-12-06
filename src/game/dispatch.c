@@ -17,36 +17,34 @@ void kaw_update_objects(Snes *s) {
   /* the level editor (an addition): nothing moves but the tent going up
    * (it draws itself into the map: handler 0E:DA38) */
   bool frozen = kaw_editor_frozen() && dp_get(s, DP_VBLANK) == 0x8045;
-  Regs rr = regs_enter(s), *r = &rr;
   Cpu *c = nat_cpu(s);
   nat_push8(s, c->p);                           /* php */
   nat_push8(s, c->db);                          /* phb */
   c->p &= ~(FLAG_M | FLAG_X);                   /* rep #$30 */
-  r->a = 0x7E7E;                                /* lda #$7e7e ; pha ; plb ; plb */
-  c->db = 0x7E;
-  r->y = (uint16_t)(rd_dp(r, DP_ACTIVE_COUNT2) - 2);
+  c->a = 0x7E7E;                                /* lda #$7e7e ; pha ; plb ; plb (A then passes */
+  c->db = 0x7E;                                 /* from handler to handler) */
+  uint16_t y = (uint16_t)(dp_get(s, DP_ACTIVE_COUNT2) - 2);
   for (;;) {
-    wr_abs(r, 0x0114, 0, r->y);
-    r->x = rd_abs(r, 0x0665, r->y);
-    wr_dp(r, DP_CUR_OBJ, r->x);
-    if (frozen && rd_long(r, 0x0E0024, r->x) != 0xDA38) {
-      r->y = (uint16_t)(r->y - 2);
-      if (r->y == 0) break;
+    db_set(s, 0x0114, y);                       /* the list index */
+    uint16_t o = db_get(s, (uint16_t)(0x0665 + y));
+    dp_set(s, DP_CUR_OBJ, o);
+    uint16_t h = long_get(s, 0x0E0024, o);     /* jmp ($0024,x) reads through bank 0E */
+    c->x = o;
+    if (frozen && h != 0xDA38) {
+      y = (uint16_t)(y - 2);
+      if (!y) break;
       continue;
     }
-    /* jmp ($0024,x): run the handler until it comes back to 877D */
-    c->a = r->a; c->x = r->x; c->y = r->y;
-    nat_nz16(s, r->x);
+    c->y = y;                                   /* run the handler until it comes back to 877D */
+    nat_nz16(s, o);
     c->pb = 0x0E;
-    c->pc = rd_long(r, 0x0E0024, r->x);          /* jmp ($0024,x) reads through bank 0E */
+    c->pc = h;
     nat_run_until(s, 0x0E, 0x877D);
-    r->a = c->a; r->x = c->x;
-    r->y = (uint16_t)(rd_abs(r, 0x0114, 0) - 2);
-    if (r->y == 0) break;
+    y = (uint16_t)(db_get(s, 0x0114) - 2);
+    if (!y) break;
   }
-  r->y = 0;
+  c->y = 0;
   c->db = nat_pull8(s);                         /* plb */
   c->p = nat_pull8(s);                          /* plp */
-  regs_leave(r);
   nat_rts(s);
 }

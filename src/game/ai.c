@@ -95,19 +95,15 @@ void kaw_follow_waypoint(Snes *s) {
  * $AE), saved in $AC, mixed into the running value $B0 (adc, with the carry
  * from the index wrap; eor #$fefe). Returns A = $B0; X kept (N/Z from it). */
 void kaw_random(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  op_push16(r, r->x);                                        /* phx */
-  op_ldx(r, rd_dp(r, DP_RNG_B));
-  op_lda(r, rd_long(r, 0x0085CC, r->x));
-  r->x = (uint16_t)(r->x + 2);
-  op_cmp_v(r, r->x, 0x00C8);
-  if (f_z(r)) op_ldx(r, 0x0000);
-  wr_dp(r, DP_RNG_B, r->x);
-  wr_dp(r, DP_RNG_A, r->a);
-  op_adc(r, rd_dp(r, DP_RANDOM));
-  op_eor(r, 0xFEFE);
-  wr_dp(r, DP_RANDOM, r->a);
-  r->x = op_pull16(r);                                       /* plx */
-  regs_leave(r);
+  uint16_t i = dp_get(s, DP_RNG_B), v = long_get(s, 0x0085CC, i);
+  i = (uint16_t)(i + 2);
+  nat_setp(s, FLAG_C, i >= 0x00C8);                          /* (the adc below takes this carry) */
+  if (i == 0x00C8) i = 0;
+  dp_set(s, DP_RNG_B, i);
+  dp_set(s, DP_RNG_A, v);
+  v = nat_adc16(s, v, dp_get(s, DP_RANDOM), s->cpu.p & FLAG_C) ^ 0xFEFE;   /* (sets C and V) */
+  dp_set(s, DP_RANDOM, v);
+  s->cpu.a = v;
+  nat_nz16(s, s->cpu.x);                                     /* (plx) */
   nat_rts(s);
 }

@@ -51,13 +51,10 @@ static void inc_f(Regs *r, uint16_t off) {                   /* inc $off,x */
  * (liveness.py: X = the object for 0E:F05A, 8D29, E213, F2F3, F58C, F625,
  * FF43, A too for the sound 0E:C005, Y too for 0E:8FF9; 0E:AC25, AC73,
  * AE6D, F158, FECE, FB47, F7F0 and the random 0E:9379 read none). ---- */
-static uint16_t ram(Snes *s, uint16_t a) { return nat_r16(s, ((uint32_t)s->cpu.db << 16) | a); }
-static void ram_set(Snes *s, uint16_t a, uint16_t v) { nat_w16(s, ((uint32_t)s->cpu.db << 16) | a, v); }
 static void next(Snes *s) { jump_to(s, 0x0E877D); }
 static void next_via_1c(Snes *s) { jump_to(s, 0x0E8778); }
 static void call(Snes *s, uint16_t addr, uint16_t x) { s->cpu.x = x; nat_call_near(s, addr); }
 static void sound(Snes *s, uint16_t x, uint16_t id) { s->cpu.a = id; call(s, 0xC005, x); }
-static uint16_t random16(Snes *s) { nat_call_near(s, 0x9379); return s->cpu.a; }
 /* dec $1E,x: the object's timer, the new value */
 static uint16_t count_down(Snes *s, uint16_t o) {
   uint16_t t = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
@@ -77,7 +74,7 @@ static uint16_t follow(Snes *s, uint16_t of) {
   return me;
 }
 /* the object freed (0E:8FF9; Y = its list index, DB $0114) */
-static void free_obj(Snes *s, uint16_t o) { s->cpu.y = ram(s, 0x0114); call(s, 0x8FF9, o); }
+static void free_obj(Snes *s, uint16_t o) { s->cpu.y = db_get(s, 0x0114); call(s, 0x8FF9, o); }
 
 /* ---- all the bosses ---- */
 
@@ -85,12 +82,12 @@ static void free_obj(Snes *s, uint16_t o) { s->cpu.y = ram(s, 0x0114); call(s, 0
  * at 7E:0771, its length 7E:078D) at the head's position (the first) plus
  * its offset ($0A, $0C), facing the way the part before it ($08) faces */
 void kaw_boss_parts(Snes *s) {
-  uint16_t head = ram(s, 0x0771);
+  uint16_t head = db_get(s, 0x0771);
   dp_set(s, 0x45, obj_get(s, head, OBJ_X));
   dp_set(s, 0x47, obj_get(s, head, OBJ_Y));
   uint16_t y = 2;
   do {
-    uint16_t p = ram(s, (uint16_t)(0x0771 + y));
+    uint16_t p = db_get(s, (uint16_t)(0x0771 + y));
     obj_set(s, p, OBJ_X, (uint16_t)(obj_get(s, p, OBJ_GOAL_X) + dp_get(s, 0x45)));
     obj_set(s, p, OBJ_Y, (uint16_t)(obj_get(s, p, OBJ_GOAL_Y) + dp_get(s, 0x47)));
     uint16_t before = obj_get(s, p, OBJ_TARGET);
@@ -99,7 +96,7 @@ void kaw_boss_parts(Snes *s) {
       obj_set(s, p, OBJ_ATTR, (obj_get(s, p, OBJ_ATTR) & 0xBFFF) | dp_get(s, 0x08));
     }
     y += 2;
-  } while (y != ram(s, 0x078D));
+  } while (y != db_get(s, 0x078D));
   next_via_1c(s);
 }
 
@@ -159,8 +156,8 @@ void kaw_boss21_palette(Snes *s) {
  * past $39C from $56: never seen) */
 static void boss4_bounds(Snes *s) {
   uint16_t x = obj_get(s, dp_get(s, 0x59), OBJ_X);
-  if (x >= 0x039C) ram_set(s, 0x0793, 0x0056);
-  else if (x < 0x0258) ram_set(s, 0x0793, 0);
+  if (x >= 0x039C) db_set(s, 0x0793, 0x0056);
+  else if (x < 0x0258) db_set(s, 0x0793, 0);
 }
 
 /* 0E:F144: level 4's boss head each frame: its script, its parts' palette,
@@ -242,7 +239,7 @@ void kaw_boss4_held(Snes *s) {
     uint16_t o = dp_get(s, 0x59);
     obj_set(s, o, OBJ_HANDLER, 0xF3B3);
     obj_set(s, o, OBJ_COUNTER, 0x0038);
-    obj_set(s, o, OBJ_TARGET, ram(s, 0x0775));
+    obj_set(s, o, OBJ_TARGET, db_get(s, 0x0775));
     next(s);
     return;
   }
@@ -283,7 +280,7 @@ void kaw_critter_held(Snes *s) {
     uint16_t o = dp_get(s, 0x59);
     obj_set(s, o, OBJ_HANDLER, 0xF440);
     obj_set(s, o, OBJ_COUNTER, 0x0038);
-    obj_set(s, o, OBJ_TARGET, ram(s, 0x0775));
+    obj_set(s, o, OBJ_TARGET, db_get(s, 0x0775));
     next(s);
     return;
   }
@@ -326,8 +323,8 @@ void kaw_critter_fall(Snes *s) {
   obj_set(s, o, OBJ_VY_FRAC, (uint16_t)v);
   if ((uint16_t)(v >> 16) != 0x0010) obj_set(s, o, OBJ_VY, (uint16_t)(v >> 16));
   nat_call_near(s, 0xE213);                                   /* F545: Y = the map address under it */
-  uint16_t tile = ram(s, s->cpu.y) & 0x03FF;
-  if (ram(s, (uint16_t)(W_TILE_ATTR + tile * 2)) & 0x0007) free_obj(s, dp_get(s, 0x59));
+  uint16_t tile = db_get(s, s->cpu.y) & 0x03FF;
+  if (db_get(s, (uint16_t)(W_TILE_ATTR + tile * 2)) & 0x0007) free_obj(s, dp_get(s, 0x59));
   next(s);
 }
 
@@ -373,11 +370,11 @@ void kaw_critter_gone(Snes *s) {
  * (step $20) with handler 0E:F5E2 for $40 frames */
 void kaw_boss4_catch(Snes *s) {
   if (count_down(s, s->cpu.x) & 0x8000) {
-    uint16_t p = ram(s, 0x077B);
+    uint16_t p = db_get(s, 0x077B);
     obj_set(s, p, OBJ_PARTS, 0x1F11);
     obj_set(s, p, OBJ_HANDLER, 0x877D);
-    obj_set(s, ram(s, 0x0779), OBJ_PARTS, 0x1ED2);
-    p = ram(s, 0x0775);
+    obj_set(s, db_get(s, 0x0779), OBJ_PARTS, 0x1ED2);
+    p = db_get(s, 0x0775);
     obj_set(s, p, OBJ_ANIM_STEP, 0x0020);
     obj_set(s, p, OBJ_HANDLER, 0xF5E2);
     obj_set(s, p, OBJ_COUNTER, 0x0040);
@@ -398,14 +395,14 @@ void kaw_boss4_eat(Snes *s) {
     next(s);
     return;
   }
-  uint16_t p = ram(s, 0x0775);
+  uint16_t p = db_get(s, 0x0775);
   obj_set(s, p, OBJ_HANDLER, 0x877D);
   obj_set(s, p, OBJ_PARTS, 0x1DF0);
   obj_set(s, p, OBJ_ANIM_STEP, 0);
-  p = ram(s, 0x0779);
+  p = db_get(s, 0x0779);
   if (obj_get(s, p, OBJ_PARTS) != 0x1EA2) {
     obj_set(s, p, OBJ_PARTS, 0x1E72);                         /* F604 */
-    obj_set(s, ram(s, 0x077B), OBJ_PARTS, 0x1EE7);
+    obj_set(s, db_get(s, 0x077B), OBJ_PARTS, 0x1EE7);
   }
   next(s);
 }
@@ -419,9 +416,9 @@ void kaw_boss4_eat(Snes *s) {
 void kaw_hammer(Snes *s) {
   call(s, 0xF05A, s->cpu.x);
   static const uint16_t slots[6] = { 0x0773, 0x0775, 0x0777, 0x0785, 0x0779, 0x077B };
-  for (int i = 0; i < 6; i++) obj_set(s, ram(s, slots[i]), OBJ_ATTR, i < 4 ? 0x0800 : 0x0C00);
+  for (int i = 0; i < 6; i++) obj_set(s, db_get(s, slots[i]), OBJ_ATTR, i < 4 ? 0x0800 : 0x0C00);
   call(s, 0x8D29, dp_get(s, 0x59));
-  if (!(ram(s, 0x078F) & 0x043E)) nat_w16(s, 0x7F6465, 0x0002);
+  if (!(db_get(s, 0x078F) & 0x043E)) nat_w16(s, 0x7F6465, 0x0002);
   next_via_1c(s);
 }
 
@@ -434,7 +431,7 @@ static void hammer_side(Snes *s, bool right) {
   obj_set(s, o, OBJ_ATTR, right ? (a | 0x4000) : (a & 0xBFFF));
   if (count_down(s, o) & 0x8000) {
     obj_set(s, o, OBJ_COUNTER, 0x0080);
-    if (!(ram(s, 0x078F) & 0x0010)) {                         /* F77A / F7B5 (never seen in play, forced) */
+    if (!(db_get(s, 0x078F) & 0x0010)) {                         /* F77A / F7B5 (never seen in play, forced) */
       uint16_t x = obj_get(s, o, OBJ_X);
       dp_set(s, 0x45, (uint16_t)(right ? x + 12 : x - 12));
       dp_set(s, 0x47, (uint16_t)(obj_get(s, o, OBJ_Y) + 4));
@@ -548,7 +545,7 @@ void kaw_boss21(Snes *s) {
   call(s, 0xF05A, s->cpu.x);
   nat_call_near(s, 0xFECE);
   call(s, 0xFF43, dp_get(s, 0x59));
-  if (!(ram(s, 0x078F) & 0x000F)) nat_w16(s, 0x7F6465, 0x0002);
+  if (!(db_get(s, 0x078F) & 0x000F)) nat_w16(s, 0x7F6465, 0x0002);
   next(s);
 }
 

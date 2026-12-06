@@ -8,15 +8,16 @@
 #define HUD 0x7F5270
 #define HUD_TILES 0x02E0C8   /* 2x2 tile blocks, 8 bytes each */
 
-static void put_block(Regs *r, uint16_t at, uint16_t a, uint16_t b, uint16_t c, uint16_t d) {
-  nat_w16(r->s, HUD + at, a);
-  nat_w16(r->s, HUD + at + 2, b);
-  nat_w16(r->s, HUD + at + 0x40, c);
-  nat_w16(r->s, HUD + at + 0x42, d);
+static void put_block(Snes *s, uint16_t at, uint16_t a, uint16_t b, uint16_t c, uint16_t d) {
+  nat_w16(s, HUD + at, a);
+  nat_w16(s, HUD + at + 2, b);
+  nat_w16(s, HUD + at + 0x40, c);
+  nat_w16(s, HUD + at + 0x42, d);
 }
-static void put_tiles(Regs *r, uint16_t at, uint16_t block) {    /* block = offset into HUD_TILES */
-  put_block(r, at, rd_long(r, HUD_TILES, block), rd_long(r, HUD_TILES + 2, block),
-            rd_long(r, HUD_TILES + 4, block), rd_long(r, HUD_TILES + 6, block));
+static uint16_t hud_tile(Snes *s, uint16_t off) { return long_get(s, HUD_TILES, off); }
+static void put_tiles(Snes *s, uint16_t at, uint16_t block) {    /* block = offset into HUD_TILES */
+  put_block(s, at, hud_tile(s, block), hud_tile(s, (uint16_t)(block + 2)),
+            hud_tile(s, (uint16_t)(block + 4)), hud_tile(s, (uint16_t)(block + 6)));
 }
 
 /* 04:D046  The status bar's unit counters: each of the 7 counters
@@ -65,61 +66,57 @@ void kaw_hud_counts(Snes *s) {
  * 0 = blank tile 02:E100, <0 = 02:E0F0's block and counts up), placed by the
  * table at 00:8712 (4 slots per unit type). */
 void kaw_hud_update(Snes *s) {
-  Regs rr = regs_enter(s), *r = &rr;
-  jsl_keep(r, 0x04D046);
-  jsr_keep(r, 0xCED4);
-  op_ldx(r, rd_dp(r, DP_LEADER));
-  op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_cmp(r, 0x0006);
-  bool blank = f_z(r);
+  nat_call_long(s, 0x04D046);
+  nat_call_near(s, 0xCED4);
+  uint16_t type = obj_get(s, dp_get(s, DP_LEADER), OBJ_UNIT) & 0x00FF;
+  bool blank = type == 6;                                      /* the king: no count */
   if (!blank) {
-    op_ldx(r, rd_dp(r, DP_LEADER));
-    op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_tax(r);
-    op_lda(r, rd_abs(r, 0x0729, r->x)); wr_dp(r, 0x08, r->a);
-    blank = f_z(r);
+    uint16_t n = db_get(s, (uint16_t)(0x0729 + type));
+    dp_set(s, 0x08, n);
+    blank = !n;
     if (!blank) {
-      op_lda(r, rd_dp(r, 0x41)); op_clc(r); op_adc(r, 0x000C); op_tax(r);
-      op_lda(r, rd_dp(r, 0x08));
-      jsl_keep(r, 0x0DF04D);                                   /* draw the count */
+      s->cpu.x = nat_adc16(s, dp_get(s, 0x41), 0x000C, false);   /* (the adc's C and V go on) */
+      s->cpu.a = n;
+      nat_nz16(s, n);
+      nat_call_long(s, 0x0DF04D);                              /* draw the count */
     }
   }
   if (blank) {                                                 /* CD9D */
-    op_lda(r, rd_dp(r, 0x41)); op_clc(r); op_adc(r, 0x000C); op_tax(r);
-    op_lda(r, 0x3055);
-    put_block(r, r->x, r->a, r->a, r->a, r->a);
+    uint16_t at = nat_adc16(s, dp_get(s, 0x41), 0x000C, false);
+    put_block(s, at, 0x3055, 0x3055, 0x3055, 0x3055);
   }
   /* CDB7 */
-  uint16_t at = rd_dp(r, 0x41);
-  put_tiles(r, at, rd_dp(r, 0x39));
-  put_tiles(r, (uint16_t)(at + 6), rd_dp(r, 0x3B));
-  uint16_t b = rd_dp(r, 0x3D);
-  for (int i = 0; i < 4; i++) wr_dp(r, (uint16_t)(0x08 + 2 * i), rd_long(r, HUD_TILES + 2 * i, b));
-  wr_abs(r, 0x0114, 0, rd_long(r, HUD_TILES, 0x0038));
-  op_ldx(r, rd_dp(r, DP_LEADER));
-  op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_asl(r); op_asl(r); op_tax(r);
-  op_ldy(r, 0x0000);
-  do {                                                         /* CE48 */
-    wr_dp(r, DP_CUR_OBJ, r->y);
-    wr_dp(r, 0x45, r->x);
-    op_lda(r, rd_abs(r, 0x0769, r->y));
-    uint16_t pos = rd_long(r, 0x008712, r->x);
-    if (f_n(r)) {
-      op_lda(r, (uint16_t)(r->a + 1)); wr_abs(r, 0x0769, r->y, r->a);
-      op_lda(r, pos); op_tax(r);
-      put_block(r, r->x, nat_r16(s, 0x02E0F0), nat_r16(s, 0x02E0F2), nat_r16(s, 0x02E0F4), r->a = nat_r16(s, 0x02E0F6));
-    } else if (f_z(r)) {
-      op_lda(r, pos); op_tax(r);
-      r->a = rd_abs(r, 0x0114, 0);
-      put_block(r, r->x, r->a, r->a, r->a, r->a);
+  uint16_t at = dp_get(s, 0x41);
+  put_tiles(s, at, dp_get(s, 0x39));
+  put_tiles(s, (uint16_t)(at + 6), dp_get(s, 0x3B));
+  uint16_t b = dp_get(s, 0x3D);
+  for (int i = 0; i < 4; i++) dp_set(s, (uint8_t)(0x08 + 2 * i), hud_tile(s, (uint16_t)(b + 2 * i)));
+  db_set(s, 0x0114, hud_tile(s, 0x0038));                      /* the blank tile */
+  uint16_t x = (uint16_t)((obj_get(s, dp_get(s, DP_LEADER), OBJ_UNIT) & 0x00FF) << 2), a = 0;
+  for (uint16_t y = 0; y != 8; y += 2) {                       /* CE48: the four indicator slots */
+    dp_set(s, DP_CUR_OBJ, y);
+    dp_set(s, 0x45, x);
+    uint16_t v = db_get(s, (uint16_t)(0x0769 + y)), pos = long_get(s, 0x008712, x);
+    if (v & 0x8000) {
+      db_set(s, (uint16_t)(0x0769 + y), (uint16_t)(v + 1));
+      a = nat_r16(s, 0x02E0F6);
+      put_block(s, pos, nat_r16(s, 0x02E0F0), nat_r16(s, 0x02E0F2), nat_r16(s, 0x02E0F4), a);
+    } else if (!v) {
+      a = db_get(s, 0x0114);
+      put_block(s, pos, a, a, a, a);
     } else {
-      op_lda(r, (uint16_t)(r->a - 1)); wr_abs(r, 0x0769, r->y, r->a);
-      op_lda(r, pos); op_tax(r);
-      put_block(r, r->x, rd_dp(r, 0x08), rd_dp(r, 0x0A), rd_dp(r, 0x0C), r->a = rd_dp(r, 0x0E));
+      db_set(s, (uint16_t)(0x0769 + y), (uint16_t)(v - 1));
+      a = dp_get(s, 0x0E);
+      put_block(s, pos, dp_get(s, 0x08), dp_get(s, 0x0A), dp_get(s, 0x0C), a);
     }
-    r->x = (uint16_t)(rd_dp(r, 0x45) + 2);                     /* CEC3 */
-    r->y = (uint16_t)(rd_dp(r, DP_CUR_OBJ) + 2);
-    op_cmp_v(r, r->y, 0x0008);
-  } while (!f_z(r));
-  regs_leave(r);
+    x = (uint16_t)(dp_get(s, 0x45) + 2);                       /* CEC3 */
+  }
+  s->cpu.a = a;                                                /* (A, X, Y and the flags of the */
+  s->cpu.x = x;                                                /* last cpy #8 as the original */
+  s->cpu.y = 0x0008;                                           /* leaves them; V from the adc */
+  nat_setp(s, FLAG_Z, true);                                   /* or 0D:F04D) */
+  nat_setp(s, FLAG_C, true);
+  nat_setp(s, FLAG_N, false);
   nat_rtl(s);
 }
 
