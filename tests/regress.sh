@@ -26,7 +26,7 @@
 #     attract demo and recordings with natives on (-N on) step no original
 #     instruction (their CPU traces, -t, stay empty)
 # The runs are independent: they go through one pool, as many at a time as
-# there are CPUs, and are checked once all have finished (~50 min on 4 CPUs).
+# there are CPUs, and are checked once all have finished (~30 min on 4 CPUs).
 #  --quick [LEVEL...]: only 1 and 2, on the given levels (default 1 6 14) and
 #     the menus (~1 min): for iterating; run the full set before pushing
 #  --busy: also verify with random input on every level (slow, ~1 min per level)
