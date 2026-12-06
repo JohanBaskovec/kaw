@@ -45,7 +45,10 @@ In `verify` mode, at each call of a translated function the core:
 2. runs the original routine until it returns as the interpreter runs it
    (`-N off`): with the scheduler between instructions (line events, HDMA,
    VBlank, the joypad's auto-read) and interrupts taken when they come. This
-   is the result the run continues from;
+   is the result the run continues from. An interrupt's handler isn't part
+   of the call: it runs as in play, with its translated routines run and
+   verified in their turn (most VBlanks come during some verified call, so
+   the NMI handler's routines would go unchecked otherwise);
 3. restores the snapshot and runs the original again, with line events and
    NMIs held back, so the routine runs uninterrupted, just as native code
    does: this is the result the C function must match;
@@ -61,6 +64,15 @@ In `verify` mode, at each call of a translated function the core:
    `off` mode at every frame (WRAM as the joypad is latched, frame numbers),
    while every translated call along it is checked. That is how the
    recordings are checked (below).
+
+Running the handlers' routines in verify this way found three exits that
+differ only in states forced by the sandbox: the NMI entry (`00:801E`) took
+DB as 0 where the original pulls it (`pha ; plb`: open bus when the stack
+pointer is off RAM); `lda field,x` on an object past the low WRAM mirror
+reads the operand byte as open bus (`obj_get` puts it on the bus first, as
+the instruction does); and a box action that lands on the pause (`0E:93AA`,
+which waits for frames) can't be compared, so `kaw_box_action_checkable`
+leaves it to the original.
 
 (Until step 2 was added, the original ran only without the scheduler, and
 the run continued from that: a routine that crossed VBlank took its NMI

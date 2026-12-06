@@ -225,7 +225,9 @@ enum {
 };
 
 /* ---- access (side effects as the bus has them; D and DB as now) ---- */
-static inline uint16_t obj_get(Snes *s, uint16_t obj, int field) { return nat_r16(s, (uint16_t)(s->cpu.d + obj + field)); }
+/* (lda field,x: the operand, the last byte fetched, is on the data bus, so an
+ * object past the low WRAM mirror, seen when forced, reads it as open bus) */
+static inline uint16_t obj_get(Snes *s, uint16_t obj, int field) { s->mdr = (uint8_t)field; return nat_r16(s, (uint16_t)(s->cpu.d + obj + field)); }
 static inline void obj_set(Snes *s, uint16_t obj, int field, uint16_t v) { nat_w16(s, (uint16_t)(s->cpu.d + obj + field), v); }
 static inline uint16_t dp_get(Snes *s, int off) { return nat_dp16(s, (uint8_t)off); }
 static inline void dp_set(Snes *s, int off, uint16_t v) { nat_set_dp16(s, (uint8_t)off, v); }

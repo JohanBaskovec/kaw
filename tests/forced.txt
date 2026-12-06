@@ -17,7 +17,7 @@ spawn_full     3  3000 0E9014 -e 1:force:0E9014:-:7F62B1:3FF:9000 -e 1:force:0E9
 spawn_none     3  1800 0E9014 -e 1:force:0E9014:-:1FAD:FFFF:9000 -e 1:force:0E9014:-:7F6417:0:9000 -e 1:force:0E9014:-:7F6261:3FF:9000 -e 1:force:0E9014:-:7F6263:3FF:9000 -e 1:force:0E9014:-:7F6265:3FF:9000 -e 1:force:0E9014:-:7F6267:3FF:9000
 map_put_kept   1  1500 0EDBD8 -e 1:force:0EDBD8:y:0:1234:1500 -e 1:force:0EDBD8:-:7DB:1234:1500
 block_kept     1  1500 0EDA38 -e 1:force:0EDA38:-:7DB:1812:1500 -e 1:force:0EDA38:-:7E5:182E:1500
-leader_panel   1  1500 0E830B -e 1:force:00801E:-:92F:8:1500
+leader_panel   1  2000 0E830B -e 1:force:00801E:-:92F:8:2000
 status_icon8   1  3000 04CED4 -e 1:force:04CED4:dFC:12:8:9000
 fall_blocks    1  3000 0E890B -e 1:force:0E890B:x:0E:200:9000
 script_wait    1  3000 0EE598 -e 1:force:0EE598:-:7F6577:A:1700
@@ -32,11 +32,11 @@ counts_type_12 12 3000 04D0C6 -e 1500:force:0E94F9:-:E4:x:2
 counts_type_5  5  3000 04D0C6 -e 1600:force:0E94F9:-:E4:x:2 -e 1600:poke:7F646F:1
 df65a_1        1  5000 -      -e 1400:force:0DF65A:x:12:200:3600
 df65a_3        3  5000 -      -e 1400:force:0DF65A:x:12:200:3600
-cast_enemy    11  3000 0E957B -e 1:force:0E957B:x:12:1:9000 -e 1:force:0E957B:x:1E:0:9000
+cast_enemy    11  3000 0E957B -R 1 -e 1:force:0E957B:x:12:1:9000 -e 1:force:0E957B:x:1E:0:9000
 step_8d67     12  3000 0E86BD -e 1:force:0E86BD:x:12:1:9000
 fire_again    15  3000 0E8AFE -e 300:force:0E8AFE:-:7EE100:0800:2700
 wait_near_22  22  3000 0E9425 -e 300:force:0E9425:-:E4:x:2700
-pair_b0a9_5    5  3000 0EB0A9 -e 300:force:0EB0A9:d7B:36:0:2700 -e 300:force:0EB0A9:d79:36:0:2700 -e 300:force:0EB0A9:-:7D:0:2700
+pair_b0a9_5    5  3000 0EB0A9 -R 7 -e 300:force:0EB0A9:d7B:36:0:2700 -e 300:force:0EB0A9:d79:36:0:2700 -e 300:force:0EB0A9:-:7D:0:2700
 pair_b0a9_8    8  3000 0EB0A9 -e 300:force:0EB0A9:d7B:36:1:2700 -e 300:force:0EB0A9:d79:36:1:2700 -e 300:force:0EB0A9:-:7D:0:2700
 wait_1e       24  3000 0EC66D -e 300:force:0EC66D:x:1E:3:2700
 wait_1e_list  24  3000 0EC66D -e 1400:force:0EC66D:x:1E:3:2 -e 1500:force:0EC66D:x:1E:2:2 -e 1600:force:0EC66D:x:1E:5:2 -e 1600:force:0EC66D:-:7F65FD:20:2

@@ -208,6 +208,18 @@ void kaw_box_action(Snes *s) {
   troop_of(s);
   s->cpu.pc = action_entry(s, db_get(s, W_BOX));
 }
+/* Under verify, a box whose action is the pause (0E:93AA, box 6's; with a
+ * bad class, seen when forced, any box can land there) runs as original:
+ * the pause waits for frames, which the comparison (NMIs held back) can't. */
+bool kaw_box_action_checkable(Snes *s) {
+  if (snes_native_mode(s) != SNES_NATIVE_VERIFY) return true;
+  uint8_t mdr = s->mdr;                                       /* (a guard leaves the machine as it was) */
+  uint16_t y = obj_get(s, s->cpu.x, OBJ_UNIT) & 0x00FF;
+  uint16_t i = (uint16_t)((dbx_get(s, W_TROOP_CLASS, y) << 4) + 2 * db_get(s, W_BOX));   /* (action_entry, its carries aside) */
+  uint16_t to = dbx_get(s, (W_ACTION_TABLE & 0xFFFF), i);
+  s->mdr = mdr;
+  return to != 0x93AA;
+}
 
 /* 0E:932E (jsl; jsr $9332 ; rtl, X = a troop's head, 04:C564): the
  * troop's chosen action (07:19), unless none (0) or busy ($80), run as

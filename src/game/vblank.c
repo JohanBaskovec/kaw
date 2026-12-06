@@ -305,9 +305,9 @@ void kaw_nmi_entry(Snes *s) {
   nat_push8(s, c->db);
   set_mx(s, true, false);                                  /* sep #$20 */
   c->a &= 0xFF00;                                          /* lda #$00 ; pha ; plb */
-  nat_push8(s, 0); nat_pull8(s);
-  c->db = 0;
-  nat_nz8(s, 0);
+  nat_push8(s, 0);
+  c->db = nat_pull8(s);                                    /* (0, unless the stack is off RAM: seen when forced) */
+  nat_nz8(s, c->db);
   c->pc = nat_r16(s, 0x000000);                            /* jmp ($0000) */
 }
 

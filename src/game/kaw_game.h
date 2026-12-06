@@ -269,6 +269,7 @@ void kaw_test_ground(Snes *s);        /* 0B:EE43 */
 void kaw_test_ladder(Snes *s);        /* 0B:EEB7 */
 void kaw_test_ahead(Snes *s);         /* 0B:EF66 */
 void kaw_box_action(Snes *s);         /* 0E:930F */
+bool kaw_box_action_checkable(Snes *s);
 void kaw_troop_action(Snes *s);       /* 0E:932E */
 void kaw_troop_unit(Snes *s);         /* 0E:D5AC */
 void kaw_catapult_start_near(Snes *s); /* 0E:D5BD */
