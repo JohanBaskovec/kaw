@@ -335,6 +335,71 @@ void kaw_block_draw(Snes *s) {
   jump_to(s, 0x0E877D);
 }
 
+/* 0D:FA2F (jsl, DB = 7E): the map tile at DB:y may be overwritten: it isn't
+ * one of the six kept tiles at DB:$07DB-$07E5 nor dp $33 */
+static bool tent_may_put(Snes *s, uint16_t y) {
+  uint16_t now = nat_r16(s, 0x7E0000u | y);
+  for (uint16_t k = 0x07DB; k <= 0x07E5; k += 2) if (now == nat_r16(s, 0x7E0000u | k)) return false;
+  return now != dp_get(s, 0x33);
+}
+/* a tile into the level map at DB:y (when it may go there) and the map's
+ * copy (0E:DF67: 7F:670B + y - $2000); `always_copy`: the copy even when
+ * the map keeps its tile */
+static void tent_put(Snes *s, uint16_t y, uint16_t tile, bool always_copy) {
+  bool may = tent_may_put(s, y);
+  if (may) nat_w16(s, 0x7E0000u | y, tile);
+  if (may || always_copy) nat_w16(s, (0x7F670Bu + (uint16_t)(y - 0x2000)) & 0xFFFFFF, tile);
+}
+
+/* 0E:DAD5 (state handler, X = an object; php/phb, DB = 7E): a tent going up
+ * on a pole, drawn as 0E:DA38 draws its block: rows of 9 map tiles from
+ * 7F:3968 picked by the counter, from 6 left of 0E:E213's address, each
+ * through 0E:DC2B (dp $08 = the tile; negative: none; $FFEE: the level's
+ * second tile, dp $0E, into the copy always); then (0E:DC14) the level's
+ * first tile (dp $0C) 8 bytes on. The two tiles come from 0E:DC8A / DC90
+ * by the level's entry in 03:FDF6. A puff now and then (0E:DB82); the
+ * counter goes down and below 0 the object is freed. Clean C: the exit
+ * (0E:877D) reads no register */
+void kaw_tent_draw(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint8_t p0 = c->p, db0 = c->db;
+  c->p &= (uint8_t)~(FLAG_M | FLAG_X);
+  c->db = 0x7E;
+  nat_call_near(s, 0xE213);                                  /* X = the object: Y = its map address */
+  uint16_t y = (uint16_t)(c->y - 6);
+  uint16_t k = (uint16_t)((long_get(s, 0x03FDF6, (uint16_t)((dp_get(s, 0xFE) - 1) << 1)) - 1) << 1);
+  dp_set(s, 0x0C, long_get(s, 0x0EDC8A, k));
+  dp_set(s, 0x0E, long_get(s, 0x0EDC90, k));
+  uint16_t o = dp_get(s, DP_CUR_OBJ), t = obj_get(s, o, OBJ_COUNTER);
+  if (t) {
+    uint16_t x = (uint16_t)(((uint16_t)(0x006F - t) & 0x0070) << 1);
+    do {
+      for (uint16_t i = 0; i < 18; i += 2, y += 2) {          /* 0E:DC2B */
+        uint16_t tile = wram_get(s, W7F(0x3968) + (uint16_t)(x + i));
+        dp_set(s, 0x08, tile);
+        if (tile == 0xFFEE) tent_put(s, y, dp_get(s, 0x0E), true);
+        else if (!(tile & 0x8000)) tent_put(s, y, tile, false);
+      }
+      y = (uint16_t)(y - 0x0212);
+      x = (uint16_t)(x + 0x0020);
+    } while (x != 0x00E0);
+  }
+  tent_put(s, (uint16_t)(y + 8), dp_get(s, 0x0C), true);      /* 0E:DC14 */
+  c->x = dp_get(s, DP_CUR_OBJ);
+  nat_call_near(s, 0xDB82);                                  /* a puff (X as it leaves it) */
+  o = c->x;
+  t = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+  obj_set(s, o, OBJ_COUNTER, t);
+  if (t & 0x8000) {
+    c->x = dp_get(s, DP_CUR_OBJ);
+    c->y = nat_r16(s, 0x7E0114);
+    nat_call_near(s, 0x8FF9);
+  }
+  c->db = db0;
+  c->p = p0;
+  jump_to(s, 0x0E877D);
+}
+
 /* the map offset of (x, y) as the original builds it in DB $1C7D-$1C7F:
  * $1C7E = y / 4 & $FE (a word store), then x / 4 & $1FE ora the word at
  * $1C7D (whose low byte is left as it was) */

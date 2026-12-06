@@ -458,6 +458,7 @@ void kaw_jl_right(Snes *s) { joypad_pair(s, 0xBFDD, 0xC029, 0); }
 void kaw_jl_up(Snes *s) { joypad_pair(s, 0xBFE1, 0xC005, 0); }
 void kaw_jl_down(Snes *s) { joypad_pair(s, 0xBFE5, 0xC017, 0); }
 void kaw_jl_up_left(Snes *s) { joypad_pair(s, 0xBFE9, 0xC005, 0xC034); }
+void kaw_jl_up_right(Snes *s) { joypad_pair(s, 0xBFF0, 0xC005, 0xC029); }
 void kaw_jl_down_left(Snes *s) { joypad_pair(s, 0xBFF7, 0xC017, 0xC034); }
 void kaw_jl_down_right(Snes *s) { joypad_pair(s, 0xBFFE, 0xC017, 0xC029); }
 void kaw_leader_stop(Snes *s) {

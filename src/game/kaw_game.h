@@ -460,6 +460,8 @@ void kaw_hammer_drop(Snes *s);        /* 0E:F842 */
 void kaw_hammer_steam(Snes *s);       /* 0E:F866 */
 void kaw_hammer_spark(Snes *s);       /* 0E:FAEB */
 void kaw_hammer_hit(Snes *s);         /* 0E:FB20 */
+void kaw_boss4_held(Snes *s);         /* 0E:F37B */
+void kaw_boss4_carried(Snes *s);      /* 0E:F3B3 */
 void kaw_boss21(Snes *s);             /* 0E:FE3B */
 void kaw_boss21_gun(Snes *s);         /* 0E:FEF9 */
 void kaw_home_in(Snes *s);            /* 0E:FF43 */
@@ -568,6 +570,9 @@ void kaw_jl_right(Snes *s);         /* 04:BFDD */
 void kaw_jl_up(Snes *s);            /* 04:BFE1 */
 void kaw_jl_down(Snes *s);          /* 04:BFE5 */
 void kaw_jl_up_left(Snes *s);       /* 04:BFE9 */
+void kaw_menu_brighten(Snes *s);       /* 0E:E96F */
+void kaw_pause_brighten_step(Snes *s); /* 0E:93EF */
+void kaw_jl_up_right(Snes *s);      /* 04:BFF0 */
 void kaw_jl_down_left(Snes *s);     /* 04:BFF7 */
 void kaw_jl_down_right(Snes *s);    /* 04:BFFE */
 void kaw_leader_stop(Snes *s);      /* 04:BFC1 */
@@ -831,6 +836,7 @@ void kaw_spawn_units(Snes *s);        /* 0E:9014 */
 void kaw_level_map_copy(Snes *s);     /* 0E:BCB2 */
 void kaw_map_put(Snes *s);            /* 0E:DBD8 */
 void kaw_block_draw(Snes *s);         /* 0E:DA38, object state handler */
+void kaw_tent_draw(Snes *s);          /* 0E:DAD5, object state handler */
 void kaw_tiles_ahead(Snes *s);        /* 0D:F66E */
 void kaw_find_doors(Snes *s);         /* 0D:E68B */
 void kaw_map_offset(Snes *s);         /* 0D:F5C4 */

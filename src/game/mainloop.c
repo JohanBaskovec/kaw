@@ -1197,6 +1197,17 @@ void kaw_pause_input(Snes *s) {                              /* 0E:93CE (after a
   c->a = dp_get(s, 0x08); nat_nz16(s, c->a);
   jump_to(s, c->a ? 0x0E93DF : 0x0E93C7);
 }
+/* 0E:E96F / 0E:93EF: inc $96 (the brightness, 16-bit) and back round the
+ * menu loop (0E:E92B) / to the pause's fade-in wait (0E:93DF). The menus
+ * layer (menus.c) puts its faster fade-in here in enhanced mode */
+static void brighten_then(Snes *s, uint32_t to) {
+  uint16_t v = (uint16_t)(dp_get(s, DP_BRIGHTNESS) + 1);
+  dp_set(s, DP_BRIGHTNESS, v);
+  nat_nz16(s, v);
+  jump_to(s, to);
+}
+void kaw_menu_brighten(Snes *s) { brighten_then(s, 0x0EE92B); }
+void kaw_pause_brighten_step(Snes *s) { brighten_then(s, 0x0E93DF); }
 void kaw_pause_brighten(Snes *s) {                           /* 0E:93E6 (after a wait) */
   Cpu *c = &s->cpu;
   dp_set(s, DP_VBLANK_COUNT, 0);

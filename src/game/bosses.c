@@ -224,6 +224,53 @@ void kaw_critter_roam(Snes *s) {
   next(s);
 }
 
+/* the troop of unit type `type` (00:0729 + type, DB-relative) has no
+ * units left: the leader (dp $FC) becomes the special object (dp $E4) */
+static void troop_gone_check(Snes *s, uint16_t type) {
+  if (nat_r16(s, (((uint32_t)s->cpu.db << 16) + 0x0729 + type) & 0xFFFFFF) == 0)
+    dp_set(s, DP_LEADER, dp_get(s, DP_SPECIAL_OBJ));
+}
+
+/* 0E:F37B: a unit level 4's boss part has hold of ($08 = the part, pair
+ * 0E:CE34) follows it (0E:F30B); when the part's parts list is $1F11 the
+ * unit is carried off (handler 0E:F3B3, $38 frames, $08 = the part at
+ * $0775). If its troop ($0729 + its whole $20) is empty, the leader goes
+ * (0E:F3AC) */
+void kaw_boss4_held(Snes *s) {
+  uint16_t holder = obj_get(s, s->cpu.x, OBJ_TARGET);
+  if (obj_get(s, holder, OBJ_PARTS) == 0x1F11) {             /* F398: carried off */
+    uint16_t o = dp_get(s, 0x59);
+    obj_set(s, o, OBJ_HANDLER, 0xF3B3);
+    obj_set(s, o, OBJ_COUNTER, 0x0038);
+    obj_set(s, o, OBJ_TARGET, ram(s, 0x0775));
+    next(s);
+    return;
+  }
+  uint16_t o = follow(s, holder);
+  troop_gone_check(s, obj_get(s, o, OBJ_UNIT));
+  next(s);
+}
+
+/* 0E:F3B3: a unit carried by level 4's boss: its type's picture (7E:F2A0),
+ * 8 pixels below its carrier ($08) for its timer, its troop checked as
+ * above; then (0E:F3E4) eaten: type 6 dies (0E:9FD8), any other is freed */
+void kaw_boss4_carried(Snes *s) {
+  uint16_t o = s->cpu.x;
+  if (count_down(s, o) & 0x8000) {                            /* F3E4 */
+    o = dp_get(s, 0x59);
+    if ((obj_get(s, o, OBJ_UNIT) & 0x00FF) == 0x0006) call(s, 0x9FD8, o);
+    else free_obj(s, o);
+    next(s);
+    return;
+  }
+  obj_set(s, o, OBJ_PARTS, long_get(s, 0x7EF2A0, obj_get(s, o, OBJ_UNIT) & 0x00FF));
+  obj_set(s, o, OBJ_ANIM_STEP, 0);
+  uint16_t me = follow(s, obj_get(s, o, OBJ_TARGET));
+  obj_set(s, me, OBJ_Y, (uint16_t)(dp_get(s, 0x0A) + 8));
+  troop_gone_check(s, obj_get(s, me, OBJ_UNIT) & 0x00FF);
+  next(s);
+}
+
 /* 0E:F406: a critter a boss part has hold of ($08 = the part, pair 0E:CE6F)
  * follows it; when the part's parts list is $1F11 the critter is carried
  * off (handler 0E:F440, $38 frames, $08 = the part at $0775); else it

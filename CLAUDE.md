@@ -122,7 +122,7 @@ regression test must pass, and `--update` it only after checking against MAME.
 
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=$PWD/work/deps/sdl3 && cmake --build build -j4
-tests/regress.sh                                  # everything, ~7 min on 4 cores (needs rom/); before pushing
+tests/regress.sh                                  # everything, ~30 min on 4 cores (needs rom/); before pushing
 tests/regress.sh --quick 5 6                      # frame hashes, verify levels 5 6 + menus, ~35 s
 tools/explore/baseline.sh && tools/explore/run_all.sh 180 work/explore -v 120   # find untested code, verify it (docs/EXPLORE.md)
 build/kaw-headless rom/kaw.sfc -N verify -l 1 ... # check translated code on one level

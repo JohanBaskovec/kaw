@@ -13,11 +13,10 @@
  *
  * Clean C (docs/TRANSLATION.md, "Clean subsystems"): names, no
  * instruction-by-instruction flag emulation. What leaves it exactly as the
- * original: memory, and the registers and flags the callers use. Without a
- * collision that is the carry (the grid's next cell address adds it,
- * 04:B915) and, since verify compares them, A/X/Y and N/Z/C/V as the failed
- * test leaves them; with one, the registers 0E:C22F hands the pair's
- * handler.
+ * original: memory, and the carry, the one register its caller reads
+ * (04:B915 adds it into the next cell address; verified with
+ * SNES_NATIVE_C_ONLY); for a pair handler that isn't translated, the
+ * registers 0E:C22F hands it.
  */
 #include "kaw_util.h"
 
@@ -71,20 +70,12 @@ static uint16_t pair_handler(Snes *s) {
 
 /* One axis of the overlap test: 0 <= a + add - b < size (the original:
  * lda a ; clc ; adc #add ; sec ; sbc b ; bpl + ; fail ; + cmp #size ; bcc
- * ok). On failure A and the flags are left as the original leaves them. */
+ * ok). On failure the carry is the original's: the sbc's, or the cmp's. */
 static bool overlap(Snes *s, uint16_t a, uint16_t b, uint16_t add, uint16_t size) {
   uint16_t v = (uint16_t)(a + add);
   uint16_t d = (uint16_t)(v - b);
   if (!(d & 0x8000) && d < size) return true;
-  s->cpu.a = d;
-  if (d & 0x8000) {                                            /* the sbc's result */
-    nat_setp(s, FLAG_C, v >= b);
-    nat_nz16(s, d);
-  } else {                                                     /* the cmp's */
-    nat_setp(s, FLAG_C, true);
-    nat_nz16(s, (uint16_t)(d - size));
-  }
-  nat_setp(s, FLAG_V, (v ^ b) & (v ^ d) & 0x8000);             /* (the sbc's; cmp keeps V) */
+  nat_setp(s, FLAG_C, (d & 0x8000) ? v >= b : true);
   return false;
 }
 
@@ -154,16 +145,16 @@ void kaw_collide(Snes *s) {
     return;
   }
   /* translated handlers (combat.c): then the same way out (or plx ; rts ;
-   * rtl for those that drop C22F's return address), registers and flags as
-   * the handler left them. Exec hooks at the handler first, as the
+   * rtl for those that drop C22F's return address). Its callers read only
+   * the carry (04:B915), so that's all the handlers keep exact of the
+   * registers and flags. Exec hooks at the handler first, as the
    * original's jmp there runs them (sandbox forces). */
   nat_exec_hooks(s, 0x0E0000u | h);
-  Regs rr = regs_enter(s), *r = &rr;
-  switch (kaw_pair_run(r, h)) {
-    case 1: regs_leave(r); s->cpu.s = sp0; nat_rtl(s); return;
-    case 2: return;                                            /* (handed over: PC set) */
+  if (kaw_pair_run(s, h)) {            /* the carry as the original leaves it (C_ONLY) */
+    s->cpu.s = sp0;
+    nat_rtl(s);
+    return;
   }
-  regs_leave(r);
   nat_cpu(s)->pc = h;                                          /* original: ... rts ; (C10A) rtl */
 }
 void kaw_collision_swap(Snes *s) {            /* 0E:C24A */

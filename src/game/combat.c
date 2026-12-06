@@ -1,8 +1,11 @@
 /*
  * Combat (bank 0E): what happens when two objects collide (the pair
  * handlers that 0E:C22F jumps to, see collide.c) and the helpers they share:
- * damage, knocking a unit back, sparks. Written with the register mirror of
- * kaw_util.h, so registers and flags come out as the original's.
+ * damage, knocking a unit back, sparks. The pair handlers, the knock, the
+ * spark and the state handlers are clean C (names, only the registers and
+ * flags callers read kept exact); the rest is still written with the
+ * register mirror of kaw_util.h, so registers and flags come out as the
+ * original's.
  *
  * Object fields used here (see kaw_mem.h for the common ones): $0E / $10 /
  * $12 state flags, $14 / $16 x speed, $18 / $1A y speed, $1C timer, $20 unit
@@ -11,27 +14,23 @@
  * type, $3A strength.
  */
 #include "kaw_util.h"
-
-/* ---- helpers (each a native of its own: RTS) ---- */
+/* ---- helpers (each a native of its own: RTS) ----
+ *
+ * The first four are clean C (docs/TRANSLATION.md, "Clean subsystems"):
+ * only the pair handlers, 0E:CA8A and each other call them (every jsr in
+ * bank 0E), and the pair handlers are native, so what's live after them is
+ * what the C callers read: X (kept: the object), Y (never written: it passes
+ * through, as 0B:ECEE stores it) and, after the spark, the carry. */
 
 /* 0E:CB44: face the way the object moves: bit 14 of $22 set when $14 >= 0 */
-static void face_by_speed(Regs *r) {
-  op_lda(r, rd_f(r, r->x, OBJ_VX));
-  bool back = f_n(r);
-  op_lda(r, rd_f(r, r->x, OBJ_ATTR));
-  if (back) op_and(r, 0xBFFF); else op_ora(r, 0x4000);
-  wr_f(r, r->x, OBJ_ATTR, r->a);
+static void face_by_speed(Snes *s, uint16_t o) {
+  if (obj_get(s, o, OBJ_VX) & 0x8000) obj_and(s, o, OBJ_ATTR, 0xBFFF);
+  else obj_or(s, o, OBJ_ATTR, 0x4000);
 }
-void kaw_face_by_speed(Snes *s) { Regs rr = regs_enter(s), *r = &rr; face_by_speed(r); regs_leave(r); nat_rts(s); }
+void kaw_face_by_speed(Snes *s) { face_by_speed(s, s->cpu.x); nat_rts(s); }
 
-/* phx ; tax (A = an index) ; lda table,x (7E:xxxx) ; plx ; cmp #$0000 */
-static void type_table(Regs *r, uint32_t table) {
-  op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF);
-  op_push16(r, r->x);
-  op_tax(r);
-  op_lda(r, rd_long(r, table, r->x));
-  op_ldx(r, op_pull16(r));
-  op_cmp(r, 0x0000);
+static uint16_t type_word(Snes *s, uint16_t o, uint32_t table) {
+  return long_get(s, table, obj_get(s, o, OBJ_UNIT) & 0x00FF);
 }
 
 /* 0E:CB58: X = an object, A = how it was hit (0 / 1 / 2 / other): it's
@@ -41,101 +40,91 @@ static void type_table(Regs *r, uint32_t table) {
  * with it; its state handler becomes 0E:CA8A (recovering). Unit type
  * whose 7E:F340 entry is $07C4, with bit 7 of $0E: only turned to face its
  * way. */
-static void knock(Regs *r) {
-  wr_dp(r, 0x2F, r->a);
-  wr_dp(r, 0x59, r->x);
-  op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_tax(r);
-  op_lda(r, rd_long(r, 0x7EF340, r->x));
-  op_cmp(r, 0x07C4);
-  if (f_z(r)) {
-    op_ldx(r, rd_dp(r, 0x59));
-    op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x0080);
-    if (!f_z(r)) { face_by_speed(r); return; }               /* (jsr $cb44 ; jmp $cc40) */
+static void knock(Snes *s, uint16_t o, uint16_t how) {
+  dp_set(s, 0x2F, how);
+  dp_set(s, DP_CUR_OBJ, o);
+  if (type_word(s, o, 0x7EF340) == 0x07C4 && (obj_get(s, o, OBJ_MOVE) & 0x0080)) {
+    face_by_speed(s, o);                                     /* (jsr $cb44 ; jmp $cc40) */
+    return;
   }
-  op_ldx(r, rd_dp(r, 0x59));                                 /* CB7D */
-  wr_f(r, r->x, OBJ_COLLIDE, 0);
-  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x0800);
-  bool b11 = !f_z(r);
-  op_lda(r, rd_f(r, r->x, OBJ_STATE));
-  if (b11) op_ora(r, 0x0200); else op_and(r, 0xFDFF);
-  wr_f(r, r->x, OBJ_STATE, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_ora(r, 0x0800); wr_f(r, r->x, OBJ_MOVE, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0xFEFF); wr_f(r, r->x, OBJ_STATE, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x0002);
-  if (!f_z(r)) { op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_ora(r, 0x0100); wr_f(r, r->x, OBJ_STATE, r->a); }
-  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_ora(r, 0x0002); wr_f(r, r->x, OBJ_MOVE, r->a);
-  wr_f(r, r->x, OBJ_HANDLER2, 0);
-  op_lda(r, 0x0003); wr_f(r, r->x, OBJ_ANIM_STEP, r->a);
-  op_lda(r, 0x000C); wr_f(r, r->x, OBJ_ANIM_PERIOD, r->a);
-  wr_f(r, r->x, OBJ_ANIM_TIME, 0);
-  op_lda(r, rd_dp(r, 0x2F));
-  bool anim;                                                 /* a hit animation (CC37), else stunned (CBDA) */
-  if (f_z(r)) {
-    anim = false;
-  } else if (op_cmp(r, 0x0001), f_z(r)) {                    /* CBE4 */
-    jsr_keep(r, 0x9379);
-    op_and(r, 0x0003); op_clc(r); op_adc(r, 0x0002);
-    wr_f(r, r->x, OBJ_ANIM_STEP, r->a);
-    type_table(r, 0x7EF228);
-    anim = !f_z(r);
-  } else if (op_cmp(r, 0x0002), f_z(r)) {                    /* CC06 */
-    type_table(r, 0x7EF2C8);
-    anim = !f_z(r);
-  } else {                                                   /* CC1C */
-    op_lda(r, 0x0009); wr_f(r, r->x, OBJ_HANDLER2, r->a);
-    wr_f(r, r->x, OBJ_ANIM_STEP, 0);
-    type_table(r, 0x7EF278);
-    anim = !f_z(r);
+  obj_set(s, o, OBJ_COLLIDE, 0);                             /* CB7D */
+  uint16_t st = obj_get(s, o, OBJ_STATE);
+  obj_set(s, o, OBJ_STATE, (obj_get(s, o, OBJ_MOVE) & 0x0800) ? st | 0x0200 : st & 0xFDFF);
+  obj_or(s, o, OBJ_MOVE, 0x0800);
+  obj_and(s, o, OBJ_STATE, 0xFEFF);
+  if (obj_get(s, o, OBJ_MOVE) & 0x0002) obj_or(s, o, OBJ_STATE, 0x0100);
+  obj_or(s, o, OBJ_MOVE, 0x0002);
+  obj_set(s, o, OBJ_HANDLER2, 0);
+  obj_set(s, o, OBJ_ANIM_STEP, 3);
+  obj_set(s, o, OBJ_ANIM_PERIOD, 0x000C);
+  obj_set(s, o, OBJ_ANIM_TIME, 0);
+  uint16_t anim;                                             /* a hit animation (CC37), else stunned (CBDA) */
+  switch (dp_get(s, 0x2F)) {
+    case 0: anim = 0; break;
+    case 1:                                                  /* CBE4 */
+      nat_call_near(s, CODE_RANDOM & 0xFFFF);                /* (keeps X) */
+      obj_set(s, o, OBJ_ANIM_STEP, (uint16_t)((s->cpu.a & 3) + 2));
+      anim = type_word(s, o, 0x7EF228);
+      break;
+    case 2: anim = type_word(s, o, 0x7EF2C8); break;         /* CC06 */
+    default:                                                 /* CC1C */
+      obj_set(s, o, OBJ_HANDLER2, 0x0009);
+      obj_set(s, o, OBJ_ANIM_STEP, 0);
+      anim = type_word(s, o, 0x7EF278);
+      break;
   }
   if (anim) {
-    wr_f(r, r->x, OBJ_PARTS, r->a);
-    wr_f(r, r->x, OBJ_DRAW, 0);
+    obj_set(s, o, OBJ_PARTS, anim);
+    obj_set(s, o, OBJ_DRAW, 0);
   } else {
-    op_lda(r, 0x000A); wr_f(r, r->x, OBJ_HANDLER2, r->a);
-    wr_f(r, r->x, OBJ_ANIM_STEP, 0);
+    obj_set(s, o, OBJ_HANDLER2, 0x000A);
+    obj_set(s, o, OBJ_ANIM_STEP, 0);
   }
-  op_lda(r, 0xCA8A); wr_f(r, r->x, OBJ_HANDLER, r->a);              /* CC3B */
+  obj_set(s, o, OBJ_HANDLER, 0xCA8A);                        /* CC3B */
 }
-void kaw_knock(Snes *s) { Regs rr = regs_enter(s), *r = &rr; knock(r); regs_leave(r); nat_rts(s); }
+void kaw_knock(Snes *s) { uint16_t o = s->cpu.x; knock(s, o, s->cpu.a); s->cpu.x = o; nat_rts(s); }
+
+/* adc: a + b + the carry the step before left (the original has no clc) */
+static uint16_t adc_c(Snes *s, uint16_t a, uint16_t b) {
+  uint32_t r = (uint32_t)a + b + ((s->cpu.p & FLAG_C) ? 1 : 0);
+  nat_setp(s, FLAG_C, r > 0xFFFF);
+  return (uint16_t)r;
+}
 
 /* 0E:CA45: X = an object: a spark (object template $10B8) at its position
- * + 1 (+ the carry) plus 0-7 at random each way. Keeps X. */
-static void spark_at(Regs *r) {
-  op_push16(r, r->x);
-  op_lda(r, rd_f(r, r->x, OBJ_X)); op_adc(r, 0x0001); wr_dp(r, 0x08, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_Y)); op_adc(r, 0x0001); wr_dp(r, 0x0A, r->a);
-  jsr_keep(r, 0x9379);
-  op_and(r, 0x0007); op_adc(r, rd_dp(r, 0x08)); wr_dp(r, 0x08, r->a);
-  jsr_keep(r, 0x9379);
-  op_and(r, 0x0007); op_adc(r, rd_dp(r, 0x0A)); wr_dp(r, 0x0A, r->a);
-  op_ldx(r, 0x10B8);
-  jsr_keep(r, 0xBD56);
-  op_cmp_v(r, r->x, 0xFFFF);
-  if (!f_z(r)) {
-    op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, OBJ_X, r->a);
-    op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, OBJ_Y, r->a);
+ * + 1 plus 0-7 at random each way, each sum with the carry the step before
+ * left (the caller's first, then the random routine's). Returns with the
+ * carry set when no spark could be made; keeps X. */
+static void spark_at(Snes *s, uint16_t o) {
+  dp_set(s, 0x08, adc_c(s, obj_get(s, o, OBJ_X), 1));
+  dp_set(s, 0x0A, adc_c(s, obj_get(s, o, OBJ_Y), 1));
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);
+  dp_set(s, 0x08, adc_c(s, s->cpu.a & 7, dp_get(s, 0x08)));
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);
+  dp_set(s, 0x0A, adc_c(s, s->cpu.a & 7, dp_get(s, 0x0A)));
+  s->cpu.x = 0x10B8;
+  nat_call_near(s, CODE_SPAWN & 0xFFFF);
+  uint16_t spark = s->cpu.x;
+  nat_setp(s, FLAG_C, spark == 0xFFFF);                      /* cpx #$ffff */
+  if (spark != 0xFFFF) {
+    obj_set(s, spark, OBJ_X, dp_get(s, 0x08));
+    obj_set(s, spark, OBJ_Y, dp_get(s, 0x0A));
   }
-  op_ldx(r, op_pull16(r));
 }
-void kaw_spark_at(Snes *s) { Regs rr = regs_enter(s), *r = &rr; spark_at(r); regs_leave(r); nat_rts(s); }
+void kaw_spark_at(Snes *s) { uint16_t o = s->cpu.x; spark_at(s, o); s->cpu.x = o; nat_rts(s); }
 
 /* 0E:CA1E: X = an object: a spark, then knocked (0E:CB58) with a random
  * kind: 0, 2, 2 or 3 */
-static void spark_and_knock(Regs *r) {
-  jsr_keep(r, 0xCA45);
-  jsr_keep(r, 0x9379);
-  op_and(r, 0x0003);
-  op_cmp(r, 0x0002);
-  if (!f_z(r)) {
-    op_cmp(r, 0x0003);
-    if (!f_z(r)) {
-      op_cmp(r, 0x0001);
-      if (f_z(r)) op_lda(r, 0x0002);
-    }
-  }
-  jsr_keep(r, 0xCB58);
+void kaw_spark_and_knock(Snes *s) {
+  uint16_t o = s->cpu.x;
+  spark_at(s, o);
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);
+  uint16_t how = s->cpu.a & 3;
+  knock(s, o, how == 1 ? 2 : how);
+  s->cpu.x = o;
+  nat_rts(s);
 }
-void kaw_spark_and_knock(Snes *s) { Regs rr = regs_enter(s), *r = &rr; spark_and_knock(r); regs_leave(r); nat_rts(s); }
+
 
 /* 0E:C271: X = an object, A = damage: health ($36) minus the damage (a
  * health that reaches exactly 0 becomes -1), unless it's kind 1 with bit 2
@@ -224,54 +213,98 @@ void kaw_kill(Snes *s) {
   regs_leave(r); nat_rts(s);
 }
 
-/* ---- pair handlers (entered by 0E:C22F's jmp; see kaw_pair_run) ---- */
+/* ---- pair handlers (entered by 0E:C22F's jmp; see kaw_pair_run) ----
+ *
+ * Clean C (docs/TRANSLATION.md, "Clean subsystems"): names, no
+ * instruction-by-instruction flag emulation. dp $79 / $7B are the two
+ * objects (coll_a / coll_b), re-read where the original re-reads them.
+ * What leaves a handler exactly as the original:
+ *  - memory;
+ *  - the carry, which 04:B915 carries into the next object's cell address
+ *    (0E:C107 is verified with SNES_NATIVE_C_ONLY). A path ends with the
+ *    carry the original set last: a comparison or addition of its own
+ *    (set_c, sub16, add16), or the routine it called last, as calls pass
+ *    the flags through;
+ *  - what callees read (liveness.py): each call sets only those registers.
+ *    0E:CA45 (the spark) and 0E:CA1E read the carry; 0B:ECEE stores Y in dp
+ *    $0C, and Y is never set here, so it passes from callee to callee as in
+ *    the original. (The stack below 0E:C107's return is dead: the
+ *    original's phx / plx pairs and 0E:C702's plx aren't needed.)
+ */
 
 static void set_sound(Regs *r, uint16_t v) {               /* lda #v ; sta $7f6709 */
   op_lda(r, v);
   nat_w16(r->s, 0x7F6709, v);
 }
 
+static uint16_t coll_a(Snes *s) { return dp_get(s, DP_COLL_A); }
+static uint16_t coll_b(Snes *s) { return dp_get(s, DP_COLL_B); }
+/* DB-relative (DB = $7E here): the boss parts' pointers at $0771.. */
+static uint16_t ram(Snes *s, uint16_t a) { return nat_r16(s, ((uint32_t)s->cpu.db << 16) | a); }
+static void ram_set(Snes *s, uint16_t a, uint16_t v) { nat_w16(s, ((uint32_t)s->cpu.db << 16) | a, v); }
+static void set_c(Snes *s, bool c) { nat_setp(s, FLAG_C, c); }
+static uint16_t sub16(Snes *s, uint16_t a, uint16_t b) { set_c(s, a >= b); return (uint16_t)(a - b); }   /* sec ; sbc */
+static uint16_t add16(Snes *s, uint16_t a, uint16_t b) { set_c(s, (uint32_t)a + b > 0xFFFF); return (uint16_t)(a + b); }   /* clc ; adc */
+
+static void call(Snes *s, uint16_t addr, uint16_t x) { s->cpu.x = x; nat_call_near(s, addr); }
+static void call_x(Snes *s, uint16_t addr, uint16_t x, uint16_t a) { s->cpu.x = x; s->cpu.a = a; nat_call_near(s, addr); }
+static void sound(Snes *s, uint16_t o, uint16_t id) { call_x(s, 0xC005, o, id); }          /* keeps X, Y, P */
+static void spark(Snes *s, uint16_t o) { call(s, 0xCA45, o); }          /* +1 to its place with the carry */
+static void swap_pair(Snes *s) { nat_call_near(s, 0xC24A); }
+/* 0E:C271: o's health less `by`; true when it's below 0 (the N it returns) */
+static bool hurt(Snes *s, uint16_t o, uint16_t by) { call_x(s, 0xC271, o, by); return s->cpu.p & FLAG_N; }
+/* 0E:9D32 with the routine it runs for a unit without its own (7F:6709) */
+static void kill_by(Snes *s, uint16_t o, uint16_t routine) { nat_w16(s, 0x7F6709, routine); call(s, 0x9D32, o); }
+/* 0B:ECEE: a push of `by` for o, less if the map is solid that way */
+static uint16_t push_limit(Snes *s, uint16_t o, uint16_t by) {
+  s->cpu.a = by; s->cpu.x = o;
+  nat_call_long(s, 0x0BECEE);
+  return s->cpu.a;
+}
+
+/* The opening test of most pairs (ldx $79/$7B ; lda field,x ; cmp #k):
+ * the pair is swapped (0E:C24A) when (field == k) == swap_if_equal, and the
+ * comparison's carry stays. */
+static void pair_order(Snes *s, uint8_t who, int field, uint16_t k, bool swap_if_equal) {
+  uint16_t v = obj_get(s, dp_get(s, who), field);
+  set_c(s, v >= k);
+  if ((v == k) == swap_if_equal) swap_pair(s);
+}
+
 /* 0E:C93A: two units fight. A sound at the first; the one further left
- * ($79 after a swap) pushes the other away (0B:ECEE scales the gap), they
+ * ($79 after a swap) pushes the other away (0B:ECEE limits the push), they
  * face each other, both are noted (0E:C292); each side's strength plus 0-7
  * at random: the weaker one gets a spark and is knocked about (0E:CA1E),
  * the stronger knocked with kind 1 and hurt by the weaker's strength; if
  * that takes its health below 0, the death sound (0E:9D32). */
-static bool pair_fight(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x0004); jsr_keep(r, 0xC005);
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_X));
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_cmp(r, rd_f(r, r->x, OBJ_X));
-  if (!f_c(r)) {
-    op_lda(r, rd_dp(r, DP_COLL_A)); op_ldx(r, rd_dp(r, DP_COLL_B));
-    wr_dp(r, DP_COLL_A, r->x); wr_dp(r, DP_COLL_B, r->a);
+static void pair_fight(Snes *s) {
+  sound(s, coll_a(s), 0x0004);
+  if (obj_get(s, coll_b(s), OBJ_X) < obj_get(s, coll_a(s), OBJ_X)) {
+    uint16_t a = coll_a(s);
+    dp_set(s, DP_COLL_A, coll_b(s));
+    dp_set(s, DP_COLL_B, a);
   }
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_X));          /* C954 */
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_sec(r); op_sbc(r, rd_f(r, r->x, OBJ_X));
-  op_sec(r); op_adc(r, 0x000A);
-  jsl_keep(r, 0x0BECEE);
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_clc(r); op_adc(r, rd_f(r, r->x, OBJ_X));
-  wr_f(r, r->x, OBJ_X, r->a);
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_X));
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_cmp(r, rd_f(r, r->x, OBJ_X));
-  uint8_t fr = f_c(r) ? DP_COLL_B : DP_COLL_A, ba = f_c(r) ? DP_COLL_A : DP_COLL_B;   /* (C98A: the other way round) */
-  op_ldx(r, rd_dp(r, fr)); op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_ora(r, 0x4000); wr_f(r, r->x, OBJ_ATTR, r->a);
-  op_ldx(r, rd_dp(r, ba)); op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xBFFF); wr_f(r, r->x, OBJ_ATTR, r->a);
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0001);   /* C99C */
-  if (f_z(r)) jsr_keep(r, 0xC292);
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0001);
-  if (f_z(r)) jsr_keep(r, 0xC292);
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_STRENGTH)); wr_dp(r, 0x08, r->a);
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_STRENGTH)); wr_dp(r, 0x0A, r->a);
-  jsr_keep(r, 0x9379); op_and(r, 0x0007); op_clc(r); op_adc(r, rd_dp(r, 0x08)); wr_dp(r, 0x08, r->a);
-  jsr_keep(r, 0x9379); op_and(r, 0x0007); op_clc(r); op_adc(r, rd_dp(r, 0x0A)); wr_dp(r, 0x0A, r->a);
-  op_cmp(r, rd_dp(r, 0x08));
-  uint8_t weak = f_c(r) ? DP_COLL_A : DP_COLL_B, strong = f_c(r) ? DP_COLL_B : DP_COLL_A;
-  op_ldx(r, rd_dp(r, weak)); jsr_keep(r, 0xCA1E);
-  op_ldx(r, rd_dp(r, strong)); op_lda(r, 0x0001); jsr_keep(r, 0xCB58);
-  op_lda(r, rd_f(r, r->x, OBJ_STRENGTH));
-  op_ldx(r, rd_dp(r, weak)); jsr_keep(r, 0xC271);
-  if (f_n(r)) { set_sound(r, 0x9DF6); jsr_keep(r, 0x9D32); }
-  return true;
+  uint16_t a = coll_a(s), b = coll_b(s);                     /* C954 */
+  uint16_t push = push_limit(s, b, (uint16_t)(obj_get(s, a, OBJ_X) - obj_get(s, b, OBJ_X) + 0x0B));
+  obj_set(s, b, OBJ_X, (uint16_t)(push + obj_get(s, b, OBJ_X)));
+  bool b_left = obj_get(s, coll_a(s), OBJ_X) >= obj_get(s, coll_b(s), OBJ_X);
+  obj_or(s, b_left ? coll_b(s) : coll_a(s), OBJ_ATTR, 0x4000);   /* they face each other */
+  obj_and(s, b_left ? coll_a(s) : coll_b(s), OBJ_ATTR, 0xBFFF);
+  if (!(obj_get(s, coll_a(s), OBJ_STATE) & 1)) call(s, 0xC292, coll_a(s));   /* C99C */
+  if (!(obj_get(s, coll_b(s), OBJ_STATE) & 1)) call(s, 0xC292, coll_b(s));
+  dp_set(s, 0x08, obj_get(s, coll_a(s), OBJ_STRENGTH));
+  dp_set(s, 0x0A, obj_get(s, coll_b(s), OBJ_STRENGTH));
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);
+  dp_set(s, 0x08, (uint16_t)((s->cpu.a & 7) + dp_get(s, 0x08)));
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);
+  dp_set(s, 0x0A, (uint16_t)((s->cpu.a & 7) + dp_get(s, 0x0A)));
+  bool b_wins = dp_get(s, 0x0A) >= dp_get(s, 0x08);
+  uint8_t weak = b_wins ? DP_COLL_A : DP_COLL_B, strong = b_wins ? DP_COLL_B : DP_COLL_A;
+  set_c(s, b_wins);                                          /* (the cmp's carry: 0E:CA1E's spark) */
+  call(s, 0xCA1E, dp_get(s, weak));
+  call_x(s, 0xCB58, dp_get(s, strong), 1);
+  uint16_t by = obj_get(s, dp_get(s, strong), OBJ_STRENGTH), w = dp_get(s, weak);
+  if (hurt(s, w, by)) kill_by(s, w, 0x9DF6);
 }
 
 /* 0E:C702: a unit runs into something that hurts it by the other's
@@ -281,91 +314,80 @@ static bool pair_fight(Regs *r) {
  * $0F78) at the other's position, counted in 7F:6417, its $36 from the
  * other's unit type (7E:F2F0, low 3 bits - 2, at least 0). Returns from
  * 0E:C10B directly (plx ; rts drop 0E:C22F's return address). */
-static bool pair_hurt(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0001);
-  if (f_z(r)) jsr_keep(r, 0xC24A);
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_STRENGTH)); wr_dp(r, 0x08, r->a);   /* C70E */
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_HEALTH)); op_sec(r); op_sbc(r, rd_dp(r, 0x08));
-  wr_f(r, r->x, OBJ_HEALTH, r->a);
-  if (f_n(r)) {                                              /* C78D: it dies */
-    op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, 0x0001); jsr_keep(r, 0xCB58);
-    op_ldx(r, rd_dp(r, DP_COLL_A)); set_sound(r, 0x9DF6); jsr_keep(r, 0x9D32);
-    return true;
+static void pair_hurt(Snes *s) {
+  if (!(obj_get(s, coll_a(s), OBJ_STATE) & 1)) swap_pair(s);
+  uint16_t by = obj_get(s, coll_b(s), OBJ_STRENGTH);         /* C70E */
+  dp_set(s, 0x08, by);
+  uint16_t a = coll_a(s), h = sub16(s, obj_get(s, a, OBJ_HEALTH), by);
+  obj_set(s, a, OBJ_HEALTH, h);
+  if (h & 0x8000) {                                          /* C78D: it dies */
+    call_x(s, 0xCB58, coll_b(s), 1);
+    kill_by(s, coll_a(s), 0x9DF6);
+    return;
   }
-  op_lda(r, 0xD345); wr_f(r, r->x, OBJ_HANDLER, r->a);
-  op_lda(r, 0x2481); wr_f(r, r->x, OBJ_PARTS, r->a);
-  wr_f(r, r->x, OBJ_DRAW, 0);
-  op_lda(r, 0x0001); wr_f(r, r->x, OBJ_ANIM_STEP, r->a);
-  op_lda(r, 0x0006); wr_f(r, r->x, OBJ_ANIM_PERIOD, r->a);
-  wr_f(r, r->x, OBJ_ANIM_TIME, 0);
-  op_ldx(r, rd_dp(r, DP_COLL_B));
-  set_sound(r, 0x9DF6); jsr_keep(r, 0x9D32);
-  op_ldx(r, rd_dp(r, DP_COLL_B));
-  op_lda(r, rd_f(r, r->x, OBJ_X)); wr_dp(r, 0x2B, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_Y)); wr_dp(r, 0x2F, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_tax(r);
-  op_lda(r, rd_long(r, 0x7EF2F0, r->x));
-  op_ldx(r, op_pull16(r));                                   /* plx: 0E:C22F's return address */
-  op_and(r, 0x0007);
-  op_lda(r, (uint16_t)(r->a - 1)); op_lda(r, (uint16_t)(r->a - 1));
-  if (f_n(r)) op_lda(r, 0x0000);
-  wr_dp(r, 0x0A, r->a);
-  op_ldx(r, 0x0F78); jsr_keep(r, 0xBD56);
-  op_cmp_v(r, r->x, 0xFFFF);
-  if (!f_z(r)) {
-    op_lda(r, (uint16_t)(nat_r16(r->s, 0x7F6417) + 1));
-    nat_w16(r->s, 0x7F6417, r->a);
-    op_lda(r, rd_dp(r, 0x2B)); wr_f(r, r->x, OBJ_X, r->a);
-    op_lda(r, rd_dp(r, 0x2F)); wr_f(r, r->x, OBJ_Y, r->a);
-    op_lda(r, rd_dp(r, 0x0A)); wr_f(r, r->x, OBJ_HEALTH, r->a);
-    op_lda(r, 0x0037); wr_f(r, r->x, OBJ_GOAL_Y, r->a);
-  }
-  return true;
+  obj_set(s, a, OBJ_HANDLER, 0xD345);
+  obj_set(s, a, OBJ_PARTS, 0x2481);
+  obj_set(s, a, OBJ_DRAW, 0);
+  obj_set(s, a, OBJ_ANIM_STEP, 1);
+  obj_set(s, a, OBJ_ANIM_PERIOD, 6);
+  obj_set(s, a, OBJ_ANIM_TIME, 0);
+  kill_by(s, coll_b(s), 0x9DF6);
+  uint16_t b = coll_b(s);
+  dp_set(s, 0x2B, obj_get(s, b, OBJ_X));
+  dp_set(s, 0x2F, obj_get(s, b, OBJ_Y));
+  uint16_t k = long_get(s, 0x7EF2F0, obj_get(s, b, OBJ_UNIT) & 0xFF) & 7;
+  dp_set(s, 0x0A, k >= 2 ? (uint16_t)(k - 2) : 0);
+  call(s, CODE_SPAWN & 0xFFFF, 0x0F78);
+  uint16_t puff = s->cpu.x;
+  set_c(s, puff == 0xFFFF);                                  /* cpx #$ffff */
+  if (puff == 0xFFFF) return;
+  nat_w16(s, 0x7F6417, (uint16_t)(nat_r16(s, 0x7F6417) + 1));
+  obj_set(s, puff, OBJ_X, dp_get(s, 0x2B));
+  obj_set(s, puff, OBJ_Y, dp_get(s, 0x2F));
+  obj_set(s, puff, OBJ_HEALTH, dp_get(s, 0x0A));
+  obj_set(s, puff, OBJ_GOAL_Y, 0x0037);
 }
 
-/* phx ; a burst (0E:95F3, size 15) ; plx ; sounds (0E:C005 $9C, 0E:9D32
- * with $9E14): X = the object that died */
-static void burst(Regs *r) {
-  op_push16(r, r->x);
-  op_lda(r, 0x000F); wr_dp(r, 0x08, r->a); wr_dp(r, 0x0A, r->a);
-  jsr_keep(r, 0x95F3);
-  op_ldx(r, op_pull16(r));
-  op_lda(r, 0x009C); jsr_keep(r, 0xC005);
-  set_sound(r, 0x9E14); jsr_keep(r, 0x9D32);
+/* a burst (0E:95F3, size 15) and sounds (0E:C005 $9C, 0E:9D32 with
+ * $9E14): o the object that died */
+static void burst(Snes *s, uint16_t o) {
+  dp_set(s, 0x08, 0x000F);
+  dp_set(s, 0x0A, 0x000F);
+  call(s, 0x95F3, o);
+  sound(s, o, 0x009C);
+  kill_by(s, o, 0x9E14);
+}
+
+/* the end of 0E:C3BD / 0E:C3FB: o, hurt, still alive: a spark (0E:CA45)
+ * and a sound; dead: a burst and other sounds */
+static void hit_end(Snes *s, uint16_t o, bool dead) {
+  if (dead) { burst(s, o); return; }
+  spark(s, o);
+  sound(s, o, 0x0004);
 }
 
 /* 0E:C3BD: something hits an object of kind $0A ($79 after a swap): the
  * other ($7B) is hurt by its strength (0E:C271). Still alive: a spark
  * (0E:CA45) and a sound; dead: a burst (0E:95F3, size 15) and other sounds
  * (0E:C005, 0E:9D32). */
-static bool pair_hit(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_KIND)); op_cmp(r, 0x000A);
-  if (!f_z(r)) jsr_keep(r, 0xC24A);
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_STRENGTH));        /* C3C9 */
-  op_ldx(r, rd_dp(r, DP_COLL_B)); jsr_keep(r, 0xC271);
-  if (!f_n(r)) {
-    jsr_keep(r, 0xCA45);
-    op_lda(r, 0x0004); jsr_keep(r, 0xC005);
-    return true;
-  }
-  burst(r);
-  return true;
+static void pair_hit(Snes *s) {
+  pair_order(s, DP_COLL_A, OBJ_KIND, 0x000A, false);
+  uint16_t by = obj_get(s, coll_a(s), OBJ_STRENGTH), b = coll_b(s);   /* C3C9 */
+  hit_end(s, b, hurt(s, b, by));
 }
 
 /* 0E:A0F6 (level 2's table): an object of kind $18 ($79 after a swap) is
  * gone at once (handler 0E:8CBA) and hurts the other by its strength
  * (0E:C271); dead, a sound (8) at it and its death (0E:9D32) by 0E:A128:
  * it blinks until its animation ends */
-static bool pair_a0f6(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_KIND)); op_cmp(r, 0x0018);
-  if (!f_z(r)) jsr_keep(r, 0xC24A);
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_STRENGTH));
-  op_ldx(r, rd_dp(r, DP_COLL_B)); jsr_keep(r, 0xC271);
-  if (!f_n(r)) return true;
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, 0x0008); jsr_keep(r, 0xC005);
-  set_sound(r, 0xA128); jsr_keep(r, 0x9D32);
-  return true;
+static void pair_a0f6(Snes *s) {
+  pair_order(s, DP_COLL_A, OBJ_KIND, 0x0018, false);
+  obj_set(s, coll_a(s), OBJ_HANDLER, 0x8CBA);
+  uint16_t by = obj_get(s, coll_a(s), OBJ_STRENGTH), b = coll_b(s);
+  if (!hurt(s, b, by)) return;
+  b = coll_b(s);
+  sound(s, b, 0x0008);
+  kill_by(s, b, 0xA128);
 }
 
 /* 0E:C3FB: something hits an object of kind 2 ($79 after a swap; 0E:C39B
@@ -373,125 +395,123 @@ static bool pair_a0f6(Regs *r) {
  * other's health is taken from its own (below 0: unless bit 1 of its $0E,
  * its handler becomes 0E:8CBA); then the other is hurt by its strength as
  * in 0E:C3BD. */
-static bool pair_hit2(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_KIND)); op_cmp(r, 0x0002);
-  if (!f_z(r)) jsr_keep(r, 0xC24A);
-  op_ldx(r, rd_dp(r, DP_COLL_A)); jsr_keep(r, 0xC39B);                   /* C407 */
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_cmp(r, 0x0002);
-  if (!f_z(r)) {
-    op_ldx(r, rd_dp(r, DP_COLL_B)); op_cmp(r, rd_f(r, r->x, OBJ_STATE));
-    if (!f_z(r)) return true;
+static void pair_hit2(Snes *s) {
+  pair_order(s, DP_COLL_A, OBJ_KIND, 0x0002, false);
+  call(s, 0xC39B, coll_a(s));                                /* C407 */
+  uint16_t st = obj_get(s, coll_a(s), OBJ_STATE);
+  if (st != 2) {
+    uint16_t other = obj_get(s, coll_b(s), OBJ_STATE);
+    if (st != other) { set_c(s, st >= other); return; }
   }
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_HEALTH)); wr_dp(r, 0x08, r->a);   /* C41C */
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_HEALTH)); op_sec(r); op_sbc(r, rd_dp(r, 0x08));
-  if (!f_n(r)) {
-    wr_f(r, r->x, OBJ_HEALTH, r->a);
-  } else {
-    op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x0002);
-    if (f_z(r)) { op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a); }
-  }
-  op_lda(r, rd_f(r, r->x, OBJ_STRENGTH));                            /* C43D */
-  op_ldx(r, rd_dp(r, DP_COLL_B)); jsr_keep(r, 0xC271);
-  if (!f_n(r)) {
-    jsr_keep(r, 0xCA45);
-    op_lda(r, 0x0004); jsr_keep(r, 0xC005);
-    return true;
-  }
-  burst(r);
-  return true;
+  uint16_t bh = obj_get(s, coll_b(s), OBJ_HEALTH);           /* C41C */
+  dp_set(s, 0x08, bh);
+  uint16_t a = coll_a(s), h = sub16(s, obj_get(s, a, OBJ_HEALTH), bh);
+  if (!(h & 0x8000)) obj_set(s, a, OBJ_HEALTH, h);
+  else if (!(obj_get(s, a, OBJ_MOVE) & 0x0002)) obj_set(s, a, OBJ_HANDLER, 0x8CBA);
+  uint16_t by = obj_get(s, a, OBJ_STRENGTH), b = coll_b(s);  /* C43D */
+  hit_end(s, b, hurt(s, b, by));
 }
 
 /* 0E:C4E8: something meets an object of kind 1 ($7B after a swap): unless
  * bit 2 of its $12, a sound (0E:C005, $20) and the death sound (0E:9D32) */
-static bool pair_touch(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_KIND)); op_cmp(r, 0x0001);
-  if (!f_z(r)) jsr_keep(r, 0xC24A);
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0004);
-  if (f_z(r)) {
-    set_sound(r, 0x9DF6);
-    op_lda(r, 0x0020); jsr_keep(r, 0xC005);
-    jsr_keep(r, 0x9D32);
-  }
-  return true;
+static void pair_touch(Snes *s) {
+  pair_order(s, DP_COLL_B, OBJ_KIND, 0x0001, false);
+  uint16_t b = coll_b(s);
+  if (obj_get(s, b, OBJ_STATE) & 0x0004) return;
+  nat_w16(s, 0x7F6709, 0x9DF6);
+  sound(s, b, 0x0020);
+  call(s, 0x9D32, b);
+}
+
+/* the other ($79) moves with the object $7B (its speed $14, $18, through
+ * dp $0A / $0C) */
+static void carry_along(Snes *s) {
+  uint16_t b = coll_b(s);
+  dp_set(s, 0x0A, obj_get(s, b, OBJ_VX));
+  dp_set(s, 0x0C, obj_get(s, b, OBJ_VY));
+  uint16_t a = coll_a(s);
+  obj_set(s, a, OBJ_X, add16(s, obj_get(s, a, OBJ_X), dp_get(s, 0x0A)));
+  obj_set(s, a, OBJ_Y, add16(s, obj_get(s, a, OBJ_Y), dp_get(s, 0x0C)));
 }
 
 /* 0E:C5C0: an object of kind 5 ($7B after a swap) carries the other along:
  * the other's position + its speed ($14, $18) */
-static bool pair_carry(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_KIND)); op_cmp(r, 0x0005);
-  if (!f_z(r)) jsr_keep(r, 0xC24A);
-  op_ldx(r, rd_dp(r, DP_COLL_B));
-  op_lda(r, rd_f(r, r->x, OBJ_VX)); wr_dp(r, 0x0A, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_VY)); wr_dp(r, 0x0C, r->a);
-  op_ldx(r, rd_dp(r, DP_COLL_A));
-  op_lda(r, rd_f(r, r->x, OBJ_X)); op_clc(r); op_adc(r, rd_dp(r, 0x0A)); wr_f(r, r->x, OBJ_X, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_Y)); op_clc(r); op_adc(r, rd_dp(r, 0x0C)); wr_f(r, r->x, OBJ_Y, r->a);
-  return true;
+static void pair_carry(Snes *s) {
+  pair_order(s, DP_COLL_B, OBJ_KIND, 0x0005, false);
+  carry_along(s);
 }
 
 /* 0E:C5E7: seven times in eight, a walking unit ($79, handler 0E:A1F0,
  * animation done) picks up the other (handler 0E:BA31) unless its
  * strength is negative: that one's strength -1, the unit carries it
  * (handler 0E:BA9B, $08 = it), flags */
-static bool pair_pick_up(Regs *r) {
-  jsr_keep(r, 0x9379);
-  op_and(r, 0x0007); op_cmp(r, 0x0001);
-  if (f_z(r)) return true;
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_HANDLER)); op_cmp(r, 0xBA31);
-  if (!f_z(r)) jsr_keep(r, 0xC24A);
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_HANDLER)); op_cmp(r, 0xA1F0);
-  if (!f_z(r)) return true;
-  op_lda(r, rd_f(r, r->x, OBJ_PARTS));
-  if (!f_z(r)) return true;
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_STRENGTH));
-  if (f_n(r)) return true;
-  op_lda(r, 0xFFFF); wr_f(r, r->x, OBJ_STRENGTH, r->a);
-  op_ldx(r, rd_dp(r, DP_COLL_A));
-  op_lda(r, 0xBA9B); wr_f(r, r->x, OBJ_HANDLER, r->a);
-  op_lda(r, rd_dp(r, DP_COLL_B)); wr_f(r, r->x, OBJ_TARGET, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x3FFF); wr_f(r, r->x, OBJ_MOVE, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_ora(r, 0x2000); wr_f(r, r->x, OBJ_STATE, r->a);
-  return true;
+static void pair_pick_up(Snes *s) {
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);
+  if ((s->cpu.a & 7) == 1) { set_c(s, true); return; }
+  pair_order(s, DP_COLL_B, OBJ_HANDLER, 0xBA31, false);
+  uint16_t a = coll_a(s), h = obj_get(s, a, OBJ_HANDLER);
+  set_c(s, h >= 0xA1F0);
+  if (h != 0xA1F0 || obj_get(s, a, OBJ_PARTS)) return;
+  uint16_t b = coll_b(s);
+  if (obj_get(s, b, OBJ_STRENGTH) & 0x8000) return;
+  obj_set(s, b, OBJ_STRENGTH, 0xFFFF);
+  a = coll_a(s);
+  obj_set(s, a, OBJ_HANDLER, 0xBA9B);
+  obj_set(s, a, OBJ_TARGET, coll_b(s));
+  obj_and(s, a, OBJ_MOVE, 0x3FFF);
+  obj_or(s, a, OBJ_STATE, 0x2000);
 }
 
 /* 0E:C581: an object of kind 5 ($7B after a swap) carries the other along
  * (the other's position + its speed) and hurts it by its strength
- * (0E:C271); dead, the death sound (0E:9D32) */
-static bool pair_carry_hurt(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_KIND)); op_cmp(r, 0x0005);
-  if (!f_z(r)) jsr_keep(r, 0xC24A);
-  op_ldx(r, rd_dp(r, DP_COLL_B));
-  wr_dp(r, 0x08, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_VX)); wr_dp(r, 0x0A, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_VY)); wr_dp(r, 0x0C, r->a);
-  op_ldx(r, rd_dp(r, DP_COLL_A));
-  op_lda(r, rd_f(r, r->x, OBJ_X)); op_clc(r); op_adc(r, rd_dp(r, 0x0A)); wr_f(r, r->x, OBJ_X, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_Y)); op_clc(r); op_adc(r, rd_dp(r, 0x0C)); wr_f(r, r->x, OBJ_Y, r->a);
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_STRENGTH));
-  op_ldx(r, rd_dp(r, DP_COLL_A));
-  jsr_keep(r, 0xC271);
-  if (f_n(r)) { set_sound(r, 0x9DF6); jsr_keep(r, 0x9D32); }
-  return true;
+ * (0E:C271); dead, the death sound (0E:9D32). (dp $08 gets the A the test
+ * left: the kind of the object $7B held before the swap.) */
+static void pair_carry_hurt(Snes *s) {
+  uint16_t kind = obj_get(s, coll_b(s), OBJ_KIND);
+  pair_order(s, DP_COLL_B, OBJ_KIND, 0x0005, false);
+  dp_set(s, 0x08, kind);
+  carry_along(s);
+  uint16_t by = obj_get(s, coll_b(s), OBJ_STRENGTH), a = coll_a(s);
+  if (hurt(s, a, by)) kill_by(s, a, 0x9DF6);
 }
 
 /* 0E:C630: like 0E:C5E7 without the chance: a unit of collision type 6
  * ($79, low byte of $20) picks up the other (handler 0E:BA31) unless its
  * strength is negative: that one's strength -1, the unit carries it
  * (handler 0E:BA38, $26 = it), flags */
-static bool pair_pick_up_6(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_HANDLER)); op_cmp(r, 0xBA31);
-  if (!f_z(r)) jsr_keep(r, 0xC24A);
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_cmp(r, 0x0006);
-  if (!f_z(r)) return true;
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_STRENGTH));
-  if (f_n(r)) return true;
-  op_lda(r, 0xFFFF); wr_f(r, r->x, OBJ_STRENGTH, r->a);
-  op_ldx(r, rd_dp(r, DP_COLL_A));
-  op_lda(r, 0xBA38); wr_f(r, r->x, OBJ_HANDLER, r->a);
-  op_lda(r, rd_dp(r, DP_COLL_B)); wr_f(r, r->x, OBJ_KIND, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0x3FFF); wr_f(r, r->x, OBJ_MOVE, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_ora(r, 0x2000); wr_f(r, r->x, OBJ_STATE, r->a);
-  return true;
+static void pair_pick_up_6(Snes *s) {
+  pair_order(s, DP_COLL_B, OBJ_HANDLER, 0xBA31, false);
+  uint16_t a = coll_a(s), type = obj_get(s, a, OBJ_UNIT) & 0xFF;
+  set_c(s, type >= 6);
+  if (type != 6) return;
+  uint16_t b = coll_b(s);
+  if (obj_get(s, b, OBJ_STRENGTH) & 0x8000) return;
+  obj_set(s, b, OBJ_STRENGTH, 0xFFFF);
+  a = coll_a(s);
+  obj_set(s, a, OBJ_HANDLER, 0xBA38);
+  obj_set(s, a, OBJ_KIND, coll_b(s));
+  obj_and(s, a, OBJ_MOVE, 0x3FFF);
+  obj_or(s, a, OBJ_STATE, 0x2000);
+}
+
+/* The pairs at 0E:CD7C..0E:D05C share a shape: make the object of one
+ * collision type $79 (0E:C24A swaps), keep its strength ($3A) in $08,
+ * 0E:C39B first when its type is 2. Returns $79. */
+static uint16_t pair_strength(Snes *s) {
+  uint16_t a = coll_a(s), type = obj_get(s, a, OBJ_COLLIDE);
+  dp_set(s, 0x08, obj_get(s, a, OBJ_STRENGTH));
+  set_c(s, type >= 2);
+  if (type == 2) call(s, 0xC39B, a);
+  return a;
+}
+
+/* o's countdown ($36) less the strength in dp $08: true when that takes it
+ * below 0 (then it isn't stored) */
+static bool wear_down(Snes *s, uint16_t o) {
+  uint16_t c = sub16(s, obj_get(s, o, OBJ_COUNTDOWN), dp_get(s, 0x08));
+  if (c & 0x8000) return true;
+  obj_set(s, o, OBJ_COUNTDOWN, c);
+  return false;
 }
 
 /* 0E:CC85: a type-$1E object ($7B after a swap) meets the other: the
@@ -500,146 +520,115 @@ static bool pair_pick_up_6(Regs *r) {
  * 0E:CCB2, or 0E:CD49 on level 21, which has its own copy at 0E:CD32 and
  * first runs 0E:D0B8): dead, its handler $F887 ($FE58), a sound, and off
  * level 21 the boss's parts updated; either way the other's handler 8CBA */
-static bool pair_cc85(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x001E);
-  if (f_z(r)) jsr_keep(r, 0xC24A);
-  op_lda(r, rd_dp(r, DP_LEVEL)); op_cmp(r, 0x0015);
-  bool l21 = f_z(r);
-  op_ldx(r, rd_dp(r, DP_COLL_A));
-  op_lda(r, rd_f(r, r->x, OBJ_STRENGTH)); wr_dp(r, 0x08, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x0002);
-  if (f_z(r)) jsr_keep(r, 0xC39B);
-  op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_cmp(r, 0x0000);
-  if (f_z(r)) return true;
-  if (l21) jsr_keep(r, 0xD0B8);                              /* CD49 */
-  op_ldx(r, rd_dp(r, DP_COLL_B));
-  if (!l21) { op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xF1FF); wr_f(r, r->x, OBJ_ATTR, r->a); }   /* CCB2 */
-  op_lda(r, rd_f(r, r->x, OBJ_COUNTDOWN)); op_sec(r); op_sbc(r, rd_dp(r, 0x08));
-  if (!f_n(r)) { wr_f(r, r->x, OBJ_COUNTDOWN, r->a); goto done; }
-  op_lda(r, l21 ? 0xFE58 : 0xF887); wr_f(r, r->x, OBJ_HANDLER, r->a);   /* dead */
-  op_lda(r, 0x009C); jsr_keep(r, 0xC005);
-  op_lda(r, l21 ? 0x0020 : 0x0040); wr_f(r, r->x, OBJ_COUNTER, r->a);
-  op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
-  if (!l21) {                                                /* CCDD: the boss's parts ($0773-$0777) */
-    static const uint16_t part[3] = { 0x0773, 0x0775, 0x0777 }, bit[3] = { 2, 4, 8 };
-    for (int i = 0; i < 3; i++) {
-      op_cmp_v(r, r->x, rd_abs(r, part[i], 0));
-      if (f_z(r)) { op_lda(r, rd_abs(r, 0x078F, 0)); op_and(r, (uint16_t)~bit[i]); wr_abs(r, 0x078F, 0, r->a); }
-    }
-    op_lda(r, rd_abs(r, 0x078F, 0)); op_and(r, 0x000A);
-    if (f_z(r)) {                                            /* parts 1 and 3 both gone */
-      op_ldx(r, rd_abs(r, 0x0771, 0)); op_lda(r, 0xF8E6); wr_f(r, r->x, OBJ_HANDLER2, r->a);
-      for (int i = 0; i < 3; i++) { op_ldx(r, rd_abs(r, part[i], 0)); wr_f(r, r->x, OBJ_ANIM_STEP, 0); }
+static void pair_cc85(Snes *s) {
+  pair_order(s, DP_COLL_A, OBJ_COLLIDE, 0x001E, true);
+  bool l21 = dp_get(s, DP_LEVEL) == 0x15;
+  uint16_t a = pair_strength(s);
+  if (!obj_get(s, a, OBJ_STATE)) { set_c(s, true); return; }
+  if (l21) nat_call_near(s, 0xD0B8);                         /* CD49 */
+  uint16_t b = coll_b(s);
+  if (!l21) obj_and(s, b, OBJ_ATTR, 0xF1FF);                 /* CCB2 */
+  if (wear_down(s, b)) {                                     /* dead */
+    obj_set(s, b, OBJ_HANDLER, l21 ? 0xFE58 : 0xF887);
+    sound(s, b, 0x009C);
+    obj_set(s, b, OBJ_COUNTER, l21 ? 0x0020 : 0x0040);
+    obj_set(s, b, OBJ_DRAW, 0x0020);
+    if (!l21) {                                              /* CCDD: the boss's parts ($0773-$0777) */
+      static const uint16_t part[3] = { 0x0773, 0x0775, 0x0777 }, bit[3] = { 2, 4, 8 };
+      for (int i = 0; i < 3; i++) {
+        uint16_t p = ram(s, part[i]);
+        set_c(s, b >= p);                                    /* cpx */
+        if (b == p) ram_set(s, 0x078F, ram(s, 0x078F) & (uint16_t)~bit[i]);
+      }
+      if (!(ram(s, 0x078F) & 0x000A)) {                      /* parts 1 and 3 both gone */
+        obj_set(s, ram(s, 0x0771), OBJ_HANDLER2, 0xF8E6);
+        for (int i = 0; i < 3; i++) obj_set(s, ram(s, part[i]), OBJ_ANIM_STEP, 0);
+      }
     }
   }
-done:                                                        /* CD2A / CD74 */
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);
-  return true;
+  obj_set(s, coll_a(s), OBJ_HANDLER, 0x8CBA);                /* CD2A / CD74 */
 }
 
 /* 0E:C6C5: an object of kind $20 ($79 after a swap) hits the other, which
  * is hurt by its strength (0E:C271): still alive, a spark and a sound;
- * dead, two sparks and the death sound. Either way the kind-$20 object's
- * handler becomes 0E:8CBA. */
-static bool pair_hit3(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_KIND)); op_cmp(r, 0x0020);
-  if (!f_z(r)) jsr_keep(r, 0xC24A);
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_STRENGTH));
-  op_ldx(r, rd_dp(r, DP_COLL_B)); jsr_keep(r, 0xC271);
-  if (!f_n(r)) {
-    jsr_keep(r, 0xCA45);
-    op_lda(r, 0x0004); jsr_keep(r, 0xC005);
-    op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);
-    return true;
+ * dead, two sparks and its death (0E:9D32, with whatever 7F:6709 holds).
+ * Either way the kind-$20 object's handler becomes 0E:8CBA. */
+static void pair_hit3(Snes *s) {
+  pair_order(s, DP_COLL_A, OBJ_KIND, 0x0020, false);
+  uint16_t by = obj_get(s, coll_a(s), OBJ_STRENGTH), b = coll_b(s);
+  if (!hurt(s, b, by)) {
+    spark(s, b);
+    sound(s, b, 0x0004);
+    obj_set(s, coll_a(s), OBJ_HANDLER, 0x8CBA);
+    return;
   }
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);
-  op_ldx(r, rd_dp(r, DP_COLL_B));
-  jsr_keep(r, 0xCA45); jsr_keep(r, 0xCA45);
-  op_ldx(r, rd_dp(r, DP_COLL_B)); jsr_keep(r, 0x9D32);
-  return true;
+  obj_set(s, coll_a(s), OBJ_HANDLER, 0x8CBA);
+  b = coll_b(s);
+  spark(s, b);
+  spark(s, b);
+  call(s, 0x9D32, coll_b(s));
 }
 
 /* 0E:CC41: something touches an object waiting in state 0E:C66D ($7B, after
  * a swap if needed), which wakes it: its counter ($1E, what 0E:C66D waits
  * on) and animation step $78, animation $1BB1 from the start (period $F0),
  * drawing $20, state 0; dp $59 = it */
-static bool pair_wake(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_HANDLER)); op_cmp(r, 0xC66D);
-  if (!f_z(r)) jsr_keep(r, 0xC24A);
-  op_ldx(r, rd_dp(r, DP_COLL_B));                            /* CC4D */
-  op_lda(r, 0x0078); wr_f(r, r->x, OBJ_COUNTER, r->a);
-  op_lda(r, 0x1BB1); wr_f(r, r->x, OBJ_PARTS, r->a);
-  op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
-  op_lda(r, 0x0078); wr_f(r, r->x, OBJ_ANIM_STEP, r->a);
-  wr_f(r, r->x, OBJ_STATE, 0);
-  op_lda(r, 0x00F0); wr_f(r, r->x, OBJ_ANIM_PERIOD, r->a);
-  wr_f(r, r->x, OBJ_ANIM_TIME, 0);
-  wr_dp(r, DP_CUR_OBJ, r->x);
-  return true;
+static void pair_wake(Snes *s) {
+  pair_order(s, DP_COLL_B, OBJ_HANDLER, 0xC66D, false);
+  uint16_t b = coll_b(s);                                    /* CC4D */
+  obj_set(s, b, OBJ_COUNTER, 0x0078);
+  obj_set(s, b, OBJ_PARTS, 0x1BB1);
+  obj_set(s, b, OBJ_DRAW, 0x0020);
+  obj_set(s, b, OBJ_ANIM_STEP, 0x0078);
+  obj_set(s, b, OBJ_STATE, 0);
+  obj_set(s, b, OBJ_ANIM_PERIOD, 0x00F0);
+  obj_set(s, b, OBJ_ANIM_TIME, 0);
+  dp_set(s, DP_CUR_OBJ, b);
 }
 
 /* 0E:C47A: $79 hits $7B (sound $1A; after a swap if $79 is "off"):
  * 0E:C292 on $79, 0E:CB58 (1) on $7B; $79's strength ($36) down by one,
  * and unless that uses it up or the two face the same way (then $79 is
  * killed, 0E:9D32), $7B is pushed 8 pixels the way $79 faces (0B:ECEE) */
-static bool pair_c47a(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x001A); jsr_keep(r, 0xC005);
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0001);
-  if (!f_z(r)) jsr_keep(r, 0xC24A);
-  op_ldx(r, rd_dp(r, DP_COLL_A)); jsr_keep(r, 0xC292);       /* C48E */
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, 0x0001); jsr_keep(r, 0xCB58);
-  op_ldx(r, rd_dp(r, DP_COLL_A));
-  op_lda(r, rd_f(r, r->x, OBJ_HEALTH)); op_lda(r, (uint16_t)(r->a - 1));
-  bool kill = f_z(r) || f_n(r);
+static void pair_c47a(Snes *s) {
+  sound(s, coll_a(s), 0x001A);
+  if (obj_get(s, coll_a(s), OBJ_STATE) & 1) swap_pair(s);
+  call(s, 0xC292, coll_a(s));                                /* C48E */
+  call_x(s, 0xCB58, coll_b(s), 1);
+  uint16_t a = coll_a(s), h = (uint16_t)(obj_get(s, a, OBJ_HEALTH) - 1);
+  bool kill = h == 0 || (h & 0x8000);
   if (!kill) {
-    wr_f(r, r->x, OBJ_HEALTH, r->a);
-    op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0x4000); wr_dp(r, 0x0A, r->a);
-    op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_ATTR)); wr_dp(r, 0x0C, r->a);
-    op_and(r, 0x4000); op_cmp(r, rd_dp(r, 0x0A));
-    kill = f_z(r);
+    obj_set(s, a, OBJ_HEALTH, h);
+    uint16_t other = obj_get(s, coll_b(s), OBJ_ATTR) & 0x4000;
+    dp_set(s, 0x0A, other);
+    uint16_t attr = obj_get(s, coll_a(s), OBJ_ATTR);
+    dp_set(s, 0x0C, attr);
+    set_c(s, (attr & 0x4000) >= other);
+    kill = (attr & 0x4000) == other;                         /* facing the same way */
   }
-  if (kill) {                                                /* C4E2 */
-    op_ldx(r, rd_dp(r, DP_COLL_A)); jsr_keep(r, 0x9D32);
-    return true;
-  }
-  op_lda(r, rd_dp(r, 0x0C)); op_and(r, 0x4000);
-  bool right = f_z(r);                                       /* (facing right: bit 14 clear) */
-  op_ldx(r, rd_dp(r, DP_COLL_B));
-  op_lda(r, right ? 0xFFF8 : 0x0008);
-  jsl_keep(r, 0x0BECEE);
-  op_clc(r); op_adc(r, rd_f(r, r->x, OBJ_X)); wr_f(r, r->x, OBJ_X, r->a);
-  return true;
+  if (kill) { call(s, 0x9D32, coll_a(s)); return; }          /* C4E2 */
+  uint16_t b = coll_b(s);
+  uint16_t push = push_limit(s, b, (dp_get(s, 0x0C) & 0x4000) ? 0x0008 : 0xFFF8);
+  obj_set(s, b, OBJ_X, add16(s, push, obj_get(s, b, OBJ_X)));
 }
 
 /* 0E:C816: something touches a treasure (kind $16; after a swap, the
  * treasure is $79): taken only by the king (unit type 6) when he's not
  * "off" ($12 bit 0): a sound ($AA), its value ($0A) added to the score
  * (7F:6567), and it goes (no collision, drawing $20, handler 0E:8CBA) */
-static bool pair_treasure(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_KIND)); op_cmp(r, 0x0016);
-  if (!f_z(r)) jsr_keep(r, 0xC24A);
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0001);   /* C822 */
-  if (!f_z(r)) return true;
-  op_lda(r, rd_f(r, r->x, OBJ_UNIT)); op_and(r, 0x00FF); op_cmp(r, 0x0006);
-  if (!f_z(r)) return true;
-  op_ldx(r, rd_dp(r, DP_COLL_A));
-  op_lda(r, 0x00AA); jsr_keep(r, 0xC005);
-  op_ldx(r, rd_dp(r, DP_COLL_A));
-  op_lda(r, nat_r16(r->s, 0x7F6567)); op_clc(r); op_adc(r, rd_f(r, r->x, OBJ_GOAL_X));
-  nat_w16(r->s, 0x7F6567, r->a);
-  wr_f(r, r->x, OBJ_COLLIDE, 0);
-  op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
-  op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);
-  return true;
-}
-
-/* The pairs at 0E:CD7C..0E:D05C share a shape: make the object of one
- * collision type $79 (0E:C24A swaps), keep its strength ($3A) in $08,
- * 0E:C39B first when its type is 2. */
-static void pair_strength(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_STRENGTH)); wr_dp(r, 0x08, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x0002);
-  if (f_z(r)) jsr_keep(r, 0xC39B);
+static void pair_treasure(Snes *s) {
+  pair_order(s, DP_COLL_A, OBJ_KIND, 0x0016, false);
+  uint16_t b = coll_b(s);                                    /* C822 */
+  if (obj_get(s, b, OBJ_STATE) & 1) return;
+  uint16_t type = obj_get(s, b, OBJ_UNIT) & 0xFF;
+  set_c(s, type >= 6);
+  if (type != 6) return;
+  sound(s, coll_a(s), 0x00AA);
+  uint16_t a = coll_a(s);
+  nat_w16(s, 0x7F6567, add16(s, nat_r16(s, 0x7F6567), obj_get(s, a, OBJ_GOAL_X)));
+  obj_set(s, a, OBJ_COLLIDE, 0);
+  obj_set(s, a, OBJ_DRAW, 0x0020);
+  obj_set(s, a, OBJ_HANDLER, 0x8CBA);
 }
 
 /* 0E:CD7C: type $1C meets something ($79 the other after the swap): only
@@ -647,88 +636,104 @@ static void pair_strength(Regs *r) {
  * play, forced): the $1C object's attribute bits $0E00 cleared, its
  * countdown less the strength (below 0: dead, handler $F8FB, a sound, no
  * more collisions), the other's handler 8CBA */
-static bool pair_cd7c(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x001C);
-  if (f_z(r)) jsr_keep(r, 0xC24A);
-  pair_strength(r);
-  op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_cmp(r, 0x0000);
-  if (f_z(r)) return true;
-  op_ldx(r, rd_dp(r, DP_COLL_B));                            /* CD9F */
-  op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xF1FF); wr_f(r, r->x, OBJ_ATTR, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_COUNTDOWN)); op_sec(r); op_sbc(r, rd_dp(r, 0x08));
-  if (!f_n(r)) wr_f(r, r->x, OBJ_COUNTDOWN, r->a);
-  else {                                                     /* CDB5: dead */
-    op_lda(r, 0xF8FB); wr_f(r, r->x, OBJ_HANDLER, r->a);
-    op_lda(r, 0x009C); jsr_keep(r, 0xC005);
-    op_lda(r, 0x0020); wr_f(r, r->x, OBJ_COUNTER, r->a);
-    op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
-    wr_f(r, r->x, OBJ_COLLIDE, 0);
+static void pair_cd7c(Snes *s) {
+  pair_order(s, DP_COLL_A, OBJ_COLLIDE, 0x001C, true);
+  uint16_t a = pair_strength(s);
+  if (!obj_get(s, a, OBJ_STATE)) { set_c(s, true); return; }
+  uint16_t b = coll_b(s);                                    /* CD9F */
+  obj_and(s, b, OBJ_ATTR, 0xF1FF);
+  if (wear_down(s, b)) {                                     /* CDB5: dead */
+    obj_set(s, b, OBJ_HANDLER, 0xF8FB);
+    sound(s, b, 0x009C);
+    obj_set(s, b, OBJ_COUNTER, 0x0020);
+    obj_set(s, b, OBJ_DRAW, 0x0020);
+    obj_set(s, b, OBJ_COLLIDE, 0);
   }
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);   /* CDD0 */
-  return true;
+  obj_set(s, coll_a(s), OBJ_HANDLER, 0x8CBA);                /* CDD0 */
+}
+
+/* level 4's boss reacts (the object at $077B: parts $1F05, handler
+ * 0E:F5B4, counter $10) */
+static void boss4_flinch(Snes *s) {
+  uint16_t o = ram(s, 0x077B);
+  obj_set(s, o, OBJ_PARTS, 0x1F05);
+  obj_set(s, o, OBJ_HANDLER, 0xF5B4);
+  obj_set(s, o, OBJ_COUNTER, 0x0010);
+}
+
+/* 0E:CE34: something ($79) meets type $1B (made $7B by 0E:C24A when the
+ * other way round): the $7B one is held by the boss part $79 (handler
+ * 0E:F37B, target $79, no more collisions, made the current object dp $59;
+ * unless of type 6, 0E:86BD first); level 4's boss reacts */
+static void pair_ce34(Snes *s) {
+  pair_order(s, DP_COLL_A, OBJ_COLLIDE, 0x001B, false);
+  uint16_t b = coll_b(s);
+  obj_set(s, b, OBJ_HANDLER, 0xF37B);
+  obj_set(s, b, OBJ_COLLIDE, 0);
+  dp_set(s, DP_CUR_OBJ, b);
+  uint16_t type = obj_get(s, b, OBJ_UNIT) & 0xFF;
+  set_c(s, type >= 6);
+  if (type != 6) call(s, 0x86BD, b);
+  obj_set(s, b, OBJ_TARGET, coll_a(s));
+  boss4_flinch(s);
 }
 
 /* 0E:CE6F: type $1B ($79) meets something: the other's handler becomes
- * 0E:F406 with $79 as its target; the object at $077B gets parts $1F05,
- * handler 0E:F5B4 and counter $10. (With the types the other way round,
- * 0E:CE96, never seen in play: the same for the $7B one.) */
-static bool pair_ce6f(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x001B);
-  bool a = f_z(r);                                           /* (else CE96, never seen in play) */
-  if (a) op_ldx(r, rd_dp(r, DP_COLL_B));
-  op_lda(r, 0xF406); wr_f(r, r->x, OBJ_HANDLER, r->a);
-  op_lda(r, rd_dp(r, a ? DP_COLL_A : DP_COLL_B)); wr_f(r, r->x, OBJ_TARGET, r->a);
-  op_ldx(r, rd_abs(r, 0x077B, 0));
-  op_lda(r, 0x1F05); wr_f(r, r->x, OBJ_PARTS, r->a);
-  op_lda(r, 0xF5B4); wr_f(r, r->x, OBJ_HANDLER, r->a);
-  op_lda(r, 0x0010); wr_f(r, r->x, OBJ_COUNTER, r->a);
-  return true;
+ * 0E:F406 with $79 as its target; level 4's boss reacts. (With the types
+ * the other way round, 0E:CE96, never seen in play: the same for the $7B
+ * one.) */
+static void pair_ce6f(Snes *s) {
+  uint16_t type = obj_get(s, coll_a(s), OBJ_COLLIDE);
+  set_c(s, type >= 0x1B);
+  bool first = type == 0x1B;
+  uint16_t o = first ? coll_b(s) : coll_a(s);
+  obj_set(s, o, OBJ_HANDLER, 0xF406);
+  obj_set(s, o, OBJ_TARGET, first ? coll_a(s) : coll_b(s));
+  boss4_flinch(s);
 }
 
 /* 0E:CEC8: type $1A meets something: 0E:F58C on the other one, a sound
  * ($24) */
-static bool pair_cec8(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x001A);
-  if (f_z(r)) op_ldx(r, rd_dp(r, DP_COLL_B));
-  jsr_keep(r, 0xF58C);
-  op_lda(r, 0x0024); jsr_keep(r, 0xC005);
-  return true;
+static void pair_cec8(Snes *s) {
+  uint16_t type = obj_get(s, coll_a(s), OBJ_COLLIDE);
+  set_c(s, type >= 0x1A);
+  uint16_t o = type == 0x1A ? coll_b(s) : coll_a(s);
+  call(s, 0xF58C, o);
+  sound(s, o, 0x0024);
 }
 
 /* 0E:CEDD: something meets type $1D (a Steam Hammer part): unless the
  * other one has bit 0 of its state, or the part at $0779 is already
  * smoking (handler 0E:FA7F), the part at $0787 sparks once (handler
  * 0E:FB20) */
-static bool pair_cedd(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x001D);
-  if (f_z(r)) op_ldx(r, rd_dp(r, DP_COLL_B));
-  op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0001);
-  if (!f_z(r)) return true;
-  op_ldx(r, rd_abs(r, 0x0779, 0)); op_lda(r, rd_f(r, r->x, OBJ_HANDLER)); op_cmp(r, 0xFA7F);
-  if (f_z(r)) return true;
-  op_ldx(r, rd_abs(r, 0x0787, 0)); op_lda(r, 0xFB20); wr_f(r, r->x, OBJ_HANDLER, r->a);
-  return true;
+static void pair_cedd(Snes *s) {
+  uint16_t type = obj_get(s, coll_a(s), OBJ_COLLIDE);
+  set_c(s, type >= 0x1D);
+  uint16_t o = type == 0x1D ? coll_b(s) : coll_a(s);
+  if (obj_get(s, o, OBJ_STATE) & 1) return;
+  uint16_t h = obj_get(s, ram(s, 0x0779), OBJ_HANDLER);
+  set_c(s, h >= 0xFA7F);
+  if (h == 0xFA7F) return;
+  obj_set(s, ram(s, 0x0787), OBJ_HANDLER, 0xFB20);
 }
 
 /* 0E:CF02: something meets type $19 (made $7B): the other ($79) is
  * knocked down: handler 0E:F563, secondary handler 0E:877D, counter $40,
  * moving again, parts $1D2C, drawing $20, animation step 1 period 4, no
  * more collisions */
-static bool pair_cf02(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x0019);
-  if (!f_z(r)) jsr_keep(r, 0xC24A);
-  pair_strength(r);
-  op_ldx(r, rd_dp(r, DP_COLL_A));
-  op_lda(r, 0xF563); wr_f(r, r->x, OBJ_HANDLER, r->a);
-  op_lda(r, 0x877D); wr_f(r, r->x, OBJ_HANDLER2, r->a);
-  op_lda(r, 0x0040); wr_f(r, r->x, OBJ_COUNTER, r->a);
-  op_lda(r, rd_f(r, r->x, OBJ_MOVE)); op_and(r, 0xFFFD); wr_f(r, r->x, OBJ_MOVE, r->a);
-  op_lda(r, 0x1D2C); wr_f(r, r->x, OBJ_PARTS, r->a);
-  op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
-  op_lda(r, 0x0001); wr_f(r, r->x, OBJ_ANIM_STEP, r->a);
-  op_lda(r, 0x0004); wr_f(r, r->x, OBJ_ANIM_PERIOD, r->a);
-  wr_f(r, r->x, OBJ_COLLIDE, 0);
-  return true;
+static void pair_cf02(Snes *s) {
+  pair_order(s, DP_COLL_A, OBJ_COLLIDE, 0x0019, false);
+  pair_strength(s);
+  uint16_t a = coll_a(s);
+  obj_set(s, a, OBJ_HANDLER, 0xF563);
+  obj_set(s, a, OBJ_HANDLER2, 0x877D);
+  obj_set(s, a, OBJ_COUNTER, 0x0040);
+  obj_and(s, a, OBJ_MOVE, 0xFFFD);
+  obj_set(s, a, OBJ_PARTS, 0x1D2C);
+  obj_set(s, a, OBJ_DRAW, 0x0020);
+  obj_set(s, a, OBJ_ANIM_STEP, 1);
+  obj_set(s, a, OBJ_ANIM_PERIOD, 4);
+  obj_set(s, a, OBJ_COLLIDE, 0);
 }
 
 /* 0E:CF4D: type $18 hits something: outside level $15, the objects at
@@ -737,42 +742,37 @@ static bool pair_cf02(Regs *r) {
  * Below 0 (0E:CF99, never seen in play, forced) the boss is beaten: parts
  * $1EE7 for $077B and handler $F20D, parts $1E72 for $0779 (level $15:
  * handler $F282 for $077D), a sound. */
-static bool pair_cf4d(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x0018);
-  if (f_z(r)) jsr_keep(r, 0xC24A);
-  pair_strength(r);
-  op_lda(r, rd_dp(r, DP_LEVEL)); op_cmp(r, 0x0015);
-  bool l21 = f_z(r);
-  if (l21) jsr_keep(r, 0xD0B8);                              /* CF87 */
+static void pair_cf4d(Snes *s) {
+  pair_order(s, DP_COLL_A, OBJ_COLLIDE, 0x0018, true);
+  pair_strength(s);
+  uint16_t level = dp_get(s, DP_LEVEL);
+  set_c(s, level >= 0x15);
+  if (level == 0x15) nat_call_near(s, 0xD0B8);               /* CF87 */
   else {
-    op_ldx(r, rd_abs(r, 0x0779, 0));
-    op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xF1FF); wr_f(r, r->x, OBJ_ATTR, r->a);
-    op_ldx(r, rd_abs(r, 0x077B, 0));
-    op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xF1FF); wr_f(r, r->x, OBJ_ATTR, r->a);
+    obj_and(s, ram(s, 0x0779), OBJ_ATTR, 0xF1FF);
+    obj_and(s, ram(s, 0x077B), OBJ_ATTR, 0xF1FF);
   }
-  op_ldx(r, rd_dp(r, DP_COLL_B));                            /* CF8A */
-  op_lda(r, rd_f(r, r->x, OBJ_COUNTDOWN)); op_sec(r); op_sbc(r, rd_dp(r, 0x08));
-  if (!f_n(r)) wr_f(r, r->x, OBJ_COUNTDOWN, r->a);
-  else {                                                     /* CF99: dead (never seen in play) */
-    op_lda(r, rd_dp(r, DP_LEVEL)); op_cmp(r, 0x0015);
-    if (!f_z(r)) {
-      op_ldx(r, rd_abs(r, 0x077B, 0));
-      op_lda(r, 0x1EE7); wr_f(r, r->x, OBJ_PARTS, r->a);
-      op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
-      op_ldx(r, rd_abs(r, 0x0779, 0));
-      op_lda(r, 0xF20D); wr_f(r, r->x, OBJ_HANDLER, r->a);
-      op_lda(r, 0x009C); jsr_keep(r, 0xC005);
-      op_lda(r, 0x1E72); wr_f(r, r->x, OBJ_PARTS, r->a);
+  if (wear_down(s, coll_b(s))) {                             /* CF99: dead (never seen in play) */
+    level = dp_get(s, DP_LEVEL);
+    set_c(s, level >= 0x15);
+    uint16_t o;
+    if (level != 0x15) {
+      o = ram(s, 0x077B);
+      obj_set(s, o, OBJ_PARTS, 0x1EE7);
+      obj_set(s, o, OBJ_DRAW, 0x0020);
+      o = ram(s, 0x0779);
+      obj_set(s, o, OBJ_HANDLER, 0xF20D);
+      sound(s, o, 0x009C);
+      obj_set(s, o, OBJ_PARTS, 0x1E72);
     } else {                                                 /* CFD2 */
-      op_ldx(r, rd_abs(r, 0x077D, 0));
-      op_lda(r, 0xF282); wr_f(r, r->x, OBJ_HANDLER, r->a);
-      op_lda(r, 0x009C); jsr_keep(r, 0xC005);
+      o = ram(s, 0x077D);
+      obj_set(s, o, OBJ_HANDLER, 0xF282);
+      sound(s, o, 0x009C);
     }
-    op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
-    op_lda(r, 0x0040); wr_f(r, r->x, OBJ_COUNTER, r->a);
+    obj_set(s, o, OBJ_DRAW, 0x0020);
+    obj_set(s, o, OBJ_COUNTER, 0x0040);
   }
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);   /* CFCA */
-  return true;
+  obj_set(s, coll_a(s), OBJ_HANDLER, 0x8CBA);                /* CFCA */
 }
 
 /* 0E:CFEE: type $17 hits something (both paths never seen in play,
@@ -784,51 +784,73 @@ static bool pair_cf4d(Regs *r) {
  * bits of the part at $0775, the $17 object's countdown less the strength
  * (below 0: the part at $0775 dies, handler $F322), the other's handler
  * 8CBA. */
-static bool pair_cfee(Regs *r) {
-  op_lda(r, rd_dp(r, DP_LEVEL)); op_cmp(r, 0x000B);
-  if (f_z(r)) {                                              /* D05D (never seen in play) */
-    op_lda(r, rd_abs(r, 0x078F, 0)); op_and(r, 0x000E);
-    if (!f_z(r)) return true;
-    op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x0017);
-    if (f_z(r)) jsr_keep(r, 0xC24A);
-    pair_strength(r);
-    op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_cmp(r, 0x0000);
-    if (f_z(r)) return true;
-    op_ldx(r, rd_dp(r, DP_COLL_B));
-    op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xF1FF); wr_f(r, r->x, OBJ_ATTR, r->a);
-    op_lda(r, rd_f(r, r->x, OBJ_COUNTDOWN)); op_sec(r); op_sbc(r, rd_dp(r, 0x08));
-    wr_f(r, r->x, OBJ_COUNTDOWN, r->a);
-    if (!f_n(r)) { op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a); return true; }
-    op_lda(r, 0xFA0A); wr_f(r, r->x, OBJ_HANDLER, r->a);     /* dead (the other's handler kept) */
-    op_lda(r, 0x009C); jsr_keep(r, 0xC005);
-    op_lda(r, 0x0040); wr_f(r, r->x, OBJ_COUNTER, r->a);
-    op_lda(r, 0x0020); wr_f(r, r->x, OBJ_DRAW, r->a);
-    return true;
+static void pair_cfee(Snes *s) {
+  uint16_t level = dp_get(s, DP_LEVEL);
+  set_c(s, level >= 0x0B);
+  if (level == 0x0B) {                                       /* D05D (never seen in play) */
+    if (ram(s, 0x078F) & 0x000E) return;
+    pair_order(s, DP_COLL_A, OBJ_COLLIDE, 0x0017, true);
+    uint16_t a = pair_strength(s);
+    if (!obj_get(s, a, OBJ_STATE)) { set_c(s, true); return; }
+    uint16_t b = coll_b(s);
+    obj_and(s, b, OBJ_ATTR, 0xF1FF);
+    uint16_t c = sub16(s, obj_get(s, b, OBJ_COUNTDOWN), dp_get(s, 0x08));
+    obj_set(s, b, OBJ_COUNTDOWN, c);                         /* (stored either way) */
+    if (!(c & 0x8000)) { obj_set(s, coll_a(s), OBJ_HANDLER, 0x8CBA); return; }
+    obj_set(s, b, OBJ_HANDLER, 0xFA0A);                      /* dead (the other's handler kept) */
+    sound(s, b, 0x009C);
+    obj_set(s, b, OBJ_COUNTER, 0x0040);
+    obj_set(s, b, OBJ_DRAW, 0x0020);
+    return;
   }
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE)); op_cmp(r, 0x0017);
-  if (f_z(r)) jsr_keep(r, 0xC24A);
-  pair_strength(r);
-  op_lda(r, rd_abs(r, 0x078F, 0)); op_and(r, 0x0001);
-  if (!f_z(r)) return true;
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_COLLIDE));   /* D019 (never seen in play) */
-  op_cmp(r, 0x0002); bool t2 = f_z(r);
-  if (!t2) op_cmp(r, 0x0006);
-  if (f_z(r)) {
-    op_ldx(r, rd_abs(r, 0x0775, 0));
-    op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0xF1FF); wr_f(r, r->x, OBJ_ATTR, r->a);
+  pair_order(s, DP_COLL_A, OBJ_COLLIDE, 0x0017, true);
+  pair_strength(s);
+  if (ram(s, 0x078F) & 0x0001) return;
+  uint16_t type = obj_get(s, coll_a(s), OBJ_COLLIDE);        /* D019 (never seen in play) */
+  set_c(s, type == 2 || type >= 6);                          /* (cmp #2 ; beq ; cmp #6) */
+  if (type == 2 || type == 6) obj_and(s, ram(s, 0x0775), OBJ_ATTR, 0xF1FF);
+  if (wear_down(s, coll_b(s))) {                             /* D040: the part at $0775 dies */
+    uint16_t o = ram(s, 0x0775);
+    obj_set(s, o, OBJ_HANDLER, 0xF322);
+    sound(s, o, 0x009C);
+    obj_set(s, o, OBJ_COUNTER, 0x0080);
+    obj_set(s, o, OBJ_COLLIDE, 0);
   }
-  op_ldx(r, rd_dp(r, DP_COLL_B));
-  op_lda(r, rd_f(r, r->x, OBJ_COUNTDOWN)); op_sec(r); op_sbc(r, rd_dp(r, 0x08));
-  if (!f_n(r)) wr_f(r, r->x, OBJ_COUNTDOWN, r->a);
-  else {                                                     /* D040: the part at $0775 dies */
-    op_ldx(r, rd_abs(r, 0x0775, 0));
-    op_lda(r, 0xF322); wr_f(r, r->x, OBJ_HANDLER, r->a);
-    op_lda(r, 0x009C); jsr_keep(r, 0xC005);
-    op_lda(r, 0x0080); wr_f(r, r->x, OBJ_COUNTER, r->a);
-    wr_f(r, r->x, OBJ_COLLIDE, 0);
+  obj_set(s, coll_a(s), OBJ_HANDLER, 0x8CBA);                /* D055 */
+}
+
+/* 0E:C7A2: an object of type $1F ($79 after a swap) and another ($7B):
+ * standing still, it starts rolling the way the other faces (x speed 1 or
+ * -1, $1E = 0); rolling faster than 1, it costs the other 10 health
+ * (0E:AFE7, its hit animation 0E:85A8). The other protected (state bit 2:
+ * $79 bounces up, y speed -3) or dying (health 0 or less: 0E:9D32, sound
+ * $9DF6) were never seen in play (forced). */
+static void pair_roller(Snes *s) {
+  pair_order(s, DP_COLL_A, OBJ_KIND, 0x001F, false);
+  dp_set(s, 0x0A, obj_get(s, coll_b(s), OBJ_ATTR));
+  uint16_t a = coll_a(s), vx = obj_get(s, a, OBJ_VX);
+  if (!vx) {
+    dp_set(s, 0x08, (obj_get(s, coll_b(s), OBJ_ATTR) & 0x4000) ? 0x0001 : 0xFFFF);
+    a = coll_a(s);
+    obj_set(s, a, OBJ_VX_FRAC, 0);
+    obj_set(s, a, OBJ_VX, dp_get(s, 0x08));
+    obj_set(s, a, OBJ_COUNTER, 0);
+    return;
   }
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, 0x8CBA); wr_f(r, r->x, OBJ_HANDLER, r->a);   /* D055 */
-  return true;
+  if (vx == 0x0001 || vx == 0xFFFF) { set_c(s, true); return; }   /* C7DB */
+  set_c(s, false);
+  uint16_t b = coll_b(s);
+  if (obj_get(s, b, OBJ_STATE) & 0x0004) {                   /* C801: protected, it bounces up */
+    a = coll_a(s);
+    obj_set(s, a, OBJ_VY, 0xFFFD);
+    obj_set(s, a, OBJ_VY_FRAC, 0);
+    return;
+  }
+  uint16_t c = sub16(s, obj_get(s, b, OBJ_COUNTDOWN), 0x000A);
+  if (c == 0 || (c & 0x8000)) { kill_by(s, b, 0x9DF6); return; }   /* C80B: dying */
+  obj_set(s, b, OBJ_COUNTDOWN, c);
+  call(s, 0xAFE7, b);
+  call(s, 0x85A8, b);
 }
 
 /* 0E:D0E3 (jsr): attribute bits $0E00 of the object X cleared */
@@ -845,84 +867,39 @@ void kaw_boss21_attr_clear(Snes *s) {
   regs_leave(r); nat_rts(s);
 }
 
-/* Runs the translated pair handler at h (0E:C22F's target, with its
- * registers in r and the original's stack: 0E:C10B's and 0E:C22F's return
- * addresses pushed). Returns 0 if h isn't translated; 1 when it finished
- * (the caller returns from 0E:C107: the handler's rts, then jmp $c22e ;
- * rts ; rtl, or plx ; rts ; rtl, leave the registers and flags alone); 2
- * when it handed over to the original (PC set). */
-/* 0E:C7A2: an object of type $1F ($79 after a swap) and another ($7B):
- * standing still, it starts rolling the way the other faces (x speed 1 or
- * -1, $1E = 0); rolling faster than 1, it costs the other 10 health
- * (0E:AFE7, its hit animation 0E:85A8). The other protected (state bit 2:
- * $79 bounces up, y speed -3) or dying (health 0 or less: 0E:9D32, sound
- * $9DF6) were never seen in play (forced). */
-static bool pair_roller(Regs *r) {
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_KIND)); op_cmp(r, 0x001F);
-  if (!f_z(r)) jsr_keep(r, 0xC24A);
-  op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_ATTR)); wr_dp(r, 0x0A, r->a);
-  op_ldx(r, rd_dp(r, DP_COLL_A)); op_lda(r, rd_f(r, r->x, OBJ_VX));
-  if (f_z(r)) {
-    op_ldx(r, rd_dp(r, DP_COLL_B)); op_lda(r, rd_f(r, r->x, OBJ_ATTR)); op_and(r, 0x4000);
-    op_lda(r, f_z(r) ? 0xFFFF : 0x0001); wr_dp(r, 0x08, r->a);
-    op_ldx(r, rd_dp(r, DP_COLL_A));
-    wr_f(r, r->x, OBJ_VX_FRAC, 0);
-    op_lda(r, rd_dp(r, 0x08)); wr_f(r, r->x, OBJ_VX, r->a);
-    wr_f(r, r->x, OBJ_COUNTER, 0);
-    return true;
-  }
-  op_cmp(r, 0x0001);                                           /* C7DB */
-  if (f_z(r)) return true;
-  op_cmp(r, 0xFFFF);
-  if (f_z(r)) return true;
-  op_ldx(r, rd_dp(r, DP_COLL_B));
-  op_lda(r, rd_f(r, r->x, OBJ_STATE)); op_and(r, 0x0004);
-  if (!f_z(r)) {                                             /* C801: protected, it bounces up */
-    op_ldx(r, rd_dp(r, DP_COLL_A));
-    op_lda(r, 0xFFFD); wr_f(r, r->x, OBJ_VY, r->a); wr_f(r, r->x, OBJ_VY_FRAC, 0);
-    return true;
-  }
-  op_lda(r, rd_f(r, r->x, OBJ_COUNTDOWN)); op_sec(r); op_sbc(r, 0x000A);
-  if (f_z(r) || f_n(r)) {                                    /* C80B: dying, 0E:9D32 (sound $9DF6) */
-    set_sound(r, 0x9DF6);
-    jsr_keep(r, 0x9D32);
-    return true;
-  }
-  wr_f(r, r->x, OBJ_COUNTDOWN, r->a);
-  jsr_keep(r, 0xAFE7);
-  jsr_keep(r, 0x85A8);
-  return true;
-}
-
-int kaw_pair_run(Regs *r, uint16_t h) {
-  bool done;
+/* Runs the translated pair handler at h (0E:C22F's target; the original's
+ * stack: 0E:C10B's and 0E:C22F's return addresses pushed). False if h
+ * isn't translated. On return the carry is the original's; the caller
+ * returns from 0E:C107. */
+bool kaw_pair_run(Snes *s, uint16_t h) {
   switch (h) {
-    case 0xC93A: done = pair_fight(r); break;
-    case 0xC702: done = pair_hurt(r); break;
-    case 0xC3BD: done = pair_hit(r); break;
-    case 0xC3FB: done = pair_hit2(r); break;
-    case 0xC4E8: done = pair_touch(r); break;
-    case 0xC5C0: done = pair_carry(r); break;
-    case 0xC5E7: done = pair_pick_up(r); break;
-    case 0xC581: done = pair_carry_hurt(r); break;
-    case 0xC630: done = pair_pick_up_6(r); break;
-    case 0xCC85: done = pair_cc85(r); break;
-    case 0xC6C5: done = pair_hit3(r); break;
-    case 0xC816: done = pair_treasure(r); break;
-    case 0xCC41: done = pair_wake(r); break;
-    case 0xC47A: done = pair_c47a(r); break;
-    case 0xC7A2: done = pair_roller(r); break;
-    case 0xCD7C: done = pair_cd7c(r); break;
-    case 0xCE6F: done = pair_ce6f(r); break;
-    case 0xCEC8: done = pair_cec8(r); break;
-    case 0xCEDD: done = pair_cedd(r); break;
-    case 0xCF02: done = pair_cf02(r); break;
-    case 0xCF4D: done = pair_cf4d(r); break;
-    case 0xCFEE: done = pair_cfee(r); break;
-    case 0xA0F6: done = pair_a0f6(r); break;
-    default: return 0;
+    case 0xC93A: pair_fight(s); break;
+    case 0xC702: pair_hurt(s); break;
+    case 0xC3BD: pair_hit(s); break;
+    case 0xC3FB: pair_hit2(s); break;
+    case 0xC4E8: pair_touch(s); break;
+    case 0xC5C0: pair_carry(s); break;
+    case 0xC5E7: pair_pick_up(s); break;
+    case 0xC581: pair_carry_hurt(s); break;
+    case 0xC630: pair_pick_up_6(s); break;
+    case 0xCC85: pair_cc85(s); break;
+    case 0xC6C5: pair_hit3(s); break;
+    case 0xC816: pair_treasure(s); break;
+    case 0xCC41: pair_wake(s); break;
+    case 0xC47A: pair_c47a(s); break;
+    case 0xC7A2: pair_roller(s); break;
+    case 0xCD7C: pair_cd7c(s); break;
+    case 0xCE34: pair_ce34(s); break;
+    case 0xCE6F: pair_ce6f(s); break;
+    case 0xCEC8: pair_cec8(s); break;
+    case 0xCEDD: pair_cedd(s); break;
+    case 0xCF02: pair_cf02(s); break;
+    case 0xCF4D: pair_cf4d(s); break;
+    case 0xCFEE: pair_cfee(s); break;
+    case 0xA0F6: pair_a0f6(s); break;
+    default: return false;
   }
-  return done ? 1 : 2;
+  return true;
 }
 
 /* ---- object state handlers (entered by a jump with X = the object; they
@@ -936,10 +913,6 @@ static void next_object(Regs *r) { regs_leave(r); jump_to(r->s, 0x0E877D); }
  * other routines set only what the callee reads (liveness.py: X = the
  * object, A for the sound 0E:C005, Y for 0E:8FF9). ---- */
 static void next_obj(Snes *s) { jump_to(s, 0x0E877D); }
-static void call_x(Snes *s, uint16_t addr, uint16_t x, uint16_t a) {
-  s->cpu.x = x; s->cpu.a = a;
-  nat_call_near(s, addr);
-}
 /* a unit held (by a hook, 0E:BA73, or a carrier, 0E:BAC4) hangs 1 right of
  * and 1 above its holder, waiting */
 static void hang_from(Snes *s, uint16_t o, uint16_t holder) {
@@ -1304,10 +1277,6 @@ void kaw_puff_below(Snes *s) { Regs rr = regs_enter(s), *r = &rr; puff_below(r);
 
 /* the unit's type's word in a table (phx ; lda $20,x ; and #$ff ; tax ;
  * lda table,x ; plx) */
-static uint16_t type_word(Snes *s, uint16_t o, uint32_t table) {
-  return long_get(s, table, obj_get(s, o, OBJ_UNIT) & 0x00FF);
-}
-
 /* 0E:9BF6 (X = a unit): its palette bits (9-11 of $22) back to its type's
  * (7E:F340, then 04:9EBA; dp $0E = them). Returns the new $22 (the native
  * leaves it in A, N / Z from it, X and Y kept: some callers can't be traced) */

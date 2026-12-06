@@ -23,6 +23,7 @@ static const Glue glue[] = {
   /* jsr X : rtl (the rtl below) */
   { 0x04BD60, G_JSR, 0x04BD64 },   /* the mouse's motion */
   { 0x04BF55, G_JSR, 0x04BF5B },   /* a unit of a type */
+  { 0x04C7DA, G_JSR, 0x04C636 },   /* a unit's type assigned */
   { 0x0DEAEA, G_JSR, 0x0DEAEE },   /* a level's graphics */
   { 0x0E935C, G_JSR, 0x0EE231 },
   { 0x0E939A, G_JSR, 0x0EBCF1 },
@@ -31,7 +32,7 @@ static const Glue glue[] = {
   { 0x0EC001, G_JSR, 0x0EC005 },   /* a sound command */
   { 0x0EEEE9, G_JSR, 0x0EE4D8 },   /* a scene */
   { 0x0EFCF0, G_JSR, 0x0EFCF4 },
-  { 0x04BD63, G_RTL, 0 }, { 0x04BF58, G_RTL, 0 }, { 0x0DEAED, G_RTL, 0 }, { 0x0E935F, G_RTL, 0 },
+  { 0x04C7DD, G_RTL, 0 }, { 0x04BD63, G_RTL, 0 }, { 0x04BF58, G_RTL, 0 }, { 0x0DEAED, G_RTL, 0 }, { 0x0E935F, G_RTL, 0 },
   { 0x0E939D, G_RTL, 0 }, { 0x0E93A9, G_RTL, 0 }, { 0x0EBF80, G_RTL, 0 }, { 0x0EC004, G_RTL, 0 },
   { 0x0EEEEC, G_RTL, 0 }, { 0x0EFCF3, G_RTL, 0 },
   /* level loading: the decompressors to VRAM wait for frames */
@@ -51,6 +52,7 @@ static const Glue glue[] = {
   { 0x0E8174, G_JSL, 0x01FE97 },   /* the level, */
   { 0x0E8178, G_JSL, 0x0DE1B9 },
   { 0x0E817C, G_JMP, 0x0E8081 },   /* (and on) */
+  { 0x0E8169, G_JSL, 0x01FE97 }, { 0x0E816D, G_JMP, 0x0E8081 },   /* (after 0E:8155) */
   /* a level won (mainloop.c, 0E:80C0): the end screen; the password screen's level, its loading, the level */
   { 0x0E80CE, G_JSL, 0x04B353 }, { 0x0E80F8, G_JSL, 0x0DE1B9 }, { 0x0E80FC, G_JSL, 0x0DF0E3 }, { 0x0E8100, G_JSL, 0x01FE97 },
   { 0x0E8104, G_JMP, 0x0E8081 }, { 0x0E8111, G_JMP, 0x0E80D2 }, { 0x0E8118, G_JMP, 0x0E80D2 },
@@ -233,6 +235,36 @@ static void mouse_after_action(Snes *s) {
   c->a = (uint16_t)(nat_r16(s, ((uint32_t)c->db << 16) | 0x1FBB) & 2); nat_nz16(s, c->a);
   jump_to(s, c->a ? 0x04BE55 : 0x04BE70);
 }
+/* 04:BE55: unless dp $D2 is set, 7F:646F = 2, dp $21 = 5 and the parts
+ * of the object at $0126 become $0158 (the mouse pointer's picture); then
+ * the rtl (04:BE70) */
+static void mouse_after_action_set(Snes *s) {
+  Cpu *c = &s->cpu;
+  c->a = dp_get(s, 0xD2); nat_nz16(s, c->a);
+  if (!c->a) {
+    nat_w16(s, 0x7F646F, 0x0002);
+    dp_set(s, 0x21, 0x0005);
+    c->x = nat_r16(s, ((uint32_t)c->db << 16) | 0x0126);
+    c->a = 0x0158; nat_nz16(s, c->a);
+    obj_set(s, c->x, OBJ_PARTS, 0x0158);
+  }
+  jump_to(s, 0x04BE70);
+}
+/* 0E:8155 (a level won, 7F:6569 = A not 0): when it reaches 100 it loses
+ * 100 and 7F:6567 is cleared, then 01:FE97 and the level again
+ * (0E:8169, glue); else the new game (0E:804E) */
+static void main_hundred(Snes *s) {
+  Cpu *c = &s->cpu;
+  uint16_t v = (uint16_t)(c->a - 100);
+  nat_setp(s, FLAG_C, c->a >= 100);
+  nat_setp(s, FLAG_V, ((c->a ^ 100) & (c->a ^ v) & 0x8000) != 0);
+  c->a = v; nat_nz16(s, v);
+  if (v & 0x8000) { jump_to(s, 0x0E804E); return; }
+  nat_w16(s, 0x7F6569, v);
+  c->a = 0; nat_nz16(s, 0);
+  nat_w16(s, 0x7F6567, 0);
+  jump_to(s, 0x0E8169);
+}
 /* 0D:E407 (the level's map decompressed; kaw-headless and the saves hook
  * here): the level's graphics (0D:EAEE, a jsr handed over) */
 static void load_gfx(Snes *s) {
@@ -296,6 +328,9 @@ void kaw_glue_install(Snes *s) {
     for (int i = 0; i < 4; i++) snes_set_native_jump(s, back[i], sounds_back, "sounds_back", 0, to_877d, 1);
   }
   snes_set_native_jump(s, 0x0EE940, menu_leave, "menu_leave", 0, to_b331, 1);
+  static const uint32_t to_be70[] = { 0x04BE70 }, hundred[] = { 0x0E804E, 0x0E8169 };
+  snes_set_native_jump(s, 0x04BE55, mouse_after_action_set, "mouse_after_action_set", 0, to_be70, 1);
+  snes_set_native_jump(s, 0x0E8155, main_hundred, "main_hundred", 0, hundred, 2);
   snes_set_native_frame(s, 0x0EE940, -3);
   snes_set_native_steps(s, 0x0EE947, menu_next_screen, "menu_next_screen", 0, 4);
   snes_set_native_steps(s, 0x0EEA8A, jmp_dp08, "jmp_dp08", 0, 1);

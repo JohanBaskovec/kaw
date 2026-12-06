@@ -47,7 +47,8 @@ In `verify` mode, at each call of a translated function the core:
 3. restores the snapshot and runs the C function;
 4. compares CPU registers and flags (less what the function's flags say its
    callers never read: `SNES_NATIVE_FLAGS_DEAD` the flags, `_CV_DEAD` C and V,
-   `_A_DEAD` A, `_AXY_DEAD` A, X, Y and the flags), all of WRAM, VRAM, CGRAM, OAM, the WRAM port,
+   `_A_DEAD` A, `_AXY_DEAD` A, X, Y and the flags, `_C_ONLY` all of those but
+   the carry, `_NZV_DEAD` N, Z and V), all of WRAM, VRAM, CGRAM, OAM, the WRAM port,
    VRAM address, APU ports, DMA and CPU I/O registers, and reports every
    difference (first ones listed in detail);
 5. continues from the **original's** result, so verifying never changes how
@@ -159,7 +160,7 @@ it with `-N on` to see what's left to translate.
    next byte). Track the carry where results depend on it. Comment each block
    with the original address.
 3. Register it in `kaw_game.c` with `SNES_NATIVE_RTL` or `SNES_NATIVE_RTS`.
-   Add `SNES_NATIVE_FLAGS_DEAD` (or `_CV_DEAD`, `_A_DEAD`, `_AXY_DEAD`)
+   Add `SNES_NATIVE_FLAGS_DEAD` (or `_CV_DEAD`, `_A_DEAD`, `_AXY_DEAD`, `_C_ONLY`, `_NZV_DEAD`)
    only when no caller reads them (`liveness.py --after`, below).
 4. Run verify mode on several levels, then `tests/regress.sh`.
 5. Later, once a subsystem is entirely native, its code can be rewritten
@@ -509,7 +510,27 @@ then level `$1C` played by a script): its input (`04:C24F`, `W_POINTER_MODE`
 `E499`, `kaw_title_demo*`) and a ram part (`0D:FB91`) were original until
 December 2026; they are native now (`verify_demo`, `verify_demo_button`),
 and an idle run to frame 10,500 has nothing original left but waits and
-natives' entries. About 660 entry points have natives (and 90 glue entries; about 475 when the analyser count below was taken),
+natives' entries. **No interpreter in normal play, checked by trace** (December 2026). The
+profiles above charge a native's own time to its entry address, so they
+can't tell a native that waits from original code; a CPU trace can (`-t`
+logs only instructions the interpreter steps). The whole regression run
+with natives on and a trace per run (verify runs switched to `-N on`;
+forced runs left out, since what they force isn't play) found the last
+pieces: the fades into the menu (`0E:E96F`) and the pause (`0E:93EF`)
+outside enhanced mode, the step after the enhanced fade-out (`04:B33B`),
+a joypad check (`04:BFF0`), the mouse's follow-up to an action
+(`04:BE55`), the main menu's count to 100 (`0E:8155`), two glue pieces
+(`04:C7DA`, `0E:8169`), level 4's boss catching and carrying a unit (the
+pair `0E:CE34`, handlers `0E:F37B` / `F3B3`) and the tent's drawing
+(`0E:DAD5`, with `DC2B`, `DC14` and `0D:FA2F` inlined). Run again after
+them: all 181 runs, and the recorded playthrough, step no original
+instruction. `tests/regress.sh` keeps it so (section 9): the busy runs on
+every level, the mouse and menu runs, the title, menus, attract demo and
+recordings with natives on must leave their traces empty. Original code
+still runs in faithful mode, as verify mode's reference, on paths forced
+or never seen, and in code no test reaches.
+
+About 660 entry points have natives (and 90 glue entries; about 475 when the analyser count below was taken),
 of roughly 500 entry points the analyser knows (286 functions, 221
 jump-table targets; it only knows code that ran in traces).
 
@@ -581,16 +602,49 @@ The second is the collision test (`src/game/collide.c`: `0E:C107`, `C10B`,
 tests, the pair's handler from the table. What its callers use is exact
 and nothing more: memory; the carry, which leaks out of `0E:C107` into the
 occupancy grid's next cell address (`04:B915` adds it, a quirk of the
-original that changes which cell an object is put in); the registers
-`0E:C22F` hands a pair's handler (A = the handler, X = `$7B`, Y = the
-index, N/Z/C/V); and, since verify compares them, A/X/Y and N/Z/C/V as a
-failed box test leaves them. Writing it found two things the literal
+original that changes which cell an object is put in); and the registers
+`0E:C22F` hands a pair handler that isn't translated (A = the handler, X =
+`$7B`, Y = the index, N/Z/C/V). `04:B915`, a native, is its only caller and
+reads nothing else, so `0E:C107` has `SNES_NATIVE_C_ONLY`: verify compares
+the carry and no other register or flag. Writing it found two things the literal
 version got right only because its helpers copied the 65816's behaviour:
 a stray object (at `$002C`, seen on level 11) has fields over the
 variables being written, so the writes must stay in the original's order;
 and the pair table index can carry an `abs,y` read into bank `$7F`
-(`7E:FB68` + `$786` = `7F:02EE`). The pair handlers (`combat.c`) are next;
-each must end with the carry the original's leaves, for the same reason.
+(`7E:FB68` + `$786` = `7F:02EE`).
+
+The pair handlers (`combat.c`, the 24 that `kaw_pair_run` dispatches) are
+plain C on top of that: `obj_get` / `obj_set` on the two objects (dp `$79`
+/ `$7B`, re-read where the original re-reads them), calls with only the
+registers the callee reads. Each path ends with the carry the original's
+leaves: its own last comparison or addition (`set_c`, `sub16`, `add16`), or
+the carry of the routine it called last, since calls pass the flags
+through (the sound `0E:C005` keeps P, so a sound at the end leaves the
+carry before it). Two registers leak into memory and are kept: the spark
+`0E:CA45` (and `0E:CA1E`) puts the spark one pixel further with the carry
+it's called with (in a fight, the strength comparison's; in `0E:C6C5`'s
+second spark, the first one's); and `0B:ECEE` stores Y in dp `$0C`, so Y
+is never set and passes from callee to callee as in the original. The
+stack below `0E:C107`'s return is dead (verify doesn't compare stale
+bytes below the final stack pointer), so the original's `phx` / `plx`
+around a burst and `0E:C702`'s `plx` aren't copied. One quirk: `0E:C581`
+stores into dp `$08` the A its opening test left, the kind of the object
+`$7B` held before the swap.
+
+The helpers only they call followed: the facing `0E:CB44`, the knock
+`CB58`, the spark `CA45` and `CA1E` (spark, then knock). Every `jsr` to
+them in bank `0E` (a byte scan) is in a pair handler, `0E:CA8A` or each
+other, all native, so what's live after them is what that C reads: X (the
+object, kept), Y (never written, so it passes through to `0B:ECEE`) and,
+after the spark, the carry (`0E:C6C5` sparks twice, the second with the
+first's carry): `SNES_NATIVE_A_DEAD | _FLAGS_DEAD`, and for the spark
+`_A_DEAD | _NZV_DEAD`. The spark's sums keep the original's missing `clc`:
+each adds the carry the step before left, the caller's, then the random
+routine's. Verify continues from the original's result after each native,
+so it can't see a register a later native reads that the mask hid; for
+that, natives-on runs with the literal and the clean versions were
+compared after 6,000 frames of random play on levels 2, 4, 5, 6, 11, 14,
+25 and 26: the same WRAM but for stale bytes below the stack.
 
 **Handlers' exit state is dead.** Most object handlers are jump natives
 that end by going back to the dispatch loop: `0E:877D` (the next object:

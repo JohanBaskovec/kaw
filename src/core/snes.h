@@ -176,6 +176,8 @@ enum {
                                  (OFF included) and is never verified */
   SNES_NATIVE_A_DEAD = 16,    /* callers don't read A after the return (X, Y are compared) */
   SNES_NATIVE_CV_DEAD = 32,   /* callers don't read C or V after the return (N, Z are compared) */
+  SNES_NATIVE_C_ONLY = 64,    /* callers read only C after the return (A, X, Y, N, Z, V are dead) */
+  SNES_NATIVE_NZV_DEAD = 128, /* callers don't read N, Z or V after the return (C is compared) */
 };
 void snes_set_native(Snes *s, uint32_t addr, SnesNativeFn fn, const char *name, unsigned flags);
 /* For code entered and left by jumps (object state handlers): the function

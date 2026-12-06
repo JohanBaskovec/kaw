@@ -685,8 +685,9 @@ static void fade_out_step(Snes *s) {
   uint8_t v = nat_r8(s, (uint16_t)(s->cpu.d + DP_BRIGHTNESS));
   v = v > FADE_STEP ? (uint8_t)(v - FADE_STEP) : 0;
   nat_w8(s, (uint16_t)(s->cpu.d + DP_BRIGHTNESS), v);
+  s->cpu.a = (uint16_t)((s->cpu.a & 0xFF00) | v);               /* lda $96 ; bne $B331 */
   nat_nz8(s, v);
-  s->cpu.pc = 0xB33B;
+  s->cpu.pc = v ? 0xB331 : 0xB33F;
 }
 
 /* inc $96 (16-bit) in the menu loop (0E:E96F) and at the end of the pause

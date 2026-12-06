@@ -218,8 +218,10 @@ static int compare(struct NativeTable *t, const Native *n, const Snes *a, const 
 #define DIFF(...) do { if (diffs < max_lines && t->reported < 400) { snprintf(line, sizeof line, __VA_ARGS__); \
     report(t, "  %s", line); t->reported++; } diffs++; } while (0)
   const Cpu *ca = &a->cpu, *cb = &b->cpu;
-  bool axy_dead = n->flags & SNES_NATIVE_AXY_DEAD, a_dead = axy_dead || (n->flags & SNES_NATIVE_A_DEAD);
-  uint8_t pmask = (n->flags & (SNES_NATIVE_FLAGS_DEAD | SNES_NATIVE_AXY_DEAD)) ? (FLAG_M | FLAG_X | FLAG_I | FLAG_D)
+  bool c_only = n->flags & SNES_NATIVE_C_ONLY;
+  bool axy_dead = c_only || (n->flags & SNES_NATIVE_AXY_DEAD), a_dead = axy_dead || (n->flags & SNES_NATIVE_A_DEAD);
+  uint8_t pmask = (c_only || (n->flags & SNES_NATIVE_NZV_DEAD)) ? (FLAG_M | FLAG_X | FLAG_I | FLAG_D | FLAG_C)
+                : (n->flags & (SNES_NATIVE_FLAGS_DEAD | SNES_NATIVE_AXY_DEAD)) ? (FLAG_M | FLAG_X | FLAG_I | FLAG_D)
                 : (n->flags & SNES_NATIVE_CV_DEAD) ? (uint8_t)~(FLAG_C | FLAG_V) : 0xFF;
   if (!a_dead && ca->a != cb->a) DIFF("A: original %04X, native %04X", ca->a, cb->a);
   if (!axy_dead) {

@@ -20,8 +20,11 @@
 #     of it passes verify mode (kaw-explore -I -a; skipped without kaw-explore)
 #  8. forced rare paths (tests/forced.txt): branches play never takes, forced
 #     with sandbox commands, pass verify mode
+#  9. no interpreter in normal play: the runs of 3 and 5, the title, menus,
+#     attract demo and recordings with natives on (-N on) step no original
+#     instruction (their CPU traces, -t, stay empty)
 # The runs are independent: they go through one pool, as many at a time as
-# there are CPUs, and are checked once all have finished (~3 min on 4 CPUs).
+# there are CPUs, and are checked once all have finished (~30 min on 4 CPUs).
 #  --quick [LEVEL...]: only 1 and 2, on the given levels (default 1 6 14) and
 #     the menus (~1 min): for iterating; run the full set before pushing
 #  --busy: also verify with random input on every level (slow, ~1 min per level)
@@ -57,6 +60,8 @@ run_explore() {      # the same with kaw-explore
 }
 explore="$build/kaw-explore"
 rc_of() { cat "$out/$1.rc" 2>/dev/null || echo missing; }
+# a run's CPU trace (9: original code run with natives on), at most 100 lines
+tr() { echo "-t $out/$1.trace -T 100"; }
 
 # 8. forced rare paths: one run per line of tests/forced.txt (NAME LEVEL
 # FRAMES NATIVE ARGS...), checked by forced_check
@@ -106,15 +111,19 @@ if [ "$mode" != "--quick" ]; then
     n=$(basename "$r" .inp)
     [ -x "$explore" ] && run_explore rec_verify_$n 1800 -o "$out/rec_$n" -I "$r" -t 0 -a -v 1500
     run rec_$n 300 -N off -I "$r" -S
+    run noint_rec_$n 600 -N on -I "$r" $(tr noint_rec_$n)
   done
   forced_runs
   # the attract demo (the title left alone): its input script played to its
   # end (04:C24F), back to the title (0E:E499); the demo carries a ram (0D:FB91)
   run verify_demo 900 -N verify -n 10500
-  for level in $levels; do run busy_on_$level 600 -N on -l $level -n 7000 -R $level $start; done
+  # (9: each with a CPU trace of the original code it runs, which must stay empty)
+  for level in $levels; do run busy_on_$level 600 -N on -l $level -n 7000 -R $level $start $(tr busy_on_$level); done
   # the SNES Mouse in levels with random input (clicks on every row of the screen)
-  for level in 1 12; do run busy_mouse_$level 600 -N on -l $level -n 5000 -R $level $start -M 1600; done
-  for level in 1 14; do run busy_menus_$level 600 -O -l $level -n 7000 -R $((level + 100)) $start; done
+  for level in 1 12; do run busy_mouse_$level 600 -N on -l $level -n 5000 -R $level $start -M 1600 $(tr busy_mouse_$level); done
+  for level in 1 14; do run busy_menus_$level 600 -O -l $level -n 7000 -R $((level + 100)) $start $(tr busy_menus_$level); done
+  # the title, the attract demo, the menus (joypad and mouse) with natives on
+  run noint_demo 600 -N on -n 10500 $(tr noint_demo)
 fi
 # 2. verify through the menus: the joypad (Sounds and Army screens, buttons
 # pressed, the music one up) and the mouse
@@ -124,6 +133,10 @@ menu_click="-m -i 1160:A -i 1164:- -i 1360:DR -i 1380:- -i 1400:A -i 1406:-"
 run verify_menus_1 900 -N verify -n 3200 $menu_pad
 run verify_menus_2 900 -N verify -n 3200 $menu_mouse
 run verify_menus_3 900 -N verify -n 3200 $menu_click
+if [ "$mode" != "--quick" ]; then
+  run noint_menus_pad 600 -N on -n 3200 $menu_pad $(tr noint_menus_pad)
+  run noint_menus_mouse 600 -N on -n 3200 $menu_mouse $(tr noint_menus_mouse)
+fi
 # the Password screen (a character's button, Done) and the Army screen's Exit
 # (menu buttons 0E:EBA9, EB93, ECF7, EBBA, EC23)
 run verify_menus_4 900 -N verify -n 2300 -i 1160:S -i 1164:- -i 1360:D -i 1385:- -i 1390:A -i 1396:- -i 1660:U -i 1680:- -i 1700:A -i 1706:- -i 1720:D -i 1740:- -i 1760:A -i 1766:-
@@ -501,6 +514,16 @@ if [ "$mode" != "--quick" ]; then
   [ "$(rc_of verify_mouse_12)" = 0 ] || { echo "mouse (level 12): translated code differs from the original (see $out/verify_mouse_12.out)"; fail=1; }
   [ "$(rc_of verify_mouse_edges)" = 0 ] || { echo "mouse edge scroll (level 1): translated code differs from the original (see $out/verify_mouse_edges.out)"; fail=1; }
   [ $fail = 0 ] && echo "busy runs (-N on): OK"
+  # 9.
+  ni=0
+  for name in $(for l in $levels; do echo busy_on_$l; done) busy_mouse_1 busy_mouse_12 busy_menus_1 busy_menus_14 noint_demo noint_menus_pad noint_menus_mouse \
+      $(for r in "$root"/tests/recordings/*.inp; do echo noint_rec_$(basename "$r" .inp); done); do
+    if [ ! -e "$out/$name.trace" ]; then echo "$name: no trace"; ni=1
+    elif [ -s "$out/$name.trace" ]; then
+      echo "$name: original code ran with natives on, first at $(head -1 "$out/$name.trace" | awk '{print $NF}') (see $out/$name.trace)"; ni=1
+    fi
+  done
+  [ $ni = 0 ] && echo "no interpreter in normal play: OK" || fail=1
   # 4.
   for level in 1 25; do
     a=$(grep '^wram' "$out/wide_off_$level.out" || true); b=$(grep '^wram' "$out/wide_on_$level.out" || true)
