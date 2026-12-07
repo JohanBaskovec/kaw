@@ -8,7 +8,8 @@
 //   that way (the cursor hidden: the game draws a crosshair); Esc goes back
 //   to the set-up screen
 // - a click on Start (the mouse) starts a match too
-// - on a touchscreen (a phone, landscape) the SNES pad is gone in hero mode
+// - on a touchscreen (a phone, landscape) the SNES pad is gone in hero mode,
+//   a tap on Start starts a match,
 //   and two sticks take the thumbs in a match: the left one runs the hero,
 //   a quick circle of the right one slashes, pulling it left and letting go
 //   lunges right
@@ -154,13 +155,21 @@ async function litShare(page) {
     await tp.setInputFiles('#file', rom);
     await tp.waitForSelector('#overlay[hidden]', { state: 'attached', timeout: 20000 });
     if (await tp.isVisible('#pad')) fail('the SNES pad should be hidden in hero mode on a touchscreen');
-    await tp.locator('canvas').focus();
-    await tp.keyboard.press('Enter');
-    if (!await waitUntil(async () => await steps(tp) >= 0, 5000)) fail('touch: Enter did not start a match');
-    if (!await waitUntil(() => tp.evaluate(() => document.body.classList.contains('hero-match')), 2000) || !await tp.isVisible('#heroTouch'))
-      fail('touch: the sticks are not shown in a match');
     const cdp = await ctx.newCDPSession(tp);
     const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id })) });
+    // a tap on Start starts a match (a finger lifted leaves the canvas at once:
+    // the release must still count); the same layout as the mouse's click above
+    {
+      const tbox = await tp.locator('canvas').boundingBox();
+      const vh = 224, rowY = Math.floor(vh * 2 / 5) + 8 + 3 * 14 + 7;
+      await new Promise((r) => setTimeout(r, 300));
+      await touch('touchStart', [[tbox.x + tbox.width / 2, tbox.y + tbox.height * rowY / vh, 9]]);
+      await new Promise((r) => setTimeout(r, 60));
+      await touch('touchEnd', []);
+    }
+    if (!await waitUntil(async () => await steps(tp) >= 0, 5000)) fail('touch: a tap on Start did not start a match');
+    if (!await waitUntil(() => tp.evaluate(() => document.body.classList.contains('hero-match')), 2000) || !await tp.isVisible('#heroTouch'))
+      fail('touch: the sticks are not shown in a match');
     const local = (k) => tp.evaluate((k) => Module._kaw_web_hero_local(k), k);
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // the left stick, pushed right: he runs right

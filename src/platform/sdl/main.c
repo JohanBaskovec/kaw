@@ -144,6 +144,7 @@ typedef struct {
   int hero_ptr_x, hero_ptr_y;      /* the pointer in the view's pixels */
   bool hero_ptr_on, hero_ptr_down, hero_ptr_clicked;
   bool hero_ptr_right, hero_ptr_rclicked;   /* the right button (a match: the secondary action) */
+  bool hero_ptr_leave;             /* gone (a finger lifted): off once a step has seen it let go */
   uint8_t hero_menu_latch;         /* menu keys pressed since the last step (a tap shorter than a step) */
   uint16_t hero_btn_latch;         /* the same for the hero's buttons */
   int8_t hero_touch[2][2];         /* the touch screen's sticks (the web page's: kaw_web_hero_stick), -127..127: 0 moves, 1 attacks */
@@ -1159,6 +1160,10 @@ static bool hero_iterate(void) {
     in.pointer_down = app.hero_ptr_down || app.hero_ptr_clicked;
     in.pointer_right = app.hero_ptr_right || app.hero_ptr_rclicked;
     hero_stick_xy(&in.stick_x, &in.stick_y);
+    /* (a finger lifted goes away at once, the page sending its leave with its
+     * release: the pointer stays until a step has seen it up, or a tap would
+     * never count) */
+    if (app.hero_ptr_leave && !in.pointer_down && !in.pointer_right) app.hero_ptr_on = app.hero_ptr_leave = false;
     app.hero_ptr_clicked = app.hero_ptr_rclicked = false;   /* (a click shorter than a step still counts) */
     app.hero_menu_latch = 0;
     app.hero_btn_latch = 0;
@@ -1301,9 +1306,10 @@ EMSCRIPTEN_KEEPALIVE void kaw_web_hero_stick(int which, int x, int y) {
 EMSCRIPTEN_KEEPALIVE void kaw_web_hero_pointer(int x, int y, int state) {
   if (!app.hero) return;
   hero_pointer_at((float)x, (float)y);
+  if (state != 3) app.hero_ptr_leave = false;
   if (state == 1) app.hero_ptr_down = app.hero_ptr_clicked = true;
   if (state == 2 || state == 3) app.hero_ptr_down = false;
-  if (state == 3) app.hero_ptr_on = app.hero_ptr_right = false;
+  if (state == 3) { app.hero_ptr_right = false; app.hero_ptr_leave = true; }   /* (off after the next step) */
   if (state == 4) app.hero_ptr_right = app.hero_ptr_rclicked = true;
   if (state == 5) app.hero_ptr_right = false;
 }
