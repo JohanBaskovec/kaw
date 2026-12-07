@@ -41,6 +41,7 @@ enum {
   HERO_IN_AIM = 1 << 7,         /* aim_x / aim_y are set (mouse, touch, right stick) */
   HERO_IN_WHEEL = 1 << 8,       /* the role wheel (at the tent, or while dead) */
   HERO_IN_DROP = 1 << 9,        /* drop through the plank he stands on (a stick pushed down; the keys: down + jump) */
+  HERO_IN_PIECE = 1 << 10,      /* the builder: the other piece (wall block, ladder) */
 };
 typedef struct {
   uint16_t buttons;
@@ -90,6 +91,8 @@ bool hero_app_quit(const HeroApp *a);              /* Quit was chosen */
  * action (1 slashing, 2 drawing, 3 lunging), health and x (map pixels);
  * false on the set-up screen */
 bool hero_app_local(const HeroApp *a, int *aim_x, int *aim_y, int *action, int *health, int *x);
+/* the local hero's role (HERO_ROLE_*), -1 out of a match (a touch screen's buttons follow it) */
+int hero_app_local_role(const HeroApp *a);
 void hero_app_audio_run(HeroApp *a, int samples);  /* the sound chip on real time (32 kHz samples) */
 int hero_app_audio_read(HeroApp *a, int16_t *out, int max_frames);   /* interleaved stereo */
 

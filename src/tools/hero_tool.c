@@ -340,7 +340,8 @@ int main(int argc, char **argv) {
     /* play STEPS OUT.png [-w W] [-h H] [-t TEAM] [-n SIZE] [-v N]
      * [-i STEP:KEYS]... [-a STEP:X,Y]... [-r STEP:X,Y]...: a match run
      * headless, the local player's buttons held from each STEP (letters L R
-     * U D J, A attack, S secondary, E role wheel, P drop through a plank, W
+     * U D J, A attack, S secondary, E role wheel, P drop through a plank, Q
+     * the builder's other piece, W
      * = up and jump, - for none), aiming from each STEP at X,Y from his
      * middle (-a STEP:- for no aim: his facing side), the right stick at
      * X,Y (-127..127) from each STEP, read as gestures (hero_stick.c; -r
@@ -349,24 +350,26 @@ int main(int argc, char **argv) {
      * steps and at the end, with -v N the local hero every N steps, the
      * sounds and the actions he starts, saves the last view; -x
      * ACTOR/STEP:KEYS and -y ACTOR/STEP:X,Y drive another actor (0-7 the
-     * local player's team, 8-15 the other) the same way, -q ACTOR prints
-     * him too with -v */
+     * local player's team, 8-15 the other) the same way, -z
+     * ACTOR/STEP:X,FEET puts him there (his middle at X, standing at FEET),
+     * -q ACTOR prints him too with -v */
     int steps = atoi(argv[3]), w = 400, h = 224;
     HeroSettings set = { 8, 0, 1, 1, 0 };
     struct { int at; uint16_t b; } script[256];
     struct { int at; bool on; int16_t x, y; } aims[64];
     struct { int at; bool circle; int8_t x, y; } sticks[64];
     int ns = 0, na = 0, nr = 0, verbose = 0, nx = 0, watch = -1;
-    struct { int who, at; bool aim; uint16_t b; int16_t x, y; } other[128];
+    struct { int who, at; bool aim, place; uint16_t b; int16_t x, y; } other[128];
     for (int i = 5; i + 1 < argc; i += 2) {
-      if ((!strcmp(argv[i], "-x") || !strcmp(argv[i], "-y")) && nx < 128) {
+      if ((!strcmp(argv[i], "-x") || !strcmp(argv[i], "-y") || !strcmp(argv[i], "-z")) && nx < 128) {
         const char *sl = strchr(argv[i + 1], '/'), *c = strchr(argv[i + 1], ':');
         if (!sl || !c) continue;
         other[nx].who = atoi(argv[i + 1]) % HERO_PLAYERS;
         other[nx].at = atoi(sl + 1);
         other[nx].aim = argv[i][1] == 'y';
+        other[nx].place = argv[i][1] == 'z';
         other[nx].b = 0;
-        if (other[nx].aim) {
+        if (other[nx].aim || other[nx].place) {
           other[nx].x = (int16_t)atoi(c + 1);
           const char *comma = strchr(c, ',');
           other[nx].y = (int16_t)(comma ? atoi(comma + 1) : 0);
@@ -374,8 +377,8 @@ int main(int argc, char **argv) {
           for (const char *k = c + 1; *k; k++)
             other[nx].b |= *k == 'W' ? HERO_IN_UP | HERO_IN_JUMP : *k == 'L' ? HERO_IN_LEFT : *k == 'R' ? HERO_IN_RIGHT : *k == 'U' ? HERO_IN_UP : *k == 'D' ? HERO_IN_DOWN :
                            *k == 'J' ? HERO_IN_JUMP : *k == 'A' ? HERO_IN_ATTACK : *k == 'S' ? HERO_IN_SPECIAL : *k == 'E' ? HERO_IN_WHEEL :
-                           *k == 'P' ? HERO_IN_DROP : 0;
-        set.humans |= 1u << other[nx].who;
+                           *k == 'P' ? HERO_IN_DROP : *k == 'Q' ? HERO_IN_PIECE : 0;
+        if (!other[nx].place) set.humans |= 1u << other[nx].who;
         nx++;
         continue;
       }
@@ -392,7 +395,7 @@ int main(int argc, char **argv) {
         for (const char *k = c + 1; *k; k++)
           b |= *k == 'W' ? HERO_IN_UP | HERO_IN_JUMP : *k == 'L' ? HERO_IN_LEFT : *k == 'R' ? HERO_IN_RIGHT : *k == 'U' ? HERO_IN_UP : *k == 'D' ? HERO_IN_DOWN :
                *k == 'J' ? HERO_IN_JUMP : *k == 'A' ? HERO_IN_ATTACK : *k == 'S' ? HERO_IN_SPECIAL : *k == 'E' ? HERO_IN_WHEEL :
-               *k == 'P' ? HERO_IN_DROP : 0;
+               *k == 'P' ? HERO_IN_DROP : *k == 'Q' ? HERO_IN_PIECE : 0;
         script[ns].at = atoi(argv[i + 1]); script[ns].b = b; ns++;
       } else if (!strcmp(argv[i], "-a") && na < 64) {
         const char *c = strchr(argv[i + 1], ':');
@@ -441,7 +444,12 @@ int main(int argc, char **argv) {
       for (int k = 0; k < nx; k++)
         if (other[k].at == st) {
           HeroInput *o = &in[other[k].who];
-          if (other[k].aim) { o->aim_x = other[k].x; o->aim_y = other[k].y; o->buttons |= HERO_IN_AIM; }
+          if (other[k].place) {              /* (a test's set-up: straight into the state) */
+            HeroActor *t = &((HeroSim *)hero_game_sim(g))->actor[other[k].who];
+            t->x = (int32_t)(other[k].x - 8) * HERO_FIX;
+            t->y = (int32_t)(other[k].y - 16) * HERO_FIX;
+            t->vx = t->vy = 0;
+          } else if (other[k].aim) { o->aim_x = other[k].x; o->aim_y = other[k].y; o->buttons |= HERO_IN_AIM; }
           else o->buttons = (uint16_t)(other[k].b | (o->buttons & HERO_IN_AIM));
         }
       in[0].buttons = keys; in[0].aim_x = kx; in[0].aim_y = ky;
@@ -454,7 +462,8 @@ int main(int argc, char **argv) {
       last_action = sim->actor[0].action;
       if (verbose)
         for (int e = 0; e < sim->events; e++)
-          printf("  %4u sound %02x at %d,%d\n", sim->step, sim->event[e].sound, sim->event[e].x, sim->event[e].y);
+          printf("  %4u sound %02x at %d,%d%s\n", sim->step, sim->event[e].sound, sim->event[e].x, sim->event[e].y,
+                 sim->event[e].fx == HERO_FX_BUILT ? " built" : sim->event[e].fx == HERO_FX_BREAK ? " break" : sim->event[e].fx == HERO_FX_BURST ? " burst" : "");
       if (hero_game_steps(g) % 60 == 0) printf("step %u hash %016llx\n", hero_game_steps(g), (unsigned long long)hero_game_hash(g));
       if (verbose && hero_game_steps(g) % verbose == 0) {   /* -v N: the local hero every N steps */
         const HeroActor *me = &hero_game_sim(g)->actor[0];
@@ -472,6 +481,10 @@ int main(int argc, char **argv) {
     {
       const HeroSim *sim = hero_game_sim(g);
       printf("kings %d %d, winner %d\n", sim->actor[HERO_PLAYERS].health, sim->actor[HERO_PLAYERS + 1].health, sim->winner);
+      for (int i = 0; i < HERO_PIECES; i++)
+        if (sim->piece[i].kind)
+          printf("piece %d at %d,%d team %d owner %d hp %d\n", sim->piece[i].kind - 1, sim->piece[i].col, sim->piece[i].row,
+                 sim->piece[i].team, sim->piece[i].owner, sim->piece[i].hp);
     }
     /* the sound for as long as the steps took: its loudness (the level's
      * music goes on playing on the kept sound chip) */

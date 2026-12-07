@@ -131,6 +131,7 @@ static void place_at_tent(HeroSim *s, HeroActor *a, int k) {
   a->dead_time = 0;
   a->calm = 0;
   a->hit_mask = 0;
+  a->barrels = HERO_BARRELS;
 }
 
 static uint32_t rnd(HeroSim *s) {
@@ -145,6 +146,9 @@ void hero_sim_start(HeroSim *s, const HeroWorld *w, const HeroSettings *set) {
   s->rng = set->seed | 1;
   memset(s->actor, 0, sizeof s->actor);
   memset(s->shot, 0, sizeof s->shot);
+  memset(s->piece, 0, sizeof s->piece);
+  s->piece_seq = 0;
+  s->pad3 = 0;
   int size = set->team_size < 1 ? 1 : set->team_size > HERO_TEAM_MAX ? HERO_TEAM_MAX : set->team_size;
   int mine = set->player_team & 1;
   int32_t foot = (s->ground_y - 16) * HERO_FIX;
@@ -499,13 +503,15 @@ static uint32_t isqrt(uint32_t v) {
   return r;
 }
 
-static void event(HeroSim *s, uint8_t sound, const HeroActor *at) {
+static void event_at(HeroSim *s, uint8_t sound, uint8_t fx, int x, int y) {
   if (s->events >= HERO_EVENTS) return;
   HeroEvent *e = &s->event[s->events++];
   e->sound = sound;
-  e->x = (int16_t)hero_mid_x(at);
-  e->y = (int16_t)hero_mid_y(at);
+  e->fx = fx;
+  e->x = (int16_t)x;
+  e->y = (int16_t)y;
 }
+static void event(HeroSim *s, uint8_t sound, const HeroActor *at) { event_at(s, sound, HERO_FX_NONE, hero_mid_x(at), hero_mid_y(at)); }
 
 static bool alive(const HeroActor *a) { return a->kind != HERO_ACTOR_NONE && !a->dead; }
 
@@ -651,10 +657,13 @@ static void shoot(HeroSim *s, HeroActor *a, int ax, int ay, int power) {
   sh->vy = ay * speed / 256;
 }
 
+static void keg_step(HeroSim *s, const HeroWorld *w, HeroShot *k);
+
 static void shots_step(HeroSim *s, const HeroWorld *w) {
   for (int i = 0; i < HERO_SHOTS; i++) {
     HeroShot *sh = &s->shot[i];
     if (!sh->kind) continue;
+    if (sh->kind == HERO_SHOT_KEG) { keg_step(s, w, sh); continue; }
     if (!sh->life || !--sh->life) { sh->kind = 0; continue; }
     if (sh->stuck) continue;
     sh->vy += ARROW_GRAVITY;
@@ -723,12 +732,297 @@ static void lunge_hits(HeroSim *s, HeroActor *a) {
   }
 }
 
+
+/* ---- the builder and the barrel man: pieces in the map ----
+ * The builder hammers together, at the aimed spot within reach (about 5
+ * tiles; 20 px ahead without an aim), a wall block (2 x 2 tiles of the
+ * castle's stone, solid) or a ladder section (the builders' ladder, 2 x 3
+ * tiles, climbable; its top a floor): 20 steps, then it's there (the knock
+ * plays). A piece goes where the map is empty and nobody stands (a ladder
+ * can be built round someone), resting on something (ground, a wall, a
+ * plank, a ladder under a ladder) or against a wall at its side; the spot
+ * aimed at slides down 3 tiles at most to find one. Each builder has 12
+ * up at once: past that his oldest crumbles. His secondary, the hammer,
+ * knocks down the piece aimed at (anyone's) at once, and hits the other
+ * team in front of him for 6. Slashes break pieces too (a wall takes 4, a
+ * ladder or barrel 2), and a keg's burst breaks all near it.
+ * The barrel man puts a barrel (the builders' barrel, one solid tile) at
+ * the aimed spot next to him, or picks up his team's barrel there; he
+ * carries 3 and gets them back at his tent, one every half second. His
+ * secondary throws a lit keg along the aim (as hard as the aim is long,
+ * to 120 px: a stick throws it as far as it goes): it falls, bounces, stops on
+ * the ground, and bursts after 1.5 s: 40 damage close by (less farther, to
+ * 32 px), thrown back, and every piece within 28 px breaks; every 4 s. */
+enum {
+  BUILD_REACH = HERO_BUILD_REACH, BUILD_AHEAD = 20, BUILD_SLIDE = 3, BUILD_COOL = 8,
+  HAMMER_STEPS = 16, HAMMER_HIT = 8, HAMMER_REACH = 18, HAMMER_PIECE_REACH = 24, HAMMER_DAMAGE = 6, HAMMER_COOL = 4,
+  PUT_STEPS = 8, PUT_REACH = HERO_PUT_REACH, PUT_AHEAD = 12, REFILL_EVERY = 30,
+  THROW_STEPS = 10, KEG_SPEED = 4 * HERO_FIX, KEG_SOFT = 24, KEG_FULL = 120, KEG_GRAVITY = 64, KEG_FUSE = 90, KEG_COOL = 4 * HERO_STEP_RATE,
+  BURST_REACH = 32, BURST_DAMAGE = 40, BURST_BREAK = 28,
+  A_FILLED = A_GROUND | A_WALL | A_SLOPE | A_LADDER,
+};
+static const uint8_t PIECE_HP[HERO_PIECE_KINDS] = { 4, 2, 2 };
+/* the castle's stone pillar on level 2 (columns 28-29, rows 7-8): 2 x 2 */
+static const uint16_t WALL_TILES[4] = { 0x1C92, 0x1C93, 0x1CAF, 0x1CB0 };
+
+void hero_piece_size(int kind, int *w, int *h) {
+  *w = kind == HERO_PIECE_BARREL ? 1 : 2;
+  *h = kind == HERO_PIECE_LADDER ? 3 : kind == HERO_PIECE_BARREL ? 1 : 2;
+}
+uint16_t hero_piece_tile(const HeroWorld *w, int kind, int col, int row, int i) {
+  (void)col; (void)row;
+  if (kind == HERO_PIECE_WALL) return WALL_TILES[i & 3];
+  if (kind == HERO_PIECE_LADDER) return w->ladder[i % 6];
+  return w->barrel;
+}
+
+static bool body_in(const HeroActor *t, int x0, int y0, int x1, int y1) {
+  int mx = hero_mid_x(t), feet = (t->y >> 8) + FOOT;
+  return mx + BODY_HALF > x0 && mx - BODY_HALF < x1 && feet > y0 && feet - BODY_H < y1;
+}
+
+/* can a piece of this kind go with its top-left at tile (col, row)? */
+static bool piece_fits(const HeroSim *s, const HeroWorld *w, int kind, int col, int row) {
+  int pw, ph;
+  hero_piece_size(kind, &pw, &ph);
+  if (col < 1 || col + pw >= HERO_MAP_W || row < 1 || row + ph >= HERO_MAP_H) return false;
+  for (int t = 0; t < 2; t++) {        /* (not on the tents) */
+    int tc = s->tent_x[t] / 8;
+    if (col + pw > tc - 4 && col < tc + 4) return false;
+  }
+  for (int r = row; r < row + ph; r++)
+    for (int c = col; c < col + pw; c++)
+      if (w->attr[s->map[r][c] & 0x3FF] & A_FILLED) return false;
+  if (kind != HERO_PIECE_LADDER)
+    for (int j = 0; j < HERO_ACTORS; j++) {
+      const HeroActor *t = &s->actor[j];
+      if (t->kind != HERO_ACTOR_NONE && !t->dead && body_in(t, col * 8, row * 8, (col + pw) * 8, (row + ph) * 8)) return false;
+    }
+  for (int c = col; c < col + pw; c++) {   /* resting on something */
+    uint16_t at = w->attr[s->map[row + ph][c] & 0x3FF];
+    if (at & (A_GROUND | A_WALL | A_SLOPE)) return true;
+    if (kind == HERO_PIECE_LADDER && (at & A_LADDER)) return true;
+  }
+  for (int r = row; r < row + ph; r++)     /* or against a wall */
+    if ((w->attr[s->map[r][col - 1] & 0x3FF] & A_WALL) || (w->attr[s->map[r][col + pw] & 0x3FF] & A_WALL)) return true;
+  return false;
+}
+
+/* the point the aim reaches (the builder's, the barrel man's) */
+static void aim_point(const HeroActor *a, int reach, int ahead, int *px, int *py) {
+  int d = a->aim_len < 8 ? ahead : a->aim_len > reach ? reach : a->aim_len;
+  *px = hero_mid_x(a) + a->aim_x * d / 256;
+  *py = hero_mid_y(a) + a->aim_y * d / 256;
+}
+
+bool hero_piece_target(const HeroSim *s, const HeroWorld *w, const HeroActor *a, int kind, int *col, int *row) {
+  int pw, ph, px, py;
+  hero_piece_size(kind, &pw, &ph);
+  if (kind == HERO_PIECE_BARREL) aim_point(a, PUT_REACH, PUT_AHEAD, &px, &py);
+  else aim_point(a, BUILD_REACH, BUILD_AHEAD, &px, &py);
+  int c = (px - pw * 4 + 4) >> 3, r = (py - ph * 4 + 4) >> 3;
+  if (px - pw * 4 + 4 < 0) c = -1;
+  *col = c; *row = r;
+  for (int k = 0; k <= BUILD_SLIDE; k++)
+    if (piece_fits(s, w, kind, c, r + k)) { *row = r + k; return true; }
+  return false;
+}
+
+static int piece_at(const HeroSim *s, int px, int py) {
+  for (int i = 0; i < HERO_PIECES; i++) {
+    const HeroPiece *p = &s->piece[i];
+    if (!p->kind) continue;
+    int pw, ph;
+    hero_piece_size(p->kind - 1, &pw, &ph);
+    if (px >= p->col * 8 && px < (p->col + pw) * 8 && py >= p->row * 8 && py < (p->row + ph) * 8) return i;
+  }
+  return -1;
+}
+
+static void piece_remove(HeroSim *s, int i, bool quiet) {
+  HeroPiece *p = &s->piece[i];
+  int pw, ph;
+  hero_piece_size(p->kind - 1, &pw, &ph);
+  for (int r = 0; r < ph; r++)
+    for (int c = 0; c < pw; c++) s->map[p->row + r][p->col + c] = p->under[r * pw + c];
+  if (!quiet) event_at(s, HERO_SOUND_BREAK, HERO_FX_BREAK, p->col * 8 + pw * 4, p->row * 8 + ph * 4);
+  memset(p, 0, sizeof *p);
+}
+
+static void piece_hit(HeroSim *s, int i, int dmg) {
+  HeroPiece *p = &s->piece[i];
+  if (p->hp > dmg) { p->hp = (uint8_t)(p->hp - dmg); event_at(s, HERO_SOUND_KNOCK, HERO_FX_NONE, p->col * 8 + 8, p->row * 8 + 8); return; }
+  piece_remove(s, i, false);
+}
+
+static bool piece_put(HeroSim *s, const HeroWorld *w, const HeroActor *a, int kind, int col, int row) {
+  int k = (int)(a - s->actor), mine = 0, oldest = -1, slot = -1;
+  for (int i = 0; i < HERO_PIECES; i++) {
+    const HeroPiece *p = &s->piece[i];
+    if (!p->kind) { if (slot < 0) slot = i; continue; }
+    if (p->owner != k || p->kind - 1 == HERO_PIECE_BARREL) continue;
+    mine++;
+    if (oldest < 0 || (uint16_t)(p->seq - s->piece[oldest].seq) > 0x8000u) oldest = i;
+  }
+  if (kind != HERO_PIECE_BARREL && mine >= HERO_BUILD_MAX && oldest >= 0) { piece_remove(s, oldest, false); if (slot < 0) slot = oldest; }
+  if (slot < 0) return false;
+  HeroPiece *p = &s->piece[slot];
+  int pw, ph;
+  hero_piece_size(kind, &pw, &ph);
+  p->kind = (uint8_t)(kind + 1);
+  p->team = a->team;
+  p->owner = (uint8_t)k;
+  p->hp = PIECE_HP[kind];
+  p->col = (int16_t)col;
+  p->row = (int16_t)row;
+  p->seq = s->piece_seq++;
+  p->pad = 0;
+  memset(p->under, 0, sizeof p->under);
+  for (int r = 0; r < ph; r++)
+    for (int c = 0; c < pw; c++) {
+      p->under[r * pw + c] = s->map[row + r][col + c];
+      s->map[row + r][col + c] = hero_piece_tile(w, kind, col + c, row + r, r * pw + c);
+    }
+  return true;
+}
+
+static void start_build(HeroSim *s, const HeroWorld *w, HeroActor *a) {
+  int col, row;
+  if (!hero_piece_target(s, w, a, a->piece, &col, &row)) return;
+  a->action = HERO_ACT_BUILD;
+  a->action_time = 0;
+  a->build_col = (int16_t)col;
+  a->build_row = (int16_t)row;
+  if (a->aim_x) a->facing_right = a->aim_x > 0;
+}
+
+static void start_hammer(HeroActor *a) {
+  a->action = HERO_ACT_HAMMER;
+  a->action_time = 0;
+  a->hit_mask = 0;
+  if (a->aim_x) a->facing_right = a->aim_x > 0;
+}
+
+static void hammer_hits(HeroSim *s, HeroActor *a) {
+  for (int d = 6; d <= HAMMER_PIECE_REACH; d += 3) {   /* the first piece along the aim (pieces: a little farther) */
+    int i = piece_at(s, hero_mid_x(a) + a->aim_x * d / 256, hero_mid_y(a) + a->aim_y * d / 256);
+    if (i >= 0) { piece_remove(s, i, false); break; }
+  }
+  for (int j = 0; j < HERO_ACTORS; j++) {
+    HeroActor *t = &s->actor[j];
+    if (!alive(t) || t->team == a->team) continue;
+    int dx = hero_mid_x(t) - hero_mid_x(a), dy = hero_mid_y(t) - hero_mid_y(a);
+    if (dx * dx + dy * dy > HAMMER_REACH * HAMMER_REACH || dx * a->aim_x + dy * a->aim_y < 0) continue;
+    strike(s, a, t, HAMMER_DAMAGE, a->aim_x >= 0 ? 1 : -1);
+  }
+}
+
+/* the barrel man's press: his team's barrel there picked up, else one put down */
+static void barrel_put(HeroSim *s, const HeroWorld *w, HeroActor *a) {
+  int px, py;
+  aim_point(a, PUT_REACH, PUT_AHEAD, &px, &py);
+  int i = piece_at(s, px, py);
+  if (i >= 0 && s->piece[i].kind - 1 == HERO_PIECE_BARREL && s->piece[i].team == a->team && a->barrels < HERO_BARRELS) {
+    piece_remove(s, i, true);
+    a->barrels++;
+  } else {
+    int col, row;
+    if (!a->barrels || !hero_piece_target(s, w, a, HERO_PIECE_BARREL, &col, &row)) return;
+    if (!piece_put(s, w, a, HERO_PIECE_BARREL, col, row)) return;
+    a->barrels--;
+    event_at(s, HERO_SOUND_KNOCK, HERO_FX_NONE, col * 8 + 4, row * 8 + 4);
+  }
+  a->action = HERO_ACT_PUT;
+  a->action_time = 0;
+  if (a->aim_x) a->facing_right = a->aim_x > 0;
+}
+
+static void throw_keg(HeroSim *s, HeroActor *a) {
+  HeroShot *sh = NULL;
+  for (int i = 0; i < HERO_SHOTS && !sh; i++) if (!s->shot[i].kind) sh = &s->shot[i];
+  for (int i = 0; i < HERO_SHOTS && !sh; i++) if (s->shot[i].stuck && s->shot[i].kind == HERO_SHOT_ARROW) sh = &s->shot[i];
+  if (!sh) return;
+  memset(sh, 0, sizeof *sh);
+  sh->kind = HERO_SHOT_KEG;
+  sh->team = a->team;
+  sh->damage = BURST_DAMAGE;
+  sh->life = KEG_FUSE;
+  sh->x = hero_mid_x(a) * HERO_FIX;
+  sh->y = (hero_mid_y(a) - 4) * HERO_FIX;
+  /* as hard as the aim is long (the pointer near: a lob; a stick: full) */
+  int strength = a->aim_len == 0 || a->aim_len > KEG_FULL ? KEG_FULL : a->aim_len < KEG_SOFT ? KEG_SOFT : a->aim_len;
+  sh->vx = a->aim_x * KEG_SPEED / 256 * strength / KEG_FULL + a->vx / 2;
+  sh->vy = a->aim_y * KEG_SPEED / 256 * strength / KEG_FULL - HERO_FIX;   /* (a little up: thrown) */
+  a->action = HERO_ACT_THROW;
+  a->action_time = 0;
+  a->cool2 = KEG_COOL;
+  if (a->aim_x) a->facing_right = a->aim_x > 0;
+}
+
+static void burst(HeroSim *s, HeroShot *k) {
+  int x = k->x >> 8, y = k->y >> 8;
+  event_at(s, HERO_SOUND_BURST, HERO_FX_BURST, x, y);
+  for (int j = 0; j < HERO_ACTORS; j++) {
+    HeroActor *t = &s->actor[j];
+    if (!alive(t) || t->team == k->team) continue;
+    int dx = hero_mid_x(t) - x, dy = hero_mid_y(t) - y;
+    int d = (int)isqrt((uint32_t)(dx * dx + dy * dy));
+    if (d > BURST_REACH) continue;
+    damage(s, t, BURST_DAMAGE * (BURST_REACH * 2 - d) / (BURST_REACH * 2), dx >= 0 ? 1 : -1);
+  }
+  for (int i = 0; i < HERO_PIECES; i++) {
+    HeroPiece *p = &s->piece[i];
+    if (!p->kind) continue;
+    int pw, ph;
+    hero_piece_size(p->kind - 1, &pw, &ph);
+    int nx = x < p->col * 8 ? p->col * 8 : x > (p->col + pw) * 8 ? (p->col + pw) * 8 : x;   /* (the nearest point of it) */
+    int ny = y < p->row * 8 ? p->row * 8 : y > (p->row + ph) * 8 ? (p->row + ph) * 8 : y;
+    if ((nx - x) * (nx - x) + (ny - y) * (ny - y) <= BURST_BREAK * BURST_BREAK) piece_remove(s, i, s->events >= HERO_EVENTS - 1);
+  }
+  k->kind = 0;
+}
+
+/* a keg in flight: falls, bounces off walls and the ground, rolls to a stop */
+static void keg_step(HeroSim *s, const HeroWorld *w, HeroShot *k) {
+  if (!--k->life) { burst(s, k); return; }
+  k->vy += KEG_GRAVITY;
+  if (k->vy > FALL_MAX) k->vy = FALL_MAX;
+  int nx = (k->x + k->vx) >> 8, ny = (k->y + k->vy) >> 8, ox = k->x >> 8, oy = k->y >> 8;
+  if (nx < 0 || nx >= HERO_MAP_W * 8) { k->vx = -k->vx / 2; nx = ox; }
+  else if (attr_at(s, w, nx, oy) & A_WALL) { k->vx = -k->vx / 2; nx = ox; }
+  uint16_t below = attr_at(s, w, nx, ny + 3);
+  if (k->vy > 0 && (below & (A_GROUND | A_WALL | A_SLOPE)) && !(below & A_LADDER)) {
+    int surf = surface(s, w, nx, (ny + 3) >> 3);
+    if (surf >= 0 && surf <= ny + 4) {
+      ny = surf - 3;
+      k->vy = k->vy > 2 * HERO_FIX ? -k->vy / 3 : 0;   /* (a bounce, then still) */
+      k->vx = k->vx * 3 / 4;
+      if (k->vx > -32 && k->vx < 32) k->vx = 0;
+      k->x = nx * HERO_FIX + (k->x & 255);
+      k->y = ny * HERO_FIX;
+      return;
+    }
+  }
+  if (k->vy < 0 && (attr_at(s, w, nx, ny - 3) & A_WALL)) { k->vy = 0; ny = oy; }
+  k->x = nx * HERO_FIX + ((k->x + k->vx) & 255);
+  k->y = ny * HERO_FIX + ((k->y + k->vy) & 255);
+}
+
+/* a slash's blade at its strike breaks a little of a piece in front */
+static void slash_pieces(HeroSim *s, HeroActor *a) {
+  for (int d = 8; d <= 20; d += 6) {
+    int i = piece_at(s, hero_mid_x(a) + a->aim_x * d / 256, hero_mid_y(a) + a->aim_y * d / 256);
+    if (i >= 0) { piece_hit(s, i, 1); return; }
+  }
+}
+
 /* an action under way (`in`: the buttons held) */
-static void action_step(HeroSim *s, HeroActor *a, uint16_t in) {
+static void action_step(HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t in) {
   switch (a->action) {
   case HERO_ACT_SLASH:
     a->action_time++;
     if (a->action_time >= SLASH_HIT && a->action_time <= SLASH_HIT_END) slash_hits(s, a);
+    if (a->action_time == SLASH_HIT && a->kind == HERO_ACTOR_HERO) slash_pieces(s, a);
     if (a->action_time >= SLASH_STEPS) {
       a->action = 0;
       a->cool = a->kind == HERO_ACTOR_KING ? KING_COOL : SLASH_COOL;
@@ -759,6 +1053,29 @@ static void action_step(HeroSim *s, HeroActor *a, uint16_t in) {
     if (a->action_time < 255) a->action_time++;
     if (!(in & HERO_IN_ATTACK)) { a->action = 0; a->cool = SHIELD_COOL; }
     break;
+  case HERO_ACT_BUILD:
+    a->action_time++;
+    if (a->action_time % 6 == 3) event_at(s, HERO_SOUND_KNOCK, HERO_FX_NONE, a->build_col * 8 + 8, a->build_row * 8 + 8);
+    if (a->action_time >= HERO_BUILD_STEPS) {
+      a->action = 0;
+      a->cool = BUILD_COOL;
+      if (piece_fits(s, w, a->piece, a->build_col, a->build_row) && piece_put(s, w, a, a->piece, a->build_col, a->build_row)) {
+        int pw, ph;
+        hero_piece_size(a->piece, &pw, &ph);
+        event_at(s, 0, HERO_FX_BUILT, a->build_col * 8 + pw * 4, a->build_row * 8 + ph * 4);
+      }
+    }
+    break;
+  case HERO_ACT_HAMMER:
+    a->action_time++;
+    if (a->action_time == HAMMER_HIT) hammer_hits(s, a);
+    if (a->action_time >= HAMMER_STEPS) { a->action = 0; a->cool = HAMMER_COOL; }
+    break;
+  case HERO_ACT_PUT:
+  case HERO_ACT_THROW:
+    a->action_time++;
+    if (a->action_time >= (a->action == HERO_ACT_PUT ? PUT_STEPS : THROW_STEPS)) { a->action = 0; a->cool = 4; }
+    break;
   case HERO_ACT_BASH:
     a->action_time++;
     bash_hits(s, a);
@@ -782,16 +1099,23 @@ static void set_aim(HeroActor *a, const HeroInput *in) {
     if (!len) len = 1;
     a->aim_x = (int16_t)(x * 256 / (int32_t)len);
     a->aim_y = (int16_t)(y * 256 / (int32_t)len);
+    uint32_t far = isqrt((uint32_t)(in->aim_x * in->aim_x) + (uint32_t)(in->aim_y * in->aim_y));
+    a->aim_len = (uint16_t)(far > 255 ? 255 : far);
   } else {
     a->aim_x = (int16_t)(a->facing_right ? 256 : -256);
     a->aim_y = 0;
+    a->aim_len = 0;
   }
 }
 
 /* the primary action (the button pressed or held) and the secondary (the
  * other roles' own: phase 5; until then they slash) */
-static void primary(HeroActor *a) {
-  if (a->role == HERO_ROLE_ARCHER || a->role == HERO_ROLE_SHIELD) {
+static void primary(HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t press) {
+  if (a->role == HERO_ROLE_BUILDER) {
+    start_build(s, w, a);
+  } else if (a->role == HERO_ROLE_BARREL) {
+    if (press & HERO_IN_ATTACK) barrel_put(s, w, a);   /* (a press each) */
+  } else if (a->role == HERO_ROLE_ARCHER || a->role == HERO_ROLE_SHIELD) {
     a->action = a->role == HERO_ROLE_ARCHER ? HERO_ACT_DRAW : HERO_ACT_SHIELD;
     a->action_time = 0;
     if (a->aim_x) a->facing_right = a->aim_x > 0;
@@ -811,6 +1135,10 @@ static void secondary(HeroSim *s, HeroActor *a) {
     start_lunge(a);
   } else if (a->role == HERO_ROLE_SHIELD) {
     start_bash(a);
+  } else if (a->role == HERO_ROLE_BUILDER) {
+    start_hammer(a);
+  } else if (a->role == HERO_ROLE_BARREL) {
+    throw_keg(s, a);
   }
 }
 
@@ -827,6 +1155,7 @@ static const int16_t WHEEL_DIR[HERO_ROLES][2] = {
 
 static void set_role(HeroActor *a, int role) {
   a->role = (uint8_t)role;
+  a->barrels = HERO_BARRELS;
   a->next_role = (uint8_t)role;
   a->max_health = ROLE_HEALTH[role];
   a->health = a->max_health;
@@ -889,12 +1218,16 @@ static void hero_step(HeroSim *s, const HeroWorld *w, HeroActor *a, int k, const
   if (a->cool) a->cool--;
   if (a->cool2) a->cool2--;
   if (wheel_step(s, a, in, b, press)) { move_actor(s, w, a, 0, 0); return; }
+  if (a->role == HERO_ROLE_BUILDER && (press & HERO_IN_PIECE) && a->action != HERO_ACT_BUILD) a->piece = (uint8_t)(a->piece == HERO_PIECE_WALL ? HERO_PIECE_LADDER : HERO_PIECE_WALL);
+  if (a->role == HERO_ROLE_BARREL && a->barrels < HERO_BARRELS && a->on_ground && s->step % REFILL_EVERY == 0 &&
+      hero_mid_x(a) >= s->tent_x[a->team] - HERO_TENT_REACH && hero_mid_x(a) <= s->tent_x[a->team] + HERO_TENT_REACH)
+    a->barrels++;                      /* (back at his tent) */
   bool held = a->action == HERO_ACT_DRAW || a->action == HERO_ACT_SHIELD;   /* (aimed while held) */
   if (!a->action || held) set_aim(a, in);
   if (held && a->aim_x) a->facing_right = a->aim_x > 0;
   bool ready = !a->action && !a->cool && !a->climbing;
   if (ready && (press & HERO_IN_SPECIAL) && !a->cool2) secondary(s, a);
-  else if (ready && (b & HERO_IN_ATTACK)) primary(a);
+  else if (ready && (b & HERO_IN_ATTACK)) primary(s, w, a, press);
   else if (a->action == HERO_ACT_SHIELD && (press & HERO_IN_SPECIAL) && !a->cool2) start_bash(a);   /* (the bash from behind the shield) */
   bool facing = a->facing_right;
   if (a->action == HERO_ACT_SHIELD && a->on_ground) {   /* kneeling: no running, jumping or climbing */
@@ -903,6 +1236,11 @@ static void hero_step(HeroSim *s, const HeroWorld *w, HeroActor *a, int k, const
     a->vx = 0;
   }
   if (a->action == HERO_ACT_BASH) b &= (uint16_t)~(HERO_IN_LEFT | HERO_IN_RIGHT), press &= b;
+  if (a->action == HERO_ACT_BUILD && a->on_ground) {   /* hammering: he stands */
+    b &= (uint16_t)~(HERO_IN_LEFT | HERO_IN_RIGHT | HERO_IN_UP | HERO_IN_DOWN | HERO_IN_JUMP | HERO_IN_DROP);
+    press &= b;
+    a->vx = 0;
+  }
   move_actor(s, w, a, b, press);
   if (a->action) {
     a->facing_right = facing;
@@ -911,7 +1249,7 @@ static void hero_step(HeroSim *s, const HeroWorld *w, HeroActor *a, int k, const
       if (a->vx > max) a->vx = max;
       if (a->vx < -max) a->vx = -max;
     }
-    action_step(s, a, b);
+    action_step(s, w, a, b);
   }
   /* deadly ground (spikes, water) and the bottom of the map */
   int feet = (a->y >> 8) + FOOT;
@@ -924,7 +1262,7 @@ static void king_step(HeroSim *s, HeroActor *k) {
   if (k->calm < 0xFFFF) k->calm++;
   if (k->calm >= KING_CALM && k->health < k->max_health && s->step % KING_HEAL_EVERY == 0) k->health++;
   if (k->cool) k->cool--;
-  if (k->action) { action_step(s, k, 0); return; }
+  if (k->action) { action_step(s, NULL, k, 0); return; }
   if (k->cool || s->winner) return;
   /* an enemy next to him: turn to him and swing */
   for (int j = 0; j < HERO_PLAYERS; j++) {

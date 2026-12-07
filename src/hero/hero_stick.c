@@ -11,6 +11,10 @@
  *   the other way, letting go shoots; a circle is his volley;
  * - the shield man: the stick held one way raises his shield that way (as
  *   long as it's held, turning with it); a circle is his bash;
+ * - the builder and the barrel man: the stick held aims (the piece's ghost
+ *   shows where: pushed farther, farther away, to his reach), letting go
+ *   builds there (puts a barrel, or picks one up); a circle is the hammer
+ *   (the keg, thrown as hard as it goes) toward where it ends;
  * - with the role wheel open the stick picks a role, letting go takes it.
  *
  * It turns the stick into the buttons and aim of a HeroInput, so the
@@ -40,6 +44,14 @@ static float wrap(float a) {
 
 void hero_stick_reset(HeroStick *st) { memset(st, 0, sizeof *st); }
 
+/* an aim this many px long (the builder's, the barrel man's: where) */
+static void aim_far(HeroInput *in, float x, float y, float len) {
+  in->aim_x = (int16_t)lroundf(x * len);
+  in->aim_y = (int16_t)lroundf(y * len);
+  if (!in->aim_x && !in->aim_y) in->aim_x = x < 0 ? -1 : 1;
+  in->buttons |= HERO_IN_AIM;
+}
+
 static void aim(HeroInput *in, float x, float y) {
   in->aim_x = (int16_t)lroundf(x * 256.0f);
   in->aim_y = (int16_t)lroundf(y * 256.0f);
@@ -52,6 +64,8 @@ void hero_stick_step(HeroStick *st, int x, int y, const HeroActor *me, HeroInput
   bool archer = me && me->role == HERO_ROLE_ARCHER && !me->wheel;
   bool wheel = me && me->wheel;
   bool shield = me && me->role == HERO_ROLE_SHIELD && !me->wheel;
+  bool maker = me && (me->role == HERO_ROLE_BUILDER || me->role == HERO_ROLE_BARREL) && !me->wheel;
+  float reach = me && me->role == HERO_ROLE_BARREL ? HERO_PUT_REACH : HERO_BUILD_REACH;
   st->pulling = false;
   /* a slash asked for: its button held a few steps, until it starts */
   if (st->slash_left) {
@@ -65,6 +79,7 @@ void hero_stick_step(HeroStick *st, int x, int y, const HeroActor *me, HeroInput
     if (!st->held) {
       memset(st->turn, 0, sizeof st->turn);
       st->held = true; st->steps = 0; st->total = 0; st->circled = st->drawing = st->steady = false; st->last = ang;
+      st->len = 0;
     }
     float d = wrap(ang - st->last);
     st->last = ang;
@@ -75,8 +90,18 @@ void hero_stick_step(HeroStick *st, int x, int y, const HeroActor *me, HeroInput
     st->ux = ux; st->uy = uy;
     float sum = 0;
     for (int i = 0; i < HERO_STICK_WINDOW; i++) sum += st->turn[i];
+    if (mag >= PUSHED) {               /* (a stick springing back passes under this quickly: not read) */
+      float t = (mag - PUSHED) / (127.0f - PUSHED);
+      st->len = 8.0f + (reach - 8.0f) * (t > 1.0f ? 1.0f : t);
+    }
     if (wheel) {
       aim(in, ux, uy);                 /* (picks the role under it) */
+    } else if (maker && fabsf(sum) >= CIRCLE) {   /* the hammer, the keg */
+      memset(st->turn, 0, sizeof st->turn);
+      st->circled = true;
+      in->buttons |= HERO_IN_SPECIAL; aim(in, ux, uy);
+    } else if (maker) {                /* aiming: the ghost shows where */
+      if (!st->circled) aim_far(in, ux, uy, st->len);
     } else if (shield && fabsf(sum) >= CIRCLE) {   /* the shield man's bash (from behind his shield too) */
       memset(st->turn, 0, sizeof st->turn);
       st->circled = true;
@@ -104,6 +129,8 @@ void hero_stick_step(HeroStick *st, int x, int y, const HeroActor *me, HeroInput
       if (st->steps >= 3) in->buttons |= HERO_IN_ATTACK;   /* takes the role */
     } else if (shield) {
       /* (the shield comes down) */
+    } else if (maker) {
+      if (!st->circled && st->steps >= 3) { in->buttons |= HERO_IN_ATTACK; aim_far(in, st->ux, st->uy, st->len); }   /* builds, puts */
     } else if (st->drawing || (!st->circled && st->steps >= PULL_MIN && fabsf(st->total) < PULL_TURN)) {
       if (archer) aim(in, -st->ux, -st->uy);   /* the shot: the bow let go, still aimed */
       else { in->buttons |= HERO_IN_SPECIAL; aim(in, -st->ux, -st->uy); }   /* the lunge */

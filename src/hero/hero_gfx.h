@@ -123,6 +123,12 @@ void hero_arrow(const HeroGfx *g, uint32_t *fb, int w, int h, int stride, int x,
 /* darken a rectangle (panels behind text); `keep` 0-256 of the colour kept */
 void hero_shade_rect(uint32_t *fb, int w, int h, int stride, int x, int y, int rw, int rh, int keep);
 
+/* one of the level's 8 x 8 tiles (a map word: tile, palette, flips) with
+ * its top-left at view pixel (x, y), `alpha` /256 over what's there, half
+ * way to `tint` if not 0 (ghosts of what the builder will build) */
+void hero_gfx_draw_tile(const HeroGfx *g, uint32_t *fb, int w, int h, int stride, int x, int y,
+                        uint16_t tile, int alpha, uint32_t tint);
+
 /* the captured map (256 x 64 words) and tile attributes (a word per tile number) */
 const uint16_t *hero_gfx_map(const HeroGfx *g);
 uint16_t hero_gfx_tile_attr(const HeroGfx *g, uint16_t tile_word);

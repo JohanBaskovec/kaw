@@ -79,6 +79,7 @@ bool hero_app_local(const HeroApp *a, int *aim_x, int *aim_y, int *action, int *
   *aim_x = me->aim_x; *aim_y = me->aim_y; *action = me->action; *health = me->health; *x = me->x >> 8;
   return true;
 }
+int hero_app_local_role(const HeroApp *a) { return a->game ? hero_game_sim(a->game)->actor[0].role : -1; }
 void hero_app_audio_run(HeroApp *a, int samples) { hero_audio_run(a->as, samples); }
 int hero_app_audio_read(HeroApp *a, int16_t *out, int max_frames) { return hero_audio_read(a->as, out, max_frames); }
 

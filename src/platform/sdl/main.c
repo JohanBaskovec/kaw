@@ -1094,6 +1094,7 @@ static HeroInput hero_input(void) {
   if ((pad & SNES_PAD_Y) || k[SDL_SCANCODE_J]) in.buttons |= HERO_IN_ATTACK;
   if ((pad & SNES_PAD_A) || k[SDL_SCANCODE_K]) in.buttons |= HERO_IN_SPECIAL;
   if ((pad & SNES_PAD_X) || k[SDL_SCANCODE_E] || (app.hero_touch_btn & 1)) in.buttons |= HERO_IN_WHEEL;
+  if ((pad & (SNES_PAD_L | SNES_PAD_R)) || k[SDL_SCANCODE_Q] || (app.hero_touch_btn & 4)) in.buttons |= HERO_IN_PIECE;   /* (the builder's other piece) */
   if (app.pad) {
     if (SDL_GetGamepadAxis(app.pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 12000) in.buttons |= HERO_IN_ATTACK;
     if (SDL_GetGamepadAxis(app.pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 12000) in.buttons |= HERO_IN_SPECIAL;
@@ -1248,6 +1249,7 @@ static void hero_event(const SDL_Event *e) {
     if (e->key.scancode == SDL_SCANCODE_J) app.hero_btn_latch |= HERO_IN_ATTACK;
     if (e->key.scancode == SDL_SCANCODE_K) app.hero_btn_latch |= HERO_IN_SPECIAL;
     if (e->key.scancode == SDL_SCANCODE_E) app.hero_btn_latch |= HERO_IN_WHEEL;
+    if (e->key.scancode == SDL_SCANCODE_Q) app.hero_btn_latch |= HERO_IN_PIECE;
     if (e->key.scancode == SDL_SCANCODE_EQUALS || e->key.scancode == SDL_SCANCODE_KP_PLUS) zoom_by(1.25f);
     if (e->key.scancode == SDL_SCANCODE_MINUS || e->key.scancode == SDL_SCANCODE_KP_MINUS) zoom_by(0.8f);
     if (e->key.scancode == SDL_SCANCODE_0 || e->key.scancode == SDL_SCANCODE_KP_0) app.zoom_target = 1.0f;
@@ -1263,6 +1265,7 @@ static void hero_event(const SDL_Event *e) {
     hero_pointer(e->button.x, e->button.y);
     if (e->button.button == SDL_BUTTON_LEFT) app.hero_ptr_down = app.hero_ptr_clicked = true;
     if (e->button.button == SDL_BUTTON_RIGHT) app.hero_ptr_right = app.hero_ptr_rclicked = true;
+    if (e->button.button == SDL_BUTTON_MIDDLE) app.hero_btn_latch |= HERO_IN_PIECE;
     break;
   case SDL_EVENT_MOUSE_BUTTON_UP:
     hero_pointer(e->button.x, e->button.y);
@@ -1280,21 +1283,23 @@ static void hero_event(const SDL_Event *e) {
 #ifdef __EMSCRIPTEN__
 EMSCRIPTEN_KEEPALIVE int kaw_web_hero_screen(void) { return app.hero ? (int)hero_app_screen(app.hero) : -1; }   /* tests */
 EMSCRIPTEN_KEEPALIVE int kaw_web_hero_steps(void) { return app.hero && hero_app_screen(app.hero) == HERO_SCREEN_MATCH ? (int)hero_app_match_steps(app.hero) : -1; }
-/* the local hero (tests): k = 0 his aim's x, 1 its y (256 long), 2 his action (1 slashing, 2 drawing his bow, 3
- * lunging), 3 his health, 4 his x (map pixels); -9999 out of a match */
+/* the local hero (tests, the touch screen's buttons): k = 0 his aim's x, 1 its y (256 long), 2 his action (1
+ * slashing, 2 drawing his bow, 3 lunging, ...), 3 his health, 4 his x (map pixels), 5 his role; -9999 out of a match */
 EMSCRIPTEN_KEEPALIVE int kaw_web_hero_local(int k) {
-  int v[5];
-  if (!app.hero || !hero_app_local(app.hero, &v[0], &v[1], &v[2], &v[3], &v[4]) || k < 0 || k > 4) return -9999;
+  int v[6];
+  if (!app.hero || !hero_app_local(app.hero, &v[0], &v[1], &v[2], &v[3], &v[4]) || k < 0 || k > 5) return -9999;
+  v[5] = hero_app_local_role(app.hero);
   return v[k];
 }
 /* the touch screen's sticks (the page draws them): which 0 moves, 1 attacks; x, y -127..127 (y down), 0, 0 let go.
- * which 2: its buttons held, x = 1 the role wheel | 2 back */
+ * which 2: its buttons held, x = 1 the role wheel | 2 back | 4 the builder's other piece */
 EMSCRIPTEN_KEEPALIVE void kaw_web_hero_stick(int which, int x, int y) {
   if (which == 2) {
     uint8_t press = (uint8_t)(x & ~app.hero_touch_btn);
     if (press & 1) app.hero_btn_latch |= HERO_IN_WHEEL;     /* (a tap shorter than a step) */
     if (press & 2) app.hero_menu_latch |= HERO_MENU_BACK;
-    app.hero_touch_btn = (uint8_t)(x & 3);
+    if (press & 4) app.hero_btn_latch |= HERO_IN_PIECE;
+    app.hero_touch_btn = (uint8_t)(x & 7);
     return;
   }
   if (which < 0 || which > 1) return;
@@ -1312,6 +1317,7 @@ EMSCRIPTEN_KEEPALIVE void kaw_web_hero_pointer(int x, int y, int state) {
   if (state == 3) { app.hero_ptr_right = false; app.hero_ptr_leave = true; }   /* (off after the next step) */
   if (state == 4) app.hero_ptr_right = app.hero_ptr_rclicked = true;
   if (state == 5) app.hero_ptr_right = false;
+  if (state == 6) app.hero_btn_latch |= HERO_IN_PIECE;   /* (the middle button: the builder's other piece) */
 }
 /* the game to run, before starting: 0 the enhanced game, 1 faithful, 2 hero mode */
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_mode(int m) { if (!app.running && !app.hero) { app.faithful = m == 1; app.hero_mode = m == 2; } }

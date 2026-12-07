@@ -90,6 +90,7 @@
     border: 1px solid rgba(255, 255, 255, 0.35); color: #ece6da; font: 700 13px/1 system-ui, sans-serif; }
   .hbtn.on { background: rgba(248, 208, 64, 0.6); color: #000; }
   .hbtn.back { left: 10px; } .hbtn.role { right: 10px; }
+  .hbtn.piece { right: 10px; top: 50px; display: none; } body.hero-builder .hbtn.piece { display: block; }
 
   /* ---- on-screen pad (touch devices only) ----
    * Every size is a multiple of --u, set from the screen size, so the pad fits
@@ -228,6 +229,7 @@
     <div class="hstick" id="hstick1"><div class="knob"></div><div class="lbl">Circle: slash · pull, let go: lunge</div></div>
     <div class="hbtn back" data-hbtn="2">Back</div>
     <div class="hbtn role" data-hbtn="1">Role</div>
+    <div class="hbtn piece" data-hbtn="4">Piece</div>
   </div>
 
   <div class="pad" id="pad" aria-hidden="true">
@@ -276,7 +278,7 @@
           <kbd>Space</kbd> back to the selected unit · <kbd>Esc</kbd> pause · the status bar works as with the SNES Mouse</li>
         <li><b>Touch</b> (phones and tablets, Input in the toolbar): tap selects (units, the tent, the status bar) ·
           long press walks the selected unit there · drag (one or two fingers) scrolls · pinch zooms</li>
-        <li><b>Hero mode</b> (chosen before starting): arrows and <kbd>Enter</kbd> or the mouse on its set-up screen; in a match <kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd>/<kbd>D</kbd> run, <kbd>W</kbd>/<kbd>↑</kbd> or <kbd>Space</kbd> jump (hold for higher), <kbd>W</kbd>/<kbd>S</kbd> climb ladders, <kbd>S</kbd> + <kbd>Space</kbd> drops through a plank, the mouse aims, its left button strikes (the archer: hold to draw, let go to shoot) and its right button is the second action (the knight's lunge, the archer's volley; or <kbd>J</kbd> and <kbd>K</kbd>, toward where you face), <kbd>E</kbd> at your tent or while dead opens the role wheel (the mouse or <kbd>←</kbd><kbd>→</kbd> pick, a click or <kbd>Space</kbd> takes it), <kbd>Esc</kbd> goes back to the set-up screen. On a gamepad or a touchscreen, two sticks: the left one moves (on a touchscreen up jumps and climbs, down drops through a plank), the right one attacks in any direction: a quick circle slashes toward where the stick ends, pulling it one way and letting go lunges the other way (the archer: pull to draw the bow, let go to shoot; a circle fires a volley); with the role wheel open it picks a role. Kill the other team's king to win. An early version: the other players stand at their tents for now.</li>
+        <li><b>Hero mode</b> (chosen before starting): arrows and <kbd>Enter</kbd> or the mouse on its set-up screen; in a match <kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd>/<kbd>D</kbd> run, <kbd>W</kbd>/<kbd>↑</kbd> or <kbd>Space</kbd> jump (hold for higher), <kbd>W</kbd>/<kbd>S</kbd> climb ladders, <kbd>S</kbd> + <kbd>Space</kbd> drops through a plank, the mouse aims, its left button strikes (the archer: hold to draw, let go to shoot) and its right button is the second action (the knight's lunge, the archer's volley, the shield man's bash, the builder's hammer, the barrel man's keg; or <kbd>J</kbd> and <kbd>K</kbd>, toward where you face), the builder builds where you aim (a ghost shows where; <kbd>Q</kbd> or the middle button switches wall and ladder), the barrel man puts down or picks up a barrel there, <kbd>E</kbd> at your tent or while dead opens the role wheel (the mouse or <kbd>←</kbd><kbd>→</kbd> pick, a click or <kbd>Space</kbd> takes it), <kbd>Esc</kbd> goes back to the set-up screen. On a gamepad or a touchscreen, two sticks: the left one moves (on a touchscreen up jumps and climbs, down drops through a plank), the right one attacks in any direction: a quick circle slashes toward where the stick ends, pulling it one way and letting go lunges the other way (the archer: pull to draw the bow, let go to shoot; a circle fires a volley; the shield man: hold to raise the shield, a circle bashes; the builder and the barrel man: hold to aim, let go to build or put, a circle swings the hammer or throws a keg; a shoulder button or the Piece button switches the builder's piece); with the role wheel open it picks a role. Kill the other team's king to win. An early version: the other players stand at their tents for now.</li>
         <li>Gamepads work too. On touchscreens, on-screen buttons appear (in hero mode, two sticks that appear under your thumbs).</li>
       </ul>
     </div>
@@ -446,8 +448,8 @@
   // (in a match the pointer aims: the left button attacks, the right one is
   // the secondary action; the game draws a crosshair instead of the cursor)
   canvas.addEventListener("pointerdown", (e) => {
-    if (!heroOn() || (e.button !== 0 && e.button !== 2)) return;
-    e.preventDefault(); canvas.focus(); heroPointer(e, e.button === 0 ? 1 : 4);
+    if (!heroOn() || e.button > 2) return;
+    e.preventDefault(); canvas.focus(); heroPointer(e, e.button === 0 ? 1 : e.button === 2 ? 4 : 6);
   });
   window.addEventListener("pointermove", (e) => {
     heroPointer(e, 0);
@@ -455,6 +457,7 @@
   });
   window.addEventListener("pointerup", (e) => { if (e.button === 0) heroPointer(e, 2); else if (e.button === 2) heroPointer(e, 5); });
   canvas.addEventListener("contextmenu", (e) => { if (heroOn()) e.preventDefault(); });
+  canvas.addEventListener("mousedown", (e) => { if (heroOn() && e.button === 1) e.preventDefault(); });   /* (no autoscroll) */
   canvas.addEventListener("pointerleave", (e) => { if (e.pointerType === "touch") heroPointer(e, 3); });
 
   // ---- the SNES Mouse: a click on the game captures the pointer (pointer
@@ -684,9 +687,19 @@
       st.el.querySelector(".knob").style.transform = "";
     });
   }
+  // the right stick's label and the Piece button follow the hero's role (HERO_ROLE_*)
+  const HSTICK_LABELS = ["Pull, let go: barrel · circle: keg", "Pull, let go: build · circle: hammer", "Circle: slash · pull, let go: lunge",
+                         "Pull, let go: shoot · circle: volley", "Hold: shield · circle: bash"];
+  let hrole = -2;
   setInterval(() => {
     const on = heroMatch();
     if (on !== document.body.classList.contains("hero-match")) { document.body.classList.toggle("hero-match", on); hstickHome(); }
+    const role = on ? Module._kaw_web_hero_local(5) : -1;
+    if (role !== hrole) {
+      hrole = role;
+      document.body.classList.toggle("hero-builder", role === 1);
+      hsticks[1].el.querySelector(".lbl").textContent = HSTICK_LABELS[role] || HSTICK_LABELS[2];
+    }
   }, 150);
   window.addEventListener("resize", hstickHome);
   function hstickSend(i, x, y) { if (gameReady) Module._kaw_web_hero_stick(i, Math.round(x), Math.round(y)); }

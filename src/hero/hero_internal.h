@@ -19,6 +19,9 @@ struct HeroAssets {
   uint8_t snd_toggle;         /* + 1 every other sound, so the same sound twice is new (the game's dp $10) */
   HeroAnim archer_draw;       /* the archer drawing his bow (the part list at 00:9263, his type slot 0) */
   HeroAnim puff;              /* a puff of smoke (template $0404, parts 16FA): a jump's take-off */
+  HeroAnim keg;               /* a lit keg (template $0204, parts 09A3: 2 frames, the fuse sparking) */
+  HeroAnim ember;             /* a burning piece flying from a burst (parts 0E75, 2 frames) */
+  HeroAnim sparkle;           /* a sparkle (parts 12DA, 3 frames) */
   HeroAnim class_action;      /* the class's action (the part list at 00:9243, type slot 0): the shield man's shield coming round, the builder's hammer, the mages' casting */
 };
 
@@ -37,7 +40,8 @@ void hero_game_set_sound(HeroGame *g, bool on);
 void hero_game_render_at(HeroGame *g, uint32_t *fb, int w, int h, int stride, int cx, int cy);
 
 /* a twin-stick's right stick read as attacks (hero_stick.c): a quick circle
- * slashes, a pull let go lunges the other way, the archer draws and shoots */
+ * slashes, a pull let go lunges the other way, the archer draws and shoots,
+ * the shield man raises his shield, the builder and barrel man aim and put */
 enum { HERO_STICK_WINDOW = 36 };     /* steps a circle must be done in (0.6 s) */
 typedef struct {
   bool held, circled, drawing, pulling, steady;
@@ -46,6 +50,7 @@ typedef struct {
   float turn[HERO_STICK_WINDOW];   /* each step's turning, the last ones */
   int ti;
   float ux, uy;               /* where it points (1 long) */
+  float len;                  /* the builder's, the barrel man's: how far (px), pushed so far */
   int slash_left;             /* a slash asked for: its button held so many steps more */
   float slash_x, slash_y;
 } HeroStick;

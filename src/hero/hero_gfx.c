@@ -538,3 +538,31 @@ static void draw_level_at(HeroGfx *g, uint32_t *fb, int w, int h, int camx, int 
   draw_level(&v, hero_gfx_map(g), 0);
   draw_level(&v, hero_gfx_map(g), 1);
 }
+
+void hero_gfx_draw_tile(const HeroGfx *g, uint32_t *fb, int w, int h, int stride, int x, int y,
+                        uint16_t e, int alpha, uint32_t tint) {
+  const HeroCapture *c = &g->cap;
+  uint32_t chr = (uint32_t)((c->ppu.bgnba[0] >> 4) & 0xF) << 12;
+  for (int py = 0; py < 8; py++) {
+    int yy = y + py;
+    if (yy < 0 || yy >= h) continue;
+    for (int px = 0; px < 8; px++) {
+      int xx = x + px;
+      if (xx < 0 || xx >= w) continue;
+      int sx = (e & 0x4000) ? 7 - px : px, sy = (e & 0x8000) ? 7 - py : py;
+      int ci = pix4(c->vram, chr + (uint32_t)(e & 0x3FF) * 16, sx, sy);
+      if (!ci) continue;
+      uint32_t col = g->color[0][((e >> 10) & 7) * 16 + ci];
+      if (tint) {                      /* half way to the tint */
+        col = (((col >> 16 & 255) + (tint >> 16 & 255)) / 2) << 16 | (((col >> 8 & 255) + (tint >> 8 & 255)) / 2) << 8 |
+              ((col & 255) + (tint & 255)) / 2;
+      }
+      uint32_t *d = &fb[(size_t)yy * (size_t)stride + (size_t)xx];
+      if (alpha >= 256) { *d = col; continue; }
+      uint32_t o = *d;
+      *d = ((((col >> 16 & 255) * alpha + (o >> 16 & 255) * (256 - alpha)) >> 8) << 16) |
+           ((((col >> 8 & 255) * alpha + (o >> 8 & 255) * (256 - alpha)) >> 8) << 8) |
+           (((col & 255) * alpha + (o & 255) * (256 - alpha)) >> 8);
+    }
+  }
+}

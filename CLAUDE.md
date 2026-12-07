@@ -24,7 +24,7 @@ every translated call along the recorded playthroughs, frame for frame against t
 SNES Mouse support and mouse & keyboard (RTS-style) controls done (`docs/MOUSE.md`);
 in-game Options / Keys / pause menus done, with saves (6 slots and an autosave; `docs/MENUS.md`);
 level editor done, first version (main menu > Editor; `docs/EDITOR.md`);
-hero mode (a game of its own on a new engine, `src/hero/`, reusing only the game's graphics and sound) being built: phases 1-4 of 8 done (shell, graphics, movement, combat and rules), with twin-stick gestures and touch sticks; phase 5 (the other roles) under way: the shield man
+hero mode (a game of its own on a new engine, `src/hero/`, reusing only the game's graphics and sound) being built: phases 1-4 of 8 done (shell, graphics, movement, combat and rules), with twin-stick gestures and touch sticks; phase 5 (the other roles) under way: the shield man, the builder and the barrel man
 (the web start screen's third choice, `--hero` on desktop; `docs/MODES.md`).
 The whole game runs natively on desktop and web on our own SNES core. Translated C functions (`src/game/`)
 replace the original routines; the interpreter stays for faithful mode, as verify mode's

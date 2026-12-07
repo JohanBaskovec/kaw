@@ -132,6 +132,12 @@ if [ -x "$hero" ]; then
   sh1="-n 1 $sm -i 20:R -i 962:RJ -i 970:RA -a 970:30,0 -i 982:A -i 1200:- -i 1250:S -i 1252:-"   # (jumps at the red king with his shield up: blocks his blows; down: hit; a bash)
   sh2="-n 2 $sm -i 30:A -a 30:30,0 -q 9 -x 1/0:L -x 1/30:- -x 9/0:L -x 9/880:- -x 9/890:A -y 9/890:-100,-20 -x 9/935:-"   # (the red archer shoots at him kneeling: blocked)
   sh3="-n 2 $sm -i 30:A -a 30:30,0 -i 150:- -q 1 -x 1/60:LJ -x 1/62:J -x 1/72:-"   # (a teammate jumps onto his back, and is let down)   # (the right stick: a circle slashes; pulled left and let go, a lunge to the right)
+  bb="-i 5:E -i 7:- -i 9:L -i 11:- -i 13:J -i 15:-"   # (the builder from the wheel)
+  bm="-i 5:E -i 7:- -i 9:L -i 11:- -i 13:L -i 15:- -i 17:J -i 19:-"   # (the barrel man)
+  bd1="$bb -i 20:R -i 143:- -i 150:A -i 152:- -i 200:Q -i 201:A -a 200:-9,0 -i 203:- -i 240:U -i 290:R -i 300:- -i 320:S -a 320:-30,20 -i 322:- -z 8/340:362,352 -x 8/342:A -y 8/342:-30,0 -x 8/460:-"   # (a wall, a ladder against the ledge: up it and onto the ledge; the hammer knocks the ladder down; a red knight's slashes break the wall)
+  bd2="$bb -i 20:R -i 143:- -r 160:-90,0 -r 190:- -r 250:o"   # (the right stick: held left and let go builds there; a circle, the hammer)
+  bk1="-q 8 $bm -i 20:R -i 140:- -i 150:A -i 152:- -i 170:A -i 172:- -i 190:A -i 192:- -i 200:L -i 210:- -i 230:S -a 229:30,0 -i 232:- -z 8/300:345,352"   # (two barrels stacked, the top one picked up; a short keg: it breaks the barrel and hurts a red hero near)
+  bk2="$bm -i 20:R -i 140:- -r 160:100,0 -r 180:- -r 250:o"   # (the right stick: let go puts a barrel; a circle throws a keg)
   ( rc=0; "$hero" "$rom" sheet 2 "$out/hero_sheet.png" > "$out/hero_sheet.out" 2>&1 &&
     "$hero" "$rom" compare 2 "$out/hero_cmp.png" > "$out/hero_cmp.out" 2>&1 &&
     "$hero" "$rom" play 900 "$out/hero_play1.png" $hp > "$out/hero_play1.out" 2>&1 &&
@@ -146,6 +152,10 @@ if [ -x "$hero" ]; then
     "$hero" "$rom" play 1320 "$out/hero_shield1.png" -v 10 $sh1 > "$out/hero_shield1.out" 2>&1 &&
     "$hero" "$rom" play 1000 "$out/hero_shield2.png" -v 50 $sh2 > "$out/hero_shield2.out" 2>&1 &&
     "$hero" "$rom" play 200 "$out/hero_shield3.png" -v 5 $sh3 > "$out/hero_shield3.out" 2>&1 &&
+    "$hero" "$rom" play 480 "$out/hero_build1.png" -v 10 $bd1 > "$out/hero_build1.out" 2>&1 &&
+    "$hero" "$rom" play 300 "$out/hero_build2.png" -v 1 $bd2 > "$out/hero_build2.out" 2>&1 &&
+    "$hero" "$rom" play 360 "$out/hero_barrel1.png" -v 10 $bk1 > "$out/hero_barrel1.out" 2>&1 &&
+    "$hero" "$rom" play 420 "$out/hero_barrel2.png" -v 1 $bk2 > "$out/hero_barrel2.out" 2>&1 &&
     "$hero" "$rom" app "$out/hero_setup.png" -s 200 -k 3:U -k 5:- -k 7:U -k 9:- -k 11:U -k 13:- -k 15:R -k 17:- > "$out/hero_app1.out" 2>&1 &&
     "$hero" "$rom" app "$out/hero_app2.png" -s 300 -k 5:O -k 7:- -k 200:B -k 202:- -k 250:O -k 252:- > "$out/hero_app2.out" 2>&1 &&
     "$hero" "$rom" app "$out/hero_app3.png" -s 300 -k 5:B > "$out/hero_app3.out" 2>&1 || rc=$?; echo $rc > "$out/hero.rc" ) &
@@ -546,6 +556,21 @@ if [ -x "$hero" ]; then
     END { print a + (b >= 4 ? 1 : 0) }' "$out/hero_shield1.out" "$out/hero_shield2.out" "$out/hero_shield3.out")
   if [ "$sd" = 8 ]; then echo "hero mode shield man: OK (his shield blocks the king's blows and an arrow, a teammate stands on his back, his bash hits)"
   else echo "hero mode shield man: $sd of 8 checks (see $out/hero_shield*.out)"; fail=1; fi
+  bd=$(awk 'FILENAME ~ /build1/ && $NF == "built" { b++ } FILENAME ~ /build1/ && $1 == 310 && $2 == "x" && $3 > 318 && $5 == "328.00" { a++ }
+    FILENAME ~ /build1/ && $NF == "break" && $5 == "312,340" && $1 < 340 { a++ } FILENAME ~ /build1/ && $NF == "break" && $5 == "344,344" && $1 > 342 { a++ }
+    FILENAME ~ /build1/ && $1 == "piece" { p++ }
+    FILENAME ~ /build2/ && $1 == 191 && $2 == "action" && $3 == 6 { a++ } FILENAME ~ /build2/ && $NF == "built" { a++ } FILENAME ~ /build2/ && $1 == 266 && $2 == "action" && $3 == 7 { a++ }
+    END { print a + (b == 2 ? 1 : 0) + (p == 0 ? 1 : 0) }' "$out/hero_build1.out" "$out/hero_build2.out")
+  if [ "$bd" = 8 ]; then echo "hero mode builder: OK (a wall and a ladder built, climbed onto a ledge; the hammer and slashes break them; the stick builds and hammers)"
+  else echo "hero mode builder: $bd of 8 checks (see $out/hero_build*.out)"; fail=1; fi
+  bk=$(awk 'FILENAME ~ /barrel1/ && $2 == "sound" && $3 == "20" && ($1 == 151 || $1 == 171) { a++ } FILENAME ~ /barrel1/ && $1 == 191 && $2 == "action" && $3 == 8 { a++ }
+    FILENAME ~ /barrel1/ && $NF == "burst" { a++ } FILENAME ~ /barrel1/ && $NF == "break" && $5 == "324,348" { a++ }
+    FILENAME ~ /barrel1/ && $1 == 360 && $2 == "actor" && $3 == 8 && $9 < 100 { a++ } FILENAME ~ /barrel1/ && $1 == "piece" { p++ }
+    FILENAME ~ /barrel2/ && $1 == 181 && $2 == "action" && $3 == 8 { a++ } FILENAME ~ /barrel2/ && $1 == 266 && $2 == "action" && $3 == 9 { a++ }
+    FILENAME ~ /barrel2/ && $NF == "break" { a++ }
+    END { print a + (p == 0 ? 1 : 0) }' "$out/hero_barrel1.out" "$out/hero_barrel2.out")
+  if [ "$bk" = 10 ]; then echo "hero mode barrel man: OK (barrels put, stacked and picked up; a keg's burst breaks a barrel and hurts the other team; the stick puts and throws)"
+  else echo "hero mode barrel man: $bk of 10 checks (see $out/hero_barrel*.out)"; fail=1; fi
   a2=$(cat "$out/hero_app2.out" 2>/dev/null); a3=$(cat "$out/hero_app3.out" 2>/dev/null)
   if [ "$a2" = "screen match, match steps 49" ] && [ "$a3" = "screen setup, match steps 0, quit" ]; then echo "hero mode set-up screen: OK (Start, Esc back, Start again, Quit)"
   else echo "hero mode set-up screen: '$a2' / '$a3' (see $out/hero_app*.out)"; fail=1; fi

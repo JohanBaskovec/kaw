@@ -30,13 +30,17 @@ typedef enum {
   HERO_ACT_LUNGE,                      /* the knight's dash along the aim, ending in a stab */
   HERO_ACT_SHIELD,                     /* the shield man kneeling behind his shield (held) */
   HERO_ACT_BASH,                       /* the shield man's push forward */
+  HERO_ACT_BUILD,                      /* the builder hammering a piece together (build_col, build_row) */
+  HERO_ACT_HAMMER,                     /* the builder knocking something down */
+  HERO_ACT_PUT,                        /* the barrel man putting a barrel down or picking one up */
+  HERO_ACT_THROW,                      /* the barrel man throwing a lit keg */
 } HeroAction;
 
 typedef struct {
   uint8_t kind, team, role, facing_right;
   uint8_t on_ground, human, climbing, jumping;   /* jumping: rising from a jump (letting go cuts it short) */
-  uint8_t coyote, jump_buf, drop_timer, pad;   /* steps left: a late jump off an edge, an early press, a drop through a plank */
-  uint16_t held, anim_time, anim_frame, pad2;  /* held: last step's buttons */
+  uint8_t coyote, jump_buf, drop_timer, piece;   /* steps left: a late jump off an edge, an early press, a drop through a plank; the builder's piece (HERO_PIECE_*) */
+  uint16_t held, anim_time, anim_frame, aim_len;  /* held: last step's buttons; aim_len: how far the aim reaches, px (0: not given) */
   int32_t x, y, vx, vy;                /* 1/256 px */
   int16_t health, drop_row;            /* drop_row: the plank row being dropped through */
   /* combat */
@@ -50,7 +54,8 @@ typedef struct {
   uint32_t hit_mask;                   /* the actors this action has hit already */
   /* the role wheel (at his tent, or while dead) */
   uint8_t wheel, wheel_sel;            /* open; the role under the aim */
-  uint8_t next_role, pad4;             /* the role he comes back as */
+  uint8_t next_role, barrels;          /* the role he comes back as; the barrel man's barrels (0-3) */
+  int16_t build_col, build_row;        /* what the builder is building: its top-left tile */
 } HeroActor;
 
 /* arrows in flight or stuck in a wall */
@@ -61,22 +66,43 @@ typedef struct {
   int32_t x, y, vx, vy;                /* the tip, 1/256 px */
 } HeroShot;
 
-/* what happened in a step that the view plays: sounds, at a map point */
+/* what the builder and the barrel man put in the map: tiles over the map's
+ * own (kept, to put back when it's knocked down) */
 typedef struct {
-  uint8_t sound, pad;
+  uint8_t kind, team, owner, hp;       /* kind: HERO_PIECE_* + 1 (0: free); owner: the actor */
+  int16_t col, row;                    /* its top-left tile */
+  uint16_t seq, pad;                   /* placed so many pieces into the match (the oldest of a builder's goes first) */
+  uint16_t under[6];                   /* the map's tiles it covers, row by row */
+} HeroPiece;
+
+/* what happened in a step that the view plays: sounds and effects, at a map point */
+typedef struct {
+  uint8_t sound, fx;                   /* fx: HERO_FX_* */
   int16_t x, y;
 } HeroEvent;
 
 enum {
   HERO_EVENTS = 8,
   HERO_SHOTS = 48,
-  HERO_SHOT_NONE = 0, HERO_SHOT_ARROW = 1,
+  HERO_SHOT_NONE = 0, HERO_SHOT_ARROW = 1, HERO_SHOT_KEG = 2,   /* (a keg: life is its fuse) */
+  HERO_PIECES = 96,
+  HERO_PIECE_WALL = 0, HERO_PIECE_LADDER = 1, HERO_PIECE_BARREL = 2, HERO_PIECE_KINDS = 3,
+  HERO_FX_NONE = 0, HERO_FX_BUILT = 1, HERO_FX_BREAK = 2, HERO_FX_BURST = 3,   /* (puffs; puffs and embers) */
   HERO_SOUND_CLASH = 0x04,             /* two units fight (0E:C93A) */
   HERO_SOUND_DEATH = 0x86,             /* a unit dies (0E:9DF6) */
   HERO_SOUND_ARROW = 0x98,             /* an archer shoots (0E:8E43) */
+  HERO_SOUND_KNOCK = 0x20,             /* the ram knocking at a door (0E:DB9F): the builder's hammer */
+  HERO_SOUND_BREAK = 0x9E,             /* something breaking into pieces (0E:9DE6): a piece knocked down */
+  HERO_SOUND_BURST = 0x9C,             /* a keg bursting (0E:8797) */
   HERO_RESPAWN_STEPS = 5 * HERO_STEP_RATE,
   HERO_ROLE_ARCHER = 3,
   HERO_ROLE_SHIELD = 4,
+  HERO_ROLE_BARREL = 0, HERO_ROLE_BUILDER = 1,
+  HERO_BARRELS = 3,                    /* the barrel man carries so many */
+  HERO_BUILD_MAX = 12,                 /* pieces a builder has up at once (more: his oldest crumbles) */
+  HERO_BUILD_STEPS = 20,               /* hammering a piece together */
+  HERO_BUILD_REACH = 40,               /* px from his middle a builder builds at, at most */
+  HERO_PUT_REACH = 20,                 /* the barrel man's */
   HERO_SHIELD_UP = 4,                  /* steps of raising before the shield blocks */
   HERO_SLASH_STEPS = 18, HERO_SLASH_HIT = 6,   /* (the view draws the swing by them) */
   HERO_DRAW_FULL = 40,                 /* steps of drawing for a full shot */
@@ -93,6 +119,8 @@ typedef struct {
   HeroEvent event[HERO_EVENTS];        /* this step's (cleared each step) */
   HeroActor actor[HERO_ACTORS];
   HeroShot shot[HERO_SHOTS];
+  HeroPiece piece[HERO_PIECES];
+  uint16_t piece_seq, pad3;
   uint16_t map[HERO_MAP_H][HERO_MAP_W];   /* tile words, as the original's map at 7E:2000 */
 } HeroSim;
 
@@ -100,7 +128,17 @@ typedef struct {
 typedef struct {
   const uint16_t *attr;                /* tile attribute per tile number (the original's 7E:E100) */
   const uint16_t *slope[2];            /* the slopes' height profiles, 8 x 8 words (7E:F100; flipped tiles 7E:F180) */
+  uint16_t ladder[6];                  /* the builders' ladder, 2 x 3 tiles (the level's, DB $07DB) */
+  uint16_t barrel;                     /* the builders' barrel tile (the level's, dp $33) */
 } HeroWorld;
+
+/* a piece's size in tiles, its tiles (row by row) */
+void hero_piece_size(int kind, int *w, int *h);
+uint16_t hero_piece_tile(const HeroWorld *w, int kind, int col, int row, int i);
+
+/* where the builder's piece (or the barrel man's barrel) would go for his
+ * aim: its top-left tile, and whether it can go there */
+bool hero_piece_target(const HeroSim *s, const HeroWorld *w, const HeroActor *a, int kind, int *col, int *row);
 
 /* the map's features, for tests and the AI later: tile rows of the ground
  * (high, in the valley) and of the planks */

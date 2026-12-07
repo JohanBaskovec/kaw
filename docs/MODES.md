@@ -1,6 +1,6 @@
 # New game modes
 
-**Status: design approved (December 2026); phases 1 (graphics and renderer), 2 (the mode's shell) and 3 (movement) built, phase 4 (combat and rules) built, phase 5 (the other roles) under way: the shield man built. Hero mode is a game of its own, chosen before starting (the web page's third choice, `--hero` on desktop), with its own set-up screen; the knight runs, jumps, walks slopes, lands on planks and climbs ladders across a map of hills, a valley and a walkway between both teams' tents, aims with the mouse and slashes, or attacks with gestures on a gamepad's right stick or a touch stick (a circle slashes, a pull let go lunges); heroes die and come back at their tents, the kings fight back, and killing the other king wins; at the tent or while dead a wheel picks the role: the archer draws and shoots arcing arrows and fires volleys, the knight lunges; the shield man kneels behind his shield (blocking arrows and blows from that side, a step for teammates) and bashes. Next: the builder and the barrel man, then the mages (phase 5).**
+**Status: design approved (December 2026); phases 1 (graphics and renderer), 2 (the mode's shell) and 3 (movement) built, phase 4 (combat and rules) built, phase 5 (the other roles) under way: the shield man, the builder and the barrel man built. Hero mode is a game of its own, chosen before starting (the web page's third choice, `--hero` on desktop), with its own set-up screen; the knight runs, jumps, walks slopes, lands on planks and climbs ladders across a map of hills, a valley and a walkway between both teams' tents, aims with the mouse and slashes, or attacks with gestures on a gamepad's right stick or a touch stick (a circle slashes, a pull let go lunges); heroes die and come back at their tents, the kings fight back, and killing the other king wins; at the tent or while dead a wheel picks the role: the archer draws and shoots arcing arrows and fires volleys, the knight lunges; the shield man kneels behind his shield (blocking arrows and blows from that side, a step for teammates) and bashes; the builder builds wall blocks and ladders from the level's own tiles (a ghost shows where) and knocks them down with his hammer; the barrel man puts down, stacks and picks up barrels and throws lit kegs that burst. Next: the mages (phase 5).**
 
 Three modes are planned. They are opt-in layers on top of the game, and
 faithful mode stays as it is (CLAUDE.md, rule 5):
@@ -508,6 +508,55 @@ Why:
   the red king's blows (and not when down), that the bash hits him, that
   it stops the red archer's arrow, and that a teammate stands on his back.
 
+### Built so far (phase 5, second part: the builder and the barrel man)
+
+- **Pieces**: what they put up is part of the map while it stands (the
+  simulation's map tiles are changed, the tiles under it kept and put back
+  when it goes), up to 96 at once. A **wall block** is 2 × 2 tiles, the
+  castle's stone pillar from level 2's capture (`1C92 1C93 / 1CAF 1CB0`,
+  solid); a **ladder** section is 2 × 3, the builders' ladder as the game
+  keeps it in WRAM (`7E:07DB`, 6 words; its top a floor, its shaft
+  climbable); a **barrel** is one tile, the builders' barrel (`$33`,
+  solid). A piece goes where the map is empty and nobody stands (a ladder
+  can go round people), not on the tents, resting on something (ground, a
+  wall, a ladder under a ladder) or against a wall at its side; the aimed
+  spot slides down up to 3 tiles to find one. Hit points: a wall 4, a
+  ladder or barrel 2; a slash's blade at its strike takes 1.
+- **The builder**: the primary builds the chosen piece at the aim (with the
+  mouse: where the pointer is, up to 40 px from his middle; a stick: as far
+  as it's pushed), 20 steps of hammering (the knock, `$20`, every 6), then
+  it's there. He stands while building. Each builder has 12 pieces up at
+  once: past that his oldest crumbles. Q, the middle mouse button, a
+  gamepad's shoulder button or the touch screen's **Piece** button
+  switches between wall and ladder. His secondary, the **hammer**,
+  knocks down the first piece along the aim (anyone's, up to 24 px: the
+  breaking sound `$9E` and a puff) and hits the other team in front of him
+  for 6.
+- **The barrel man**: the primary puts a barrel at the aim (up to 20 px),
+  or picks up his team's barrel there; barrels stack and are solid (stood
+  on, climbed by jumping, they stop arrows). He carries 3 (the HUD shows
+  them) and gets them back at his tent, one every half second. His
+  secondary throws a **lit keg** (the original's keg, parts `09A3`, its
+  fuse sparking), as hard as the aim is long (a mouse pointer near him: a
+  lob; a stick: as far as it goes); it falls, bounces, rolls to a stop and
+  bursts after 1.5 s (`$9C`): 40 damage close by, less to 32 px, the other
+  team thrown back, every piece within 28 px broken, embers (`0E75`) and
+  puffs flying, the view shaking; every 4 s.
+- **The ghost**: the local builder's (or barrel man's) next piece is drawn
+  at the aim, faint green where it can go and red where not; while he
+  builds it fills in.
+- **The right stick**: held, it aims (the ghost follows); let go, he builds
+  or puts there; a circle is the hammer, or the keg.
+- **The touch screen**: the right stick's label follows the role, and the
+  builder gets a **Piece** button.
+- **Tests**: `kaw-hero play -z ACTOR/STEP:X,FEET` puts a hero somewhere (a
+  test's set-up), and the end prints the pieces standing.
+  `tests/regress.sh` builds a wall and a ladder against a ledge, climbs it
+  onto the ledge, knocks the ladder down with the hammer and has a red
+  knight's slashes break the wall; builds and hammers with the stick; puts,
+  stacks and picks up barrels; and bursts a keg by a barrel and a red hero
+  (the barrel breaks, he's hurt).
+
 
 ## Rules
 
@@ -537,8 +586,8 @@ playing.
 |---|---|---|---|
 | **Knight** | high | **Slash**: a sword strike aimed in any direction. Hits everything in an arc in front of the aim (about 24 px, 90°). The swing animation plays as usual, with a slash arc drawn on top along the aim. Fast. | **Lunge**: a short dash along the aim ending in a stab. Can cross gaps, with a cooldown. |
 | **Archer** | low | **Shoot**: hold to draw, release to fire along the aim. Draw time gives range and damage. Arrows arc under gravity, stick in walls for a while and are blocked by shields and barrels. | **Volley**: three arrows in a spread, with a long cooldown. |
-| **Builder** | medium | **Build** the chosen piece at the aimed spot, within reach (about 4 tiles): a **wall block** (16 × 16, the level's own solid tiles) or a **ladder** section (the game's ladder, 16 × 24, climbable). Takes a moment to build. Each builder has a limit (about 12 pieces); past it, his oldest piece crumbles. The mouse wheel or a shoulder button switches piece, and a ghost shows where it goes (as for the builders' ghosts now, `docs/MOUSE.md`). | **Hammer**: knocks down a wall or ladder, enemy or own, fastest of all roles. A weak hit against characters. |
-| **Barrel man** | medium | **Put down a barrel** at the aimed cell next to him: the builders' barrel tile, solid. Barrels stack, can be stood on and climbed, and block arrows. He carries up to **3**, shown in the HUD, and refills at his tent. | **Pick up** a barrel next to him. Option (see questions): a **lit keg**, the original's bomb, thrown along the aim. It explodes after a fuse, hurting characters and breaking walls, ladders and barrels. |
+| **Builder** | medium | **Build** the chosen piece at the aimed spot, within reach (about 4 tiles): a **wall block** (16 × 16, the level's own solid tiles) or a **ladder** section (the game's ladder, 16 × 24, climbable). Takes a moment to build. Each builder has a limit (12 pieces); past it, his oldest piece crumbles. Q, the middle mouse button, a shoulder button or the touch Piece button switches piece, and a ghost shows where it goes (as for the builders' ghosts now, `docs/MOUSE.md`). (Built.) | **Hammer** (built): knocks down a wall, ladder or barrel, enemy or own. A weak hit against characters. |
+| **Barrel man** | medium | **Put down a barrel** at the aimed cell next to him: the builders' barrel tile, solid. Barrels stack, can be stood on and climbed, and block arrows. He carries up to **3**, shown in the HUD, and refills at his tent. (Built.) His primary also **picks up** his team's barrel at the aim. | A **lit keg** (built), the original's bomb, thrown along the aim. It bursts after a fuse, hurting characters and breaking walls, ladders and barrels. |
 | **Shield man** | very high | **Shield up** (hold), facing the aimed side, with his own animation (built). It blocks every projectile and melee hit from that side. He can't walk while it's up, but teammates can stand behind him or jump on him. | **Shield bash** (built): pushes enemies in front of him back, a short stun with a cooldown. |
 | **White mage** | low | **Heal**: teammates within about 6 tiles regain health, with sparkles. | Powers (below). |
 | **Dark mage** | low | **Fireball**: flies straight along the aim and bursts into a small explosion. | Powers (below). |
@@ -763,8 +812,8 @@ phases 3, 4 and 5.
    - Health, damage, death and respawn.
    - The kings, winning, the role wheel and the HUD.
    - The knight's slash and the archer.
-5. **The other roles.** Builder, barrel man (with the keg), shield man,
-   both mages and their powers. Burning tiles.
+5. **The other roles.** Builder, barrel man (with the keg), shield man
+   (built), both mages and their powers. Burning tiles.
 6. **AI.** The movement graph with jumps, behaviours, filling teams up to
    8.
 7. **Touch controls and the web.**
