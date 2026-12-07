@@ -69,6 +69,8 @@ typedef struct {
   bool single;               /* one sprite instead: OAM attributes `sprite` (tile, palette, priority, flips), team colours */
   bool single_large;
   uint16_t sprite;
+  uint8_t alpha;             /* 0: opaque; else its opacity out of 256 (trails) */
+  uint16_t scale_x, scale_y; /* 0: none; else 1/256 (256 = as is), around the feet's middle (x + 8, y + 16) */
 } HeroDraw;
 
 typedef struct HeroGfx HeroGfx;

@@ -1,6 +1,6 @@
 # New game modes
 
-**Status: design approved (December 2026); phases 1 (graphics and renderer), 2 (the mode's shell) and 3 (movement) built, phase 4 (combat and rules) built. Hero mode is a game of its own, chosen before starting (the web page's third choice, `--hero` on desktop), with its own set-up screen; the knight runs, jumps, walks slopes, lands on planks and climbs ladders across a map of hills, a valley and a walkway between both teams' tents, aims with the mouse or a stick and slashes; heroes die and come back at their tents, the kings fight back, and killing the other king wins; at the tent or while dead a wheel picks the role: the archer draws and shoots arcing arrows and fires volleys, the knight lunges. Next: the other roles (phase 5).**
+**Status: design approved (December 2026); phases 1 (graphics and renderer), 2 (the mode's shell) and 3 (movement) built, phase 4 (combat and rules) built. Hero mode is a game of its own, chosen before starting (the web page's third choice, `--hero` on desktop), with its own set-up screen; the knight runs, jumps, walks slopes, lands on planks and climbs ladders across a map of hills, a valley and a walkway between both teams' tents, aims with the mouse and slashes, or attacks with gestures on a gamepad's right stick or a touch stick (a circle slashes, a pull let go lunges); heroes die and come back at their tents, the kings fight back, and killing the other king wins; at the tent or while dead a wheel picks the role: the archer draws and shoots arcing arrows and fires volleys, the knight lunges. Next: the other roles (phase 5).**
 
 Three modes are planned. They are opt-in layers on top of the game, and
 faithful mode stays as it is (CLAUDE.md, rule 5):
@@ -73,8 +73,9 @@ Each type has a record of 7 words, copied from `04:9ED6 + template` to
 The walk cycle and the class actions (for example the shield man's shield
 going up) come on top of these.
 
-So **jumping needs no new art**: the falling pose is used in the air (also
-going up), and the walk cycle, sped up, on the ground.
+So **jumping needs no new art**: the standing pose is used in the air,
+with effects drawn around it (a puff of smoke at take-off, a faint trail,
+a squash on landing), and the walk cycle, sped up, on the ground.
 
 ### Arrows
 
@@ -109,8 +110,10 @@ That covers every direction in steps of 30°. Archers in the original only shoot
 | Lightning (16) | an object (`0544`) 120 px above the caster | lightning bolt |
 | Kill all (18) | every enemy on screen dies | none |
 
-After casting, the mage vanishes in a puff (parts `0E8B`) and reappears at
-the tent. These sprites, plus the explosion, sparks, puffs and blood, are
+After casting, the mage vanishes (the part list at `0E8B` is empty: it
+loops on itself, so nothing is drawn) and reappears at the tent. The puff of
+smoke is template `$0404` (part list `16FA`): 4 frames of one 8 x 8 sprite,
+tiles `$125` down to `$122`, palette 5. These sprites, plus the explosion, sparks, puffs and blood, are
 the material for the new powers.
 
 ### Graphics in video memory
@@ -307,10 +310,11 @@ Why:
   `7E:F180` for flipped tiles), ladders (`$0040` / `$0080`, the left and
   right column; `$0041` / `$0081` the floor with the ladder's hole). Planks
   are ground alone (`$0001`): one-way, you jump up through them and drop
-  through with down + jump; the ground's grass is also `$0001` but has
+  through with down + jump (or the drop input, `HERO_IN_DROP`: the touch
+  stick pulled down); the ground's grass is also `$0001` but has
   walls below it, so down + jump drops only where there's air under the
   plank. The map's sides are walls.
-- **Running**: 2.5 px a step at most, with acceleration (0.375 px/step² on
+- **Running**: 2 px a step at most (2.5 at first, slowed in phase 4), with acceleration (0.375 px/step² on
   the ground, two-thirds of that in the air) and braking; the walk cycle
   goes faster with the speed. On the ground the feet follow the surface up
   and down to 6 px a step (slopes, steps), and walk off edges.
@@ -437,6 +441,43 @@ Why:
   aims up in the wheel (the barrel man: no lunge), then steps round to the
   knight with the keys and lunges 50 px.
 
+### Built so far (phase 4, the feel: the jump's look, a slower walk, twin-stick gestures)
+
+- **The jump's look**: in the air the hero keeps his standing picture (the
+  falling pose read badly going up). At take-off two puffs of smoke (the
+  game's puff, template `$0404`, its 4 frames each 4 steps) drift apart
+  from his feet; while in the air or lunging, four faint copies of him
+  (every second step back, fading from 28% to 7%) trail behind; landing
+  from more than 2 px a step squashes him for 9 steps (up to 28% shorter
+  and 14% wider, around his feet, harder for faster falls). The renderer
+  draws with alpha and scaling for these (`HeroDraw.alpha`, `scale_x`,
+  `scale_y`). All of it is the view's (`hero_game.c`): the simulation and
+  its hash don't change.
+- **A slower walk**: 2 px a step at most (120 px/s, was 150).
+- **Twin-stick gestures** (`hero_stick.c`, the app's layer: it turns the
+  right stick into the simulation's buttons and aim, so the simulation and
+  the AI see the same inputs as for the mouse). The stick counts as pushed
+  past half way and let go under a quarter. A **circle** is 270° of turning
+  within the last 36 steps (0.6 s): it slashes along the stick for 6 steps.
+  A **pull** is held at least 5 steps turning less than 36° (72° in all):
+  letting go lunges the other way (the secondary, aimed opposite the pull);
+  a gold dashed arrow from the hero shows it while pulling. The archer's
+  pull draws the bow (aimed opposite the stick) and letting go shoots; his
+  circle fires the volley. With the role wheel open the stick picks a role
+  and letting go takes it. The gamepad's triggers and buttons still strike
+  where the hero aims.
+- **Touch**: two floating sticks, appearing where the thumb lands (left
+  half: move, up jumps, down drops through a plank; right half: the
+  gestures), and Back and Role buttons; the joypad's buttons are hidden in
+  a match.
+- **Tests**: `kaw-hero play ... -r STEP:X,Y` sets the right stick
+  (`-r STEP:o` a circle, `-r STEP:-` let go) and `P` is the drop key in
+  `-i`; `-v` prints each new action. `tests/regress.sh` also checks that a
+  circle slashes and that a pull let go lunges the other way, and drops
+  through the plank by the drop key. `tests/web/hero.cjs` plays a match on a
+  phone-sized touch screen: the left stick runs, a circle on the right one
+  slashes, a pull lunges, Back goes back.
+
 
 ## Rules
 
@@ -489,7 +530,7 @@ existing sprites.
 
 | Power | What it does | Sprites |
 |---|---|---|
-| **Blink** | Teleport to the aimed spot within reach (about 12 tiles), if there's room. A puff where you leave and where you arrive. Good for escaping, or for getting a builder's ladder spot. | puff (`0E8B`) |
+| **Blink** | Teleport to the aimed spot within reach (about 12 tiles), if there's room. A puff where you leave and where you arrive. Good for escaping, or for getting a builder's ladder spot. | puff (`$0404`, parts `16FA`) |
 | **Ward** | The teammate under the aim (or yourself) takes half damage for 5 seconds. | the original's protection flashing |
 | **Rally** | Teammates near you hit 50% harder for 5 seconds. | the original's strength flashing, sparkles |
 
@@ -517,7 +558,7 @@ platform, the web included.
 
 | | Value (to tune) | For comparison |
 |---|---|---|
-| Run speed | 2.5 px a step (150 px/s) | the original walks at 17 px/s |
+| Run speed | 2 px a step (120 px/s) | the original walks at 17 px/s |
 | Air control | two-thirds of ground acceleration | |
 | Jump | 34 px held, 12 px tapped; coyote time and a jump buffer of 6 steps | |
 | Gravity | 0.35 px a step², fall speed at most 6 px a step | |
@@ -539,7 +580,7 @@ up through them, down + jump drops through.
 | When | Pose |
 |---|---|
 | Running | the walk cycle, sped up with the speed |
-| In the air | the falling pose |
+| In the air | the standing pose: a puff at take-off, a faint trail, a squash on landing |
 | Climbing | the climbing pose |
 | Hit | the hurt pose, briefly |
 | Dying | the death animation |
@@ -553,13 +594,21 @@ gamepad or a touch screen. The mode doesn't appear in faithful mode.
 | | Mouse & keyboard | Gamepad (twin stick) | Touch |
 |---|---|---|---|
 | Move | A / D | left stick | left virtual stick |
-| Jump | W or Space (W also climbs) | A (bottom button; stick up never jumps) | jump button |
-| Climb | W / S on a ladder | stick up / down | stick up / down |
-| Aim | mouse pointer | right stick | right virtual stick (drag) |
-| Primary | left button, or J | right trigger, or west button | release the right stick |
-| Secondary | right button, or K | left trigger, or east button | button |
+| Jump | W or Space (W also climbs) | A (bottom button; stick up never jumps) | left stick up |
+| Climb | W / S on a ladder | stick up / down | left stick up / down |
+| Drop through a plank | S + jump | stick down + A | left stick down |
+| Aim and attack | mouse pointer, left button or J | right stick gestures (below), or the right trigger / west button where you aim | right stick gestures |
+| Secondary | right button, or K | right stick gestures, or the left trigger / east button | right stick gestures |
+| Back to the set-up screen | Esc | Back | Back button |
 | Powers / pieces | 1 2 3, mouse wheel | shoulders, Y | buttons |
-| Role wheel (at the tent, or while dead) | E | X (north button) | tent button |
+| Role wheel (at the tent, or while dead) | E | X (north button) | Role button |
+
+**Right stick gestures** (gamepad and touch): a quick circle slashes (the
+knight; other roles but the archer as well) where the stick points when
+the circle closes; pulling the stick one way and letting go lunges the
+other way, like a slingshot (a gold arrow shows the lunge while pulling).
+The archer draws while the stick is pulled and shoots the other way on
+release; his circle is the volley.
 
 All the keys can be changed in the Keys menu (`docs/MENUS.md`).
 

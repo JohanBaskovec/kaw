@@ -146,6 +146,8 @@ typedef struct {
   bool hero_ptr_right, hero_ptr_rclicked;   /* the right button (a match: the secondary action) */
   uint8_t hero_menu_latch;         /* menu keys pressed since the last step (a tap shorter than a step) */
   uint16_t hero_btn_latch;         /* the same for the hero's buttons */
+  int8_t hero_touch[2][2];         /* the touch screen's sticks (the web page's: kaw_web_hero_stick), -127..127: 0 moves, 1 attacks */
+  uint8_t hero_touch_btn;          /* its buttons held: 1 the role wheel, 2 back */
 } App;
 
 static App app;
@@ -1074,8 +1076,10 @@ static uint8_t hero_key_menu(SDL_Scancode sc) {
  * stick run and climb (they never jump), the south button jumps, the right
  * trigger or west button attacks, the left trigger or east button is the
  * secondary action, the north button (or E) opens the role wheel, the right
- * stick aims. (The keyboard's joypad keys don't
- * attack: its Y is the A key, which runs.) */
+ * stick attacks with gestures (hero_stick.c: hero_stick_xy). (The keyboard's
+ * joypad keys don't attack: its Y is the A key, which runs.) The touch
+ * screen's left stick runs, climbs, jumps (up) and drops through planks
+ * (down). */
 static HeroInput hero_input(void) {
   HeroInput in = { 0, 0, 0 };
   uint16_t kb = keyboard_buttons(), pad = gamepad_buttons() | app.touch_buttons, p = kb | pad;
@@ -1088,19 +1092,28 @@ static HeroInput hero_input(void) {
   if ((p & SNES_PAD_B) || k[SDL_SCANCODE_SPACE]) in.buttons |= HERO_IN_JUMP;
   if ((pad & SNES_PAD_Y) || k[SDL_SCANCODE_J]) in.buttons |= HERO_IN_ATTACK;
   if ((pad & SNES_PAD_A) || k[SDL_SCANCODE_K]) in.buttons |= HERO_IN_SPECIAL;
-  if ((pad & SNES_PAD_X) || k[SDL_SCANCODE_E]) in.buttons |= HERO_IN_WHEEL;
+  if ((pad & SNES_PAD_X) || k[SDL_SCANCODE_E] || (app.hero_touch_btn & 1)) in.buttons |= HERO_IN_WHEEL;
   if (app.pad) {
     if (SDL_GetGamepadAxis(app.pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 12000) in.buttons |= HERO_IN_ATTACK;
     if (SDL_GetGamepadAxis(app.pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 12000) in.buttons |= HERO_IN_SPECIAL;
-    int ax = SDL_GetGamepadAxis(app.pad, SDL_GAMEPAD_AXIS_RIGHTX), ay = SDL_GetGamepadAxis(app.pad, SDL_GAMEPAD_AXIS_RIGHTY);
-    if ((long)ax * ax + (long)ay * ay > 9000L * 9000L) {   /* (a dead zone) */
-      in.aim_x = (int16_t)(ax / 256);
-      in.aim_y = (int16_t)(ay / 256);
-      in.buttons |= HERO_IN_AIM;
-    }
   }
+  int tx = app.hero_touch[0][0], ty = app.hero_touch[0][1];   /* the touch screen's left stick */
+  if (tx < -40) in.buttons |= HERO_IN_LEFT;
+  if (tx > 40) in.buttons |= HERO_IN_RIGHT;
+  if (ty < -64) in.buttons |= HERO_IN_UP | HERO_IN_JUMP;
+  if (ty > 64) in.buttons |= HERO_IN_DOWN | HERO_IN_DROP;
   in.buttons |= app.hero_btn_latch;
   return in;
+}
+
+/* the right stick read as gestures: the touch screen's while a finger is on
+ * it, else a gamepad's */
+static void hero_stick_xy(int8_t *x, int8_t *y) {
+  *x = app.hero_touch[1][0]; *y = app.hero_touch[1][1];
+  if ((*x || *y) || !app.pad) return;
+  int ax = SDL_GetGamepadAxis(app.pad, SDL_GAMEPAD_AXIS_RIGHTX) / 256, ay = SDL_GetGamepadAxis(app.pad, SDL_GAMEPAD_AXIS_RIGHTY) / 256;
+  *x = (int8_t)(ax < -127 ? -127 : ax > 127 ? 127 : ax);
+  *y = (int8_t)(ay < -127 ? -127 : ay > 127 ? 127 : ay);
 }
 
 /* the menu keys, held: arrows / WASD / the d-pad; Enter, Space, the pad's
@@ -1113,7 +1126,7 @@ static uint8_t hero_menu_keys(void) {
   bool match = hero_app_screen(app.hero) == HERO_SCREEN_MATCH;
   bool pad_back = app.pad && SDL_GetGamepadButton(app.pad, SDL_GAMEPAD_BUTTON_BACK);
   uint8_t m = app.hero_menu_latch;
-  if (k[SDL_SCANCODE_ESCAPE] || pad_back || (!match && (p & SNES_PAD_A))) m |= HERO_MENU_BACK;
+  if (k[SDL_SCANCODE_ESCAPE] || pad_back || (app.hero_touch_btn & 2) || (!match && (p & SNES_PAD_A))) m |= HERO_MENU_BACK;
   if (match) return m & HERO_MENU_BACK;
   if (k[SDL_SCANCODE_UP] || k[SDL_SCANCODE_W] || (p & SNES_PAD_UP)) m |= HERO_MENU_UP;
   if (k[SDL_SCANCODE_DOWN] || k[SDL_SCANCODE_S] || (p & SNES_PAD_DOWN)) m |= HERO_MENU_DOWN;
@@ -1145,6 +1158,7 @@ static bool hero_iterate(void) {
     in.pointer_y = (int16_t)app.hero_ptr_y;
     in.pointer_down = app.hero_ptr_down || app.hero_ptr_clicked;
     in.pointer_right = app.hero_ptr_right || app.hero_ptr_rclicked;
+    hero_stick_xy(&in.stick_x, &in.stick_y);
     app.hero_ptr_clicked = app.hero_ptr_rclicked = false;   /* (a click shorter than a step still counts) */
     app.hero_menu_latch = 0;
     app.hero_btn_latch = 0;
@@ -1261,11 +1275,26 @@ static void hero_event(const SDL_Event *e) {
 #ifdef __EMSCRIPTEN__
 EMSCRIPTEN_KEEPALIVE int kaw_web_hero_screen(void) { return app.hero ? (int)hero_app_screen(app.hero) : -1; }   /* tests */
 EMSCRIPTEN_KEEPALIVE int kaw_web_hero_steps(void) { return app.hero && hero_app_screen(app.hero) == HERO_SCREEN_MATCH ? (int)hero_app_match_steps(app.hero) : -1; }
-/* the local hero (tests): k = 0 his aim's x, 1 its y (256 long), 2 his action (1 slashing), 3 his health; -9999 out of a match */
+/* the local hero (tests): k = 0 his aim's x, 1 its y (256 long), 2 his action (1 slashing, 2 drawing his bow, 3
+ * lunging), 3 his health, 4 his x (map pixels); -9999 out of a match */
 EMSCRIPTEN_KEEPALIVE int kaw_web_hero_local(int k) {
-  int v[4];
-  if (!app.hero || !hero_app_local(app.hero, &v[0], &v[1], &v[2], &v[3]) || k < 0 || k > 3) return -9999;
+  int v[5];
+  if (!app.hero || !hero_app_local(app.hero, &v[0], &v[1], &v[2], &v[3], &v[4]) || k < 0 || k > 4) return -9999;
   return v[k];
+}
+/* the touch screen's sticks (the page draws them): which 0 moves, 1 attacks; x, y -127..127 (y down), 0, 0 let go.
+ * which 2: its buttons held, x = 1 the role wheel | 2 back */
+EMSCRIPTEN_KEEPALIVE void kaw_web_hero_stick(int which, int x, int y) {
+  if (which == 2) {
+    uint8_t press = (uint8_t)(x & ~app.hero_touch_btn);
+    if (press & 1) app.hero_btn_latch |= HERO_IN_WHEEL;     /* (a tap shorter than a step) */
+    if (press & 2) app.hero_menu_latch |= HERO_MENU_BACK;
+    app.hero_touch_btn = (uint8_t)(x & 3);
+    return;
+  }
+  if (which < 0 || which > 1) return;
+  app.hero_touch[which][0] = (int8_t)(x < -127 ? -127 : x > 127 ? 127 : x);
+  app.hero_touch[which][1] = (int8_t)(y < -127 ? -127 : y > 127 ? 127 : y);
 }
 /* the pointer over the canvas (canvas pixels): state 0 moved, 1 pressed, 2 released, 3 gone (a finger lifted off),
  * 4 the right button pressed, 5 released */

@@ -71,6 +71,26 @@
   @keyframes lp-fire { from { transform: scale(0.8); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
   .toolbar .fs { background: transparent; color: var(--fg); border: 1px solid var(--border); padding: 6px 12px; font-weight: 500; }
 
+  /* ---- hero mode on a touch screen: two sticks that appear where a thumb goes down (the left
+   * half moves, the right half attacks) and two buttons; the SNES pad isn't used ---- */
+  body.hero.touch .pad { display: none !important; }
+  .hero-touch { display: none; position: fixed; inset: 0; z-index: 4; touch-action: none; user-select: none;
+    -webkit-user-select: none; -webkit-touch-callout: none; }
+  body.hero.touch.hero-match .hero-touch { display: block; }
+  .hstick { position: absolute; width: var(--sd); height: var(--sd); margin: calc(var(--sd) / -2) 0 0 calc(var(--sd) / -2);
+    border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.08); pointer-events: none;
+    --sd: min(150px, 30vmin); opacity: 0.45; transition: opacity 0.15s; }
+  .hstick.on { opacity: 1; transition: none; }
+  .hstick .knob { position: absolute; left: 50%; top: 50%; width: 42%; height: 42%; margin: -21% 0 0 -21%; border-radius: 50%;
+    background: rgba(255, 255, 255, 0.45); }
+  .hstick .lbl { position: absolute; left: 0; right: 0; top: calc(100% + 4px); text-align: center; font: 600 11px/1.3 system-ui, sans-serif;
+    color: rgba(255, 255, 255, 0.7); text-shadow: 0 1px 2px #000; }
+  .hstick.on .lbl { display: none; }
+  .hbtn { position: absolute; top: 10px; padding: 7px 14px; border-radius: 999px; background: rgba(20, 16, 12, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.35); color: #ece6da; font: 700 13px/1 system-ui, sans-serif; }
+  .hbtn.on { background: rgba(248, 208, 64, 0.6); color: #000; }
+  .hbtn.back { left: 10px; } .hbtn.role { right: 10px; }
+
   /* ---- on-screen pad (touch devices only) ----
    * Every size is a multiple of --u, set from the screen size, so the pad fits
    * any phone. */
@@ -203,6 +223,13 @@
     <button class="fs" id="fullscreen">Full screen</button>
   </div>
 
+  <div class="hero-touch" id="heroTouch" aria-hidden="true">
+    <div class="hstick" id="hstick0"><div class="knob"></div><div class="lbl">Move · up jumps</div></div>
+    <div class="hstick" id="hstick1"><div class="knob"></div><div class="lbl">Circle: slash · pull, let go: lunge</div></div>
+    <div class="hbtn back" data-hbtn="2">Back</div>
+    <div class="hbtn role" data-hbtn="1">Role</div>
+  </div>
+
   <div class="pad" id="pad" aria-hidden="true">
     <div class="pb shoulder sl" data-btn="L">L</div>
     <div class="pb shoulder sr" data-btn="R">R</div>
@@ -249,8 +276,8 @@
           <kbd>Space</kbd> back to the selected unit · <kbd>Esc</kbd> pause · the status bar works as with the SNES Mouse</li>
         <li><b>Touch</b> (phones and tablets, Input in the toolbar): tap selects (units, the tent, the status bar) ·
           long press walks the selected unit there · drag (one or two fingers) scrolls · pinch zooms</li>
-        <li><b>Hero mode</b> (chosen before starting): arrows and <kbd>Enter</kbd> or the mouse on its set-up screen; in a match <kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd>/<kbd>D</kbd> run, <kbd>W</kbd>/<kbd>↑</kbd> or <kbd>Space</kbd> jump (hold for higher), <kbd>W</kbd>/<kbd>S</kbd> climb ladders, <kbd>S</kbd> + <kbd>Space</kbd> drops through a plank, the mouse aims, its left button strikes (the archer: hold to draw, let go to shoot) and its right button is the second action (the knight's lunge, the archer's volley; or <kbd>J</kbd> and <kbd>K</kbd>, toward where you face), <kbd>E</kbd> at your tent or while dead opens the role wheel (the mouse or <kbd>←</kbd><kbd>→</kbd> pick, a click or <kbd>Space</kbd> takes it), <kbd>Esc</kbd> goes back to the set-up screen. Kill the other team's king to win. An early version: the other players stand at their tents for now.</li>
-        <li>Gamepads work too. On touchscreens, on-screen buttons appear.</li>
+        <li><b>Hero mode</b> (chosen before starting): arrows and <kbd>Enter</kbd> or the mouse on its set-up screen; in a match <kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd>/<kbd>D</kbd> run, <kbd>W</kbd>/<kbd>↑</kbd> or <kbd>Space</kbd> jump (hold for higher), <kbd>W</kbd>/<kbd>S</kbd> climb ladders, <kbd>S</kbd> + <kbd>Space</kbd> drops through a plank, the mouse aims, its left button strikes (the archer: hold to draw, let go to shoot) and its right button is the second action (the knight's lunge, the archer's volley; or <kbd>J</kbd> and <kbd>K</kbd>, toward where you face), <kbd>E</kbd> at your tent or while dead opens the role wheel (the mouse or <kbd>←</kbd><kbd>→</kbd> pick, a click or <kbd>Space</kbd> takes it), <kbd>Esc</kbd> goes back to the set-up screen. On a gamepad or a touchscreen, two sticks: the left one moves (on a touchscreen up jumps and climbs, down drops through a plank), the right one attacks in any direction: a quick circle slashes toward where the stick ends, pulling it one way and letting go lunges the other way (the archer: pull to draw the bow, let go to shoot; a circle fires a volley); with the role wheel open it picks a role. Kill the other team's king to win. An early version: the other players stand at their tents for now.</li>
+        <li>Gamepads work too. On touchscreens, on-screen buttons appear (in hero mode, two sticks that appear under your thumbs).</li>
       </ul>
     </div>
   </div>
@@ -411,6 +438,7 @@
   // ---- hero mode: the mouse or a finger over the game (its set-up screen), in canvas pixels ----
   function heroPointer(e, state) {
     if (!gameReady || !heroOn() || !overlay.hidden) return;
+    if (e.pointerType === "touch" && document.body.classList.contains("hero-match")) return;   /* (the sticks have the fingers) */
     const r = canvas.getBoundingClientRect();
     Module._kaw_web_hero_pointer(Math.round((e.clientX - r.left) * canvas.width / Math.max(1, r.width)),
                                  Math.round((e.clientY - r.top) * canvas.height / Math.max(1, r.height)), state);
@@ -638,6 +666,76 @@
   window.addEventListener("pointerup", onUp);
   window.addEventListener("pointercancel", onUp);
   pad.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  // ---- hero mode on a touch screen: a stick appears where a thumb goes down, the left half's
+  // moves (up jumps and climbs, down drops through planks), the right half's attacks with gestures
+  // (a quick circle slashes, a pull let go lunges the other way: src/hero/hero_stick.c); Back and
+  // Role (the role wheel) buttons. Sent as -127..127 from the stick's middle. ----
+  const heroTouch = $("heroTouch");
+  const hsticks = [0, 1].map((i) => ({ el: $("hstick" + i), id: null, ox: 0, oy: 0 }));
+  const hbtnHeld = new Map();           // touch id -> button bit
+  function heroMatch() { return isTouch && gameReady && heroOn() && overlay.hidden && Module._kaw_web_hero_screen() === 1; }
+  function hstickHome() {               // where the sticks rest, faint, when no thumb is on them
+    const r = heroTouch.getBoundingClientRect(), d = hsticks[0].el.offsetWidth || 120;
+    hsticks.forEach((st, i) => {
+      if (st.id !== null) return;
+      st.el.style.left = (i ? r.width - d * 0.85 : d * 0.85) + "px";
+      st.el.style.top = (r.height - d * 0.85) + "px";
+      st.el.querySelector(".knob").style.transform = "";
+    });
+  }
+  setInterval(() => {
+    const on = heroMatch();
+    if (on !== document.body.classList.contains("hero-match")) { document.body.classList.toggle("hero-match", on); hstickHome(); }
+  }, 150);
+  window.addEventListener("resize", hstickHome);
+  function hstickSend(i, x, y) { if (gameReady) Module._kaw_web_hero_stick(i, Math.round(x), Math.round(y)); }
+  function hbtnSend() {
+    let m = 0;
+    hbtnHeld.forEach((b) => { m |= b; });
+    heroTouch.querySelectorAll("[data-hbtn]").forEach((b) => b.classList.toggle("on", !!(m & +b.dataset.hbtn)));
+    if (gameReady) Module._kaw_web_hero_stick(2, m, 0);
+  }
+  function hstickMove(st, i, t) {
+    const rad = st.el.offsetWidth / 2 || 60;
+    let dx = t.clientX - st.ox, dy = t.clientY - st.oy;
+    const len = Math.hypot(dx, dy);
+    if (len > rad) { dx *= rad / len; dy *= rad / len; }
+    st.el.querySelector(".knob").style.transform = `translate(${dx}px, ${dy}px)`;
+    hstickSend(i, dx * 127 / rad, dy * 127 / rad);
+  }
+  heroTouch.addEventListener("touchstart", (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      const b = t.target.closest && t.target.closest("[data-hbtn]");
+      if (b) { hbtnHeld.set(t.identifier, +b.dataset.hbtn); hbtnSend(); continue; }
+      const r = heroTouch.getBoundingClientRect();
+      const i = t.clientX - r.left < r.width / 2 ? 0 : 1, st = hsticks[i];
+      if (st.id !== null) continue;
+      st.id = t.identifier; st.ox = t.clientX; st.oy = t.clientY;
+      st.el.style.left = (t.clientX - r.left) + "px"; st.el.style.top = (t.clientY - r.top) + "px";
+      st.el.classList.add("on");
+      hstickMove(st, i, t);
+    }
+  }, { passive: false });
+  heroTouch.addEventListener("touchmove", (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) hsticks.forEach((st, i) => { if (st.id === t.identifier) hstickMove(st, i, t); });
+  }, { passive: false });
+  function hstickEnd(e) {
+    for (const t of e.changedTouches) {
+      if (hbtnHeld.has(t.identifier)) { hbtnHeld.delete(t.identifier); hbtnSend(); }
+      hsticks.forEach((st, i) => {
+        if (st.id !== t.identifier) return;
+        st.id = null; st.el.classList.remove("on");
+        hstickSend(i, 0, 0);
+        hstickHome();
+      });
+    }
+  }
+  heroTouch.addEventListener("touchend", hstickEnd);
+  heroTouch.addEventListener("touchcancel", hstickEnd);
+  heroTouch.addEventListener("contextmenu", (e) => e.preventDefault());
 
   // ---- touch controls (Input "Touch"): a tap is a left click, a long press a right click, a
   // drag a middle drag (the camera follows the finger), a second finger starts the pinch

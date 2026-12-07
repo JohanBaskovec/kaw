@@ -8,6 +8,10 @@
 //   that way (the cursor hidden: the game draws a crosshair); Esc goes back
 //   to the set-up screen
 // - a click on Start (the mouse) starts a match too
+// - on a touchscreen (a phone, landscape) the SNES pad is gone in hero mode
+//   and two sticks take the thumbs in a match: the left one runs the hero,
+//   a quick circle of the right one slashes, pulling it left and letting go
+//   lunges right
 // - the choice is remembered; the enhanced game still starts as before
 const { chromium } = require('playwright');
 const http = require('http');
@@ -137,6 +141,74 @@ async function litShare(page) {
   await waitUntil(async () => await heroScreen(page) === 0, 3000);
   if (page.logs.length) { console.log(page.logs.join('\n')); fail('page errors'); }
   await page.context().close();
+
+  // a touchscreen: the sticks
+  {
+    const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+    const tp = await ctx.newPage();
+    tp.logs = [];
+    tp.on('pageerror', (e) => tp.logs.push('PAGEERROR ' + e.message));
+    await tp.goto(url);
+    await tp.waitForSelector('#actions:not([hidden])', { timeout: 20000 });
+    await tp.check('#hero');
+    await tp.setInputFiles('#file', rom);
+    await tp.waitForSelector('#overlay[hidden]', { state: 'attached', timeout: 20000 });
+    if (await tp.isVisible('#pad')) fail('the SNES pad should be hidden in hero mode on a touchscreen');
+    await tp.locator('canvas').focus();
+    await tp.keyboard.press('Enter');
+    if (!await waitUntil(async () => await steps(tp) >= 0, 5000)) fail('touch: Enter did not start a match');
+    if (!await waitUntil(() => tp.evaluate(() => document.body.classList.contains('hero-match')), 2000) || !await tp.isVisible('#heroTouch'))
+      fail('touch: the sticks are not shown in a match');
+    const cdp = await ctx.newCDPSession(tp);
+    const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id })) });
+    const local = (k) => tp.evaluate((k) => Module._kaw_web_hero_local(k), k);
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // the left stick, pushed right: he runs right
+    const x0 = await local(4);
+    await touch('touchStart', [[120, 280, 1]]);
+    await touch('touchMove', [[190, 280, 1]]);
+    await sleep(800);
+    const x1 = await local(4);
+    await tp.screenshot({ path: path.join(out, 'web_hero_touch.png') });
+    await touch('touchEnd', []);
+    console.log('touch left stick: x ' + x0 + ' -> ' + x1);
+    if (!(x1 > x0 + 40)) fail('touch: the left stick pushed right should run the hero right');
+    await sleep(400);
+    // the right stick: a quick circle (a turn in about 1/3 s) slashes
+    const cx = 680, cy = 220, r = 55;
+    await touch('touchStart', [[cx, cy, 2]]);          // (the stick's middle: where the thumb goes down)
+    await touch('touchMove', [[cx + r, cy, 2]]);
+    // (each touch event takes a frame or more to go through: 12 points a turn, none of them waiting)
+    const tc = Date.now();
+    for (let i = 1; i <= 13; i++) {
+      const a = i * 2 * Math.PI / 12;
+      await touch('touchMove', [[cx + r * Math.cos(a), cy + r * Math.sin(a), 2]]);
+    }
+    const circleMs = Date.now() - tc;
+    const slashed = await waitUntil(async () => await local(2) === 1, 500);
+    await touch('touchEnd', []);
+    console.log('touch circle (' + circleMs + ' ms): slash ' + slashed);
+    if (!slashed) fail('touch: a quick circle of the right stick should slash');
+    await sleep(600);
+    // pulled left, held, let go: a lunge to the right
+    const x2 = await local(4);
+    await touch('touchStart', [[cx, cy, 3]]);
+    await touch('touchMove', [[cx - 50, cy, 3]]);
+    await sleep(250);
+    await touch('touchMove', [[cx - 60, cy, 3]]);
+    await sleep(100);
+    await touch('touchEnd', []);
+    const lunged = await waitUntil(async () => await local(2) === 3, 500);
+    await sleep(400);
+    const x3 = await local(4);
+    console.log('touch pull and let go: lunge ' + lunged + ', x ' + x2 + ' -> ' + x3);
+    if (!lunged || !(x3 > x2 + 30)) fail('touch: pulling the right stick left and letting go should lunge right');
+    // Back goes to the set-up screen
+    await tp.tap('#heroTouch .back');
+    if (!await waitUntil(async () => await heroScreen(tp) === 0, 3000)) fail('touch: Back did not go back to the set-up screen');
+    if (tp.logs.length) { console.log(tp.logs.join('\n')); fail('touch: page errors'); }
+    await ctx.close();
+  }
 
   // the choice is remembered (the radio, on the next visit); the enhanced game runs as before
   const p2 = await (await browser.newContext()).newPage();

@@ -245,7 +245,7 @@ static int ladder_near(const HeroSim *s, const HeroWorld *w, int cx, int py) {
 /* ---- movement ---- */
 
 enum {
-  RUN = 640,                           /* 2.5 px a step: 150 px a second (the original walks 17) */
+  RUN = 512,                           /* 2 px a step: 120 px a second (the original walks 17) */
   ACCEL = 96, DECEL = 128,             /* on the ground, per step */
   AIR_ACCEL = 64,                      /* about 70% */
   GRAVITY = 90,                        /* 0.35 px a step, each step */
@@ -357,11 +357,18 @@ static void move_actor(HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t in
   }
 
   /* jumping: from the ground, just after leaving it, or pressed just before landing;
-   * down + jump on a plank drops through it */
-  if (a->jump_buf && (a->on_ground || a->coyote)) {
-    uint16_t under = attr_at(s, w, cx, feet);
-    uint16_t below = attr_at(s, w, cx, (feet | 7) + 1);   /* (ground's grass is $0001 too, with walls under it) */
-    if ((in & HERO_IN_DOWN) && a->on_ground && is_plank(under) && !(under & A_LADDER) && !(below & (A_GROUND | A_WALL | A_SLOPE))) {
+   * down + jump on a plank drops through it (or the drop on its own: a stick pushed down) */
+  uint16_t under = attr_at(s, w, cx, feet);
+  uint16_t below = attr_at(s, w, cx, (feet | 7) + 1);   /* (ground's grass is $0001 too, with walls under it) */
+  bool plank = a->on_ground && is_plank(under) && !(under & A_LADDER) && !(below & (A_GROUND | A_WALL | A_SLOPE));
+  if ((press & HERO_IN_DROP) && plank && !lunge) {
+    a->on_ground = 0;
+    a->drop_row = (int16_t)(feet >> 3);
+    a->drop_timer = DROP_STEPS;
+    a->vy = GRAVITY;
+    a->jump_buf = 0;
+  } else if (a->jump_buf && (a->on_ground || a->coyote)) {
+    if ((in & HERO_IN_DOWN) && plank) {
       a->on_ground = 0;
       a->drop_row = (int16_t)(feet >> 3);
       a->drop_timer = DROP_STEPS;

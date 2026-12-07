@@ -422,27 +422,57 @@ static void draw_parallax(View *v, int prio) {
   }
 }
 
+/* how a sprite is drawn beyond OAM's: translucent, squashed around a point */
+typedef struct {
+  int alpha;                 /* 0 or 256: opaque */
+  int kx, ky;                /* 1/256 */
+  int pivx, pivy;            /* screen px */
+} Xform;
+static const Xform PLAIN = { 0, 256, 256, 0, 0 };
+
+static inline void put(View *v, int xx, int yy, uint32_t c, int alpha) {
+  uint32_t *d = &v->fb[(size_t)yy * (size_t)v->stride + (size_t)xx];
+  if (alpha <= 0 || alpha >= 256) { *d = c; return; }
+  uint32_t o = *d, rb = ((c & 0xFF00FF) * (uint32_t)alpha + (o & 0xFF00FF) * (uint32_t)(256 - alpha)) >> 8;
+  uint32_t g = ((c & 0x00FF00) * (uint32_t)alpha + (o & 0x00FF00) * (uint32_t)(256 - alpha)) >> 8;
+  *d = (rb & 0xFF00FF) | (g & 0x00FF00);
+}
+
 /* one OAM-style sprite from a page at screen (sx, sy) */
-static void draw_sprite(View *v, const uint16_t *page, int sx, int sy, uint16_t attr, int large, const uint32_t *colors) {
+static void draw_sprite_x(View *v, const uint16_t *page, int sx, int sy, uint16_t attr, int large, const uint32_t *colors, const Xform *xf) {
   int size = large ? 16 : 8;
   const HeroCapture *c = &v->g->cap;
   uint32_t name_sel = (uint32_t)(((c->ppu.obsel >> 3) & 3) + 1) << 12;
   int pal = 128 + ((attr >> 9) & 7) * 16;
   int tile = attr & 0x1FF;
-  for (int y = 0; y < size; y++) {
-    int yy = sy + y;
+  /* the screen rectangle it covers; each screen pixel's source pixel */
+  int x0 = sx, y0 = sy, x1 = sx + size, y1 = sy + size;
+  bool scaled = xf->kx != 256 || xf->ky != 256;
+  if (scaled) {
+    x0 = xf->pivx + (int)floorf((float)(sx - xf->pivx) * (float)xf->kx / 256.0f);
+    x1 = xf->pivx + (int)ceilf((float)(sx + size - xf->pivx) * (float)xf->kx / 256.0f);
+    y0 = xf->pivy + (int)floorf((float)(sy - xf->pivy) * (float)xf->ky / 256.0f);
+    y1 = xf->pivy + (int)ceilf((float)(sy + size - xf->pivy) * (float)xf->ky / 256.0f);
+  }
+  for (int yy = y0; yy < y1; yy++) {
     if (yy < 0 || yy >= v->h) continue;
+    int y = scaled ? xf->pivy + (int)floorf(((float)yy + 0.5f - (float)xf->pivy) * 256.0f / (float)xf->ky) - sy : yy - sy;
+    if (y < 0 || y >= size) continue;
     int py = (attr & 0x8000) ? size - 1 - y : y;
-    for (int x = 0; x < size; x++) {
-      int xx = sx + x;
+    for (int xx = x0; xx < x1; xx++) {
       if (xx < 0 || xx >= v->w) continue;
+      int x = scaled ? xf->pivx + (int)floorf(((float)xx + 0.5f - (float)xf->pivx) * 256.0f / (float)xf->kx) - sx : xx - sx;
+      if (x < 0 || x >= size) continue;
       int px = (attr & 0x4000) ? size - 1 - x : x;
       int t = (tile & 0x100) | ((((tile >> 4) + (py >> 3)) & 0xF) << 4) | ((tile + (px >> 3)) & 0xF);
       uint32_t base = (t & 0x100 ? name_sel : 0) + (uint32_t)(t & 0xFF) * 16;
       int ci = pix4(page, base & (SPR_WORDS - 1), px & 7, py & 7);
-      if (ci) v->fb[(size_t)yy * (size_t)v->stride + (size_t)xx] = colors[pal + ci];
+      if (ci) put(v, xx, yy, colors[pal + ci], xf->alpha);
     }
   }
+}
+static void draw_sprite(View *v, const uint16_t *page, int sx, int sy, uint16_t attr, int large, const uint32_t *colors) {
+  draw_sprite_x(v, page, sx, sy, attr, large, colors, &PLAIN);
 }
 
 static void draw_sprites(View *v, const HeroDraw *d, int n, int prio) {
@@ -455,6 +485,8 @@ static void draw_sprites(View *v, const HeroDraw *d, int n, int prio) {
     }
     const HeroAnim *a = d[i].list ? d[i].list : &g->anim[d[i].page][d[i].anim];
     if (!a->frames) continue;
+    Xform xf = { d[i].alpha, d[i].scale_x ? d[i].scale_x : 256, d[i].scale_y ? d[i].scale_y : 256,
+                 d[i].x + 8 - v->camx, d[i].y + 16 - v->camy - 1 };
     const HeroFrame *f = &a->frame[d[i].facing_right ? 1 : 0][d[i].frame % a->frames];
     uint16_t obj_attr = (uint16_t)(d[i].obj_attr | (d[i].facing_right ? 0x4000 : 0));
     for (int k = 0; k < f->count; k++) {
@@ -466,7 +498,7 @@ static void draw_sprites(View *v, const HeroDraw *d, int n, int prio) {
         colors = g->color[d[i].team & 1];
       }
       if (((attr >> 12) & 3) != prio) continue;
-      draw_sprite(v, g->page[d[i].page], d[i].x + p->dx - v->camx, d[i].y + p->dy - v->camy - 1, attr, p->large, colors);
+      draw_sprite_x(v, g->page[d[i].page], d[i].x + p->dx - v->camx, d[i].y + p->dy - v->camy - 1, attr, p->large, colors, &xf);
     }
   }
 }

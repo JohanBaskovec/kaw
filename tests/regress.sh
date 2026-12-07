@@ -121,22 +121,24 @@ run frames 300 -N off -n 2400 $start $shots
 hero="$build/kaw-hero"
 if [ -x "$hero" ]; then
   hp="-i 0:R -i 200:RJ -i 205:R -i 400:L -i 520:LJ -i 524:- -i 600:R"   # (runs, jumps, turns, stops)
-  hm1="-i 0:R -i 336:- -i 345:W -i 400:- -i 405:R -i 484:- -i 495:D"     # (into the valley, up a ladder, across the walkway, down the other)
-  hm2="-i 0:R -i 105:- -i 130:J -i 165:- -i 190:DJ -i 192:-"              # (up through a plank, onto it, down through it)
-  hf1="-n 1 -i 0:R -i 800:RA -a 800:-30,0"   # (past the red king to the corner, striking back at him: he dies)
-  hf2="-n 1 -i 0:R -i 720:RA -a 720:30,0"    # (striking ahead, past him: he kills the knight, who comes back)
-  ha1="-n 2 -i 5:E -i 7:- -i 9:R -i 11:- -i 13:J -i 15:- -i 20:R -i 735:- -i 760:A -i 800:- -i 830:S -i 832:- -a 750:100,-10"   # (the archer from the wheel: a shot, a volley)
+  hm1="-i 0:R -i 419:- -i 428:W -i 483:- -i 488:R -i 586:- -i 597:D"     # (into the valley, up a ladder, across the walkway, down the other)
+  hm2="-i 0:R -i 130:- -i 155:J -i 190:- -i 215:DJ -i 217:- -i 245:J -i 280:- -i 290:P -i 292:-"   # (up through a plank, onto it, down through it; up again, down by the drop key)
+  hf1="-n 1 -i 0:R -i 975:RA -a 975:-30,0"   # (past the red king to the corner, striking back at him: he dies)
+  hf2="-n 1 -i 0:R -i 898:RA -a 898:30,0"    # (striking ahead, past him: he kills the knight, who comes back)
+  ha1="-n 2 -i 5:E -i 7:- -i 9:R -i 11:- -i 13:J -i 15:- -i 20:R -i 913:- -i 935:A -i 975:- -i 1005:S -i 1007:- -a 925:100,-10"   # (the archer from the wheel: a shot, a volley)
   ha2="-i 5:E -i 7:- -a 9:0,-30 -i 12:J -i 14:- -a 16:- -i 30:S -i 32:- -i 60:E -i 62:- -i 64:R -i 65:- -i 66:R -i 67:- -i 70:J -i 72:- -i 80:S -i 82:-"   # (the wheel by the aim: the barrel man, no lunge; back to the knight by the keys: a lunge)
+  hs1="-r 30:o -r 100:-120,0 -r 110:-"   # (the right stick: a circle slashes; pulled left and let go, a lunge to the right)
   ( rc=0; "$hero" "$rom" sheet 2 "$out/hero_sheet.png" > "$out/hero_sheet.out" 2>&1 &&
     "$hero" "$rom" compare 2 "$out/hero_cmp.png" > "$out/hero_cmp.out" 2>&1 &&
     "$hero" "$rom" play 900 "$out/hero_play1.png" $hp > "$out/hero_play1.out" 2>&1 &&
     "$hero" "$rom" play 900 "$out/hero_play2.png" $hp > "$out/hero_play2.out" 2>&1 &&
-    "$hero" "$rom" play 540 "$out/hero_move1.png" -v 1 $hm1 > "$out/hero_move1.out" 2>&1 &&
-    "$hero" "$rom" play 210 "$out/hero_move2.png" -v 1 $hm2 > "$out/hero_move2.out" 2>&1 &&
-    "$hero" "$rom" play 1300 "$out/hero_fight1.png" -v 20 $hf1 > "$out/hero_fight1.out" 2>&1 &&
-    "$hero" "$rom" play 1500 "$out/hero_fight2.png" -v 20 $hf2 > "$out/hero_fight2.out" 2>&1 &&
-    "$hero" "$rom" play 900 "$out/hero_archer.png" -v 30 $ha1 > "$out/hero_archer.out" 2>&1 &&
+    "$hero" "$rom" play 660 "$out/hero_move1.png" -v 1 $hm1 > "$out/hero_move1.out" 2>&1 &&
+    "$hero" "$rom" play 315 "$out/hero_move2.png" -v 1 $hm2 > "$out/hero_move2.out" 2>&1 &&
+    "$hero" "$rom" play 1500 "$out/hero_fight1.png" -v 20 $hf1 > "$out/hero_fight1.out" 2>&1 &&
+    "$hero" "$rom" play 1700 "$out/hero_fight2.png" -v 20 $hf2 > "$out/hero_fight2.out" 2>&1 &&
+    "$hero" "$rom" play 1080 "$out/hero_archer.png" -v 30 $ha1 > "$out/hero_archer.out" 2>&1 &&
     "$hero" "$rom" play 120 "$out/hero_wheel.png" -v 2 $ha2 > "$out/hero_wheel.out" 2>&1 &&
+    "$hero" "$rom" play 160 "$out/hero_stick.png" -v 2 $hs1 > "$out/hero_stick.out" 2>&1 &&
     "$hero" "$rom" app "$out/hero_setup.png" -s 200 -k 3:U -k 5:- -k 7:U -k 9:- -k 11:U -k 13:- -k 15:R -k 17:- > "$out/hero_app1.out" 2>&1 &&
     "$hero" "$rom" app "$out/hero_app2.png" -s 300 -k 5:O -k 7:- -k 200:B -k 202:- -k 250:O -k 252:- > "$out/hero_app2.out" 2>&1 &&
     "$hero" "$rom" app "$out/hero_app3.png" -s 300 -k 5:B > "$out/hero_app3.out" 2>&1 || rc=$?; echo $rc > "$out/hero.rc" ) &
@@ -510,13 +512,13 @@ if [ -x "$hero" ]; then
   else echo "hero mode match: two runs differ ($h1 / $h2) or no sound (rms $rms; see $out/hero_play1.out)"; fail=1; fi
   # movement: the feet's height at given steps (ground 352, valley 376, walkway 304, plank 328)
   feet_at() { awk -v s="$2" '$1 == s && $2 == "x" { print $5 ($10 == "ground" ? "g" : "") }' "$out/$1"; }
-  mv="$(feet_at hero_move1.out 300) $(feet_at hero_move1.out 385) $(feet_at hero_move1.out 535) $(feet_at hero_move2.out 160) $(feet_at hero_move2.out 205)"
-  if [ "$mv" = "376.00g 304.00g 376.00g 328.00g 352.00g" ]; then echo "hero mode movement: OK (down a slope, up a ladder, across, down the other; up through a plank, onto it, down through it)"
-  else echo "hero mode movement: feet at $mv, not 376.00g 304.00g 376.00g 328.00g 352.00g (see $out/hero_move*.out)"; fail=1; fi
+  mv="$(feet_at hero_move1.out 380) $(feet_at hero_move1.out 485) $(feet_at hero_move1.out 655) $(feet_at hero_move2.out 185) $(feet_at hero_move2.out 230) $(feet_at hero_move2.out 285) $(feet_at hero_move2.out 310)"
+  if [ "$mv" = "376.00g 304.00g 376.00g 328.00g 352.00g 328.00g 352.00g" ]; then echo "hero mode movement: OK (down a slope, up a ladder, across, down the other; up through a plank, onto it, down through it, twice)"
+  else echo "hero mode movement: feet at $mv, not 376.00g 304.00g 376.00g 328.00g 352.00g 328.00g 352.00g (see $out/hero_move*.out)"; fail=1; fi
   # Start, 193 steps of a match, Esc back to the set-up screen, Start again (49 steps); Esc on it quits
   # combat: the red king's death ends the match (the blue team wins); the knight's death cry, then him back at his tent
   f1=$(grep -c ' sound 86 ' "$out/hero_fight1.out"); w1=$(sed -n 's/^kings .*, winner //p' "$out/hero_fight1.out")
-  f2=$(awk '$1 == 1440 && $NF == "dead" { d = 1 } $1 == 1460 && $3 < 200 && $12 == 100 { b = 1 } END { print (d && b) ? "back" : "no" }' "$out/hero_fight2.out")
+  f2=$(awk '$1 == 1440 && $NF == "dead" { d = 1 } $1 == 1660 && $3 < 200 && $12 == 100 { b = 1 } END { print (d && b) ? "back" : "no" }' "$out/hero_fight2.out")
   if [ "${f1:-0}" -ge 1 ] && [ "$w1" = 1 ] && [ "$f2" = back ]; then echo "hero mode combat: OK (the red king slain, the blue team wins; a knight slain comes back at his tent)"
   else echo "hero mode combat: deaths $f1, winner '$w1', respawn '$f2' (see $out/hero_fight*.out)"; fail=1; fi
   ar=$(awk '$1 == 30 && $NF == 60 { r = 1 } $2 == "sound" && $3 == "98" { s[n++] = $1 } $2 == "sound" && $3 == "04" { if (n == 1 && $1 - s[0] <= 20) h = 1; if (n == 2) v++ }
@@ -526,6 +528,9 @@ if [ -x "$hero" ]; then
   wh=$(awk '$1 == 14 && $NF == 80 { a++ } $1 == 40 && $3 == "68.00" { a++ } $1 == 72 && $NF == 100 { a++ } $1 == 90 && $3 == "118.00" { a++ } END { print a + 0 }' "$out/hero_wheel.out")
   if [ "$wh" = 4 ]; then echo "hero mode role wheel: OK (aim up picks the barrel man, who cannot lunge; the keys pick the knight, who lunges)"
   else echo "hero mode role wheel: $wh of 4 checks (see $out/hero_wheel.out)"; fail=1; fi
+  st=$(awk '$1 == 46 && $2 == "action" && $3 == 1 { a++ } $1 == 111 && $2 == "action" && $3 == 3 { a++ } $1 == 130 && $3 > 110 { a++ } END { print a + 0 }' "$out/hero_stick.out")
+  if [ "$st" = 3 ]; then echo "hero mode stick gestures: OK (a circle slashes, a pull let go lunges the other way)"
+  else echo "hero mode stick gestures: $st of 3 checks (see $out/hero_stick.out)"; fail=1; fi
   a2=$(cat "$out/hero_app2.out" 2>/dev/null); a3=$(cat "$out/hero_app3.out" 2>/dev/null)
   if [ "$a2" = "screen match, match steps 49" ] && [ "$a3" = "screen setup, match steps 0, quit" ]; then echo "hero mode set-up screen: OK (Start, Esc back, Start again, Quit)"
   else echo "hero mode set-up screen: '$a2' / '$a3' (see $out/hero_app*.out)"; fail=1; fi

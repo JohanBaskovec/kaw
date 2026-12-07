@@ -12,9 +12,12 @@
  *
  * In a match the pointer aims: the local hero's aim is the pointer's place
  * from his middle (as last drawn), its button attacks, the right button is
- * the secondary action; a crosshair shows it. A gamepad's right stick (the
- * front end's aim) goes before it.
+ * the secondary action; a crosshair shows it. A twin-stick's right stick (a
+ * gamepad's, the touch screen's) attacks with gestures instead (hero_stick.c:
+ * a circle slashes, a pull let go lunges the other way, drawn as an arrow
+ * while held); while it does, the pointer doesn't aim.
  */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +40,7 @@ struct HeroApp {
   bool aiming;                /* the pointer aims (it's over the view in a match) */
   uint32_t ticks;             /* steps since created (the backdrop's pan, seeds) */
   int view_w, view_h;         /* as last rendered (pointer hits) */
+  HeroStick stick;            /* the right stick's gestures */
 };
 
 static const char *const AI_NAMES[3] = { "Easy", "Normal", "Hard" };
@@ -69,10 +73,10 @@ void hero_app_destroy(HeroApp *a) {
 HeroScreen hero_app_screen(const HeroApp *a) { return a->game ? HERO_SCREEN_MATCH : HERO_SCREEN_SETUP; }
 uint32_t hero_app_match_steps(const HeroApp *a) { return a->game ? hero_game_steps(a->game) : 0; }
 bool hero_app_quit(const HeroApp *a) { return a->quit; }
-bool hero_app_local(const HeroApp *a, int *aim_x, int *aim_y, int *action, int *health) {
+bool hero_app_local(const HeroApp *a, int *aim_x, int *aim_y, int *action, int *health, int *x) {
   if (!a->game) return false;
   const HeroActor *me = &hero_game_sim(a->game)->actor[0];
-  *aim_x = me->aim_x; *aim_y = me->aim_y; *action = me->action; *health = me->health;
+  *aim_x = me->aim_x; *aim_y = me->aim_y; *action = me->action; *health = me->health; *x = me->x >> 8;
   return true;
 }
 void hero_app_audio_run(HeroApp *a, int samples) { hero_audio_run(a->as, samples); }
@@ -126,6 +130,7 @@ static void start_match(HeroApp *a) {
   HeroSettings s = a->set;
   s.seed = a->ticks * 2654435761u + 1;
   a->game = hero_game_create(a->as, &s);
+  hero_stick_reset(&a->stick);
 }
 
 static void activate(HeroApp *a, int row) {
@@ -181,7 +186,8 @@ void hero_app_step(HeroApp *a, const HeroAppInput *in) {
     HeroInput pin[HERO_PLAYERS];
     memset(pin, 0, sizeof pin);
     pin[0] = in->player;
-    a->aiming = in->pointer_on && !(in->player.buttons & HERO_IN_AIM);
+    hero_stick_step(&a->stick, in->stick_x, in->stick_y, &hero_game_sim(a->game)->actor[0], &pin[0]);
+    a->aiming = in->pointer_on && !(pin[0].buttons & HERO_IN_AIM) && !a->stick.held;
     if (a->aiming) {
       int hx, hy;
       hero_game_view_mid(a->game, &hx, &hy);
@@ -260,6 +266,25 @@ static void crosshair(uint32_t *fb, int w, int h, int stride, int x, int y, int 
   }
 }
 
+/* a pull of the right stick: an arrow from the hero the way he'll lunge or shoot */
+static void pull_arrow(uint32_t *fb, int w, int h, int stride, int x, int y, float dx, float dy, int sc) {
+  for (int pass = 0; pass < 2; pass++) {
+    uint32_t c = pass ? 0xF8D040 : 0x181010;
+    int e = pass ? 0 : 1;
+    for (int d = 14 * sc; d <= 34 * sc; d++) {
+      bool head = d > 27 * sc;
+      int half = head ? (34 * sc - d) / 2 : 0;      /* (the head narrows to its point) */
+      if (!head && (d / (3 * sc)) % 2) continue;    /* (a dashed shaft) */
+      for (int k = -half - e; k <= half + e; k++) {
+        int px = x + (int)lroundf(dx * (float)d - dy * (float)k), py = y + (int)lroundf(dy * (float)d + dx * (float)k);
+        for (int yy = -e; yy < sc + e; yy++)
+          for (int xx = -e; xx < sc + e; xx++)
+            if (px + xx >= 0 && py + yy >= 0 && px + xx < w && py + yy < h) fb[(py + yy) * stride + px + xx] = c;
+      }
+    }
+  }
+}
+
 void hero_app_render(HeroApp *a, uint32_t *fb, int w, int h, int stride) {
   a->view_w = w; a->view_h = h;
   if (a->game) {
@@ -270,6 +295,12 @@ void hero_app_render(HeroApp *a, uint32_t *fb, int w, int h, int stride) {
       hero_text_draw(a->as->gfx, fb, w, h, stride, w - 6 * sc - hero_text_width(a->as->gfx, t, sc), h - 14 * sc, t, sc, HERO_TEXT_DIM);
     }
     if (a->aiming) crosshair(fb, w, h, stride, a->last_px, a->last_py, sc);
+    float dx, dy;
+    if (hero_stick_pull(&a->stick, &dx, &dy)) {
+      int hx, hy;
+      hero_game_view_mid(a->game, &hx, &hy);
+      pull_arrow(fb, w, h, stride, hx, hy, dx, dy, sc);
+    }
     return;
   }
   render_setup(a, fb, w, h, stride);

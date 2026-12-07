@@ -17,7 +17,25 @@
 #include <string.h>
 #include "hero_internal.h"
 
-enum { BASE_LEVEL = 2, SETTLE = 60 };
+enum { BASE_LEVEL = 2, SETTLE = 60, PUFF_LIST = 0x16FA };
+
+/* the jump's look (the view only: none of it is in the simulation) */
+enum {
+  TRAIL = 12,                 /* positions kept */
+  GHOSTS = 4, GHOST_EVERY = 2,   /* the trail: copies 2, 4, 6, 8 steps behind */
+  PUFFS = 16, PUFF_FRAME_STEPS = 4,
+  SQUASH_STEPS = 9,
+};
+typedef struct {
+  bool was_ground, was_climb, seen;
+  int32_t last_vy;
+  uint8_t squash, squash_k;    /* steps left; strength out of 256 */
+  uint8_t head;                /* the trail: a ring of where he was */
+  struct { int16_t x, y; uint8_t air, facing; } at[TRAIL];
+} HeroFx;
+typedef struct { int16_t x, y; uint8_t t, on; } HeroPuff;
+
+static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 /* ---- assets ---- */
 
@@ -41,6 +59,7 @@ HeroAssets *hero_assets_load(const uint8_t *rom, size_t size, const char **why) 
   memcpy(as->pan[0], rom + base + 0x0FC1, 256);
   memcpy(as->pan[1], rom + base + 0x10C1, 256);
   hero_gfx_load_list(as->gfx, (uint16_t)(rom[base + 0x1263] | rom[base + 0x1264] << 8), &as->archer_draw);
+  hero_gfx_load_list(as->gfx, PUFF_LIST, &as->puff);
   /* the sound chip from now on runs on real time, the CPU never again */
   snes_set_audio_decoupled(as->snd, true);
   int16_t drop[512 * 2];
@@ -70,7 +89,9 @@ struct HeroGame {
   HeroAssets *as;
   HeroSettings set;
   HeroSim sim;
-  HeroDraw draws[HERO_ACTORS + HERO_SHOTS + HERO_ROLES];
+  HeroDraw draws[HERO_ACTORS * (1 + GHOSTS) + HERO_SHOTS + 2 * PUFFS + HERO_ROLES];
+  HeroFx fx[HERO_ACTORS];
+  HeroPuff puff[PUFFS];
   bool sound;
   /* the camera (not part of the simulation): eased toward the local hero,
    * looking ahead where he runs; it keeps to the height he last stood at
@@ -126,10 +147,45 @@ static void play_events(HeroGame *g) {
   hero_sound(g->as, e->sound, g->as->pan[right][(dx & 0xF0) | (dy >> 4)]);
 }
 
+/* the jump's look, from how the heroes moved this step: a puff where one
+ * left the ground jumping, where each was (the trail), a squash where one
+ * landed from a fall (stronger the faster) */
+static void fx_step(HeroGame *g) {
+  for (int i = 0; i < HERO_ACTORS; i++) {
+    const HeroActor *a = &g->sim.actor[i];
+    HeroFx *f = &g->fx[i];
+    if (a->kind != HERO_ACTOR_HERO) continue;
+    bool ground = a->on_ground && !a->dead, climb = a->climbing != 0;
+    if (f->seen) {
+      if (f->was_ground && !a->on_ground && a->jumping && a->vy < 0) {
+        for (int k = 0; k < PUFFS; k++)
+          if (!g->puff[k].on) { g->puff[k] = (HeroPuff){ (int16_t)hero_mid_x(a), (int16_t)((a->y >> 8) + 16), 0, 1 }; break; }
+      }
+      if (!f->was_ground && !f->was_climb && ground && !climb && f->last_vy > 2 * HERO_FIX) {
+        int k = (f->last_vy - 2 * HERO_FIX) * 256 / (4 * HERO_FIX);
+        f->squash_k = (uint8_t)clampi(96 + k, 96, 255);
+        f->squash = SQUASH_STEPS;
+      } else if (f->squash) f->squash--;
+    }
+    f->head = (uint8_t)((f->head + 1) % TRAIL);
+    f->at[f->head].x = (int16_t)(a->x >> 8);
+    f->at[f->head].y = (int16_t)(a->y >> 8);
+    f->at[f->head].air = !a->on_ground && !climb && !a->dead && a->action != HERO_ACT_LUNGE ? 1 : a->action == HERO_ACT_LUNGE ? 2 : 0;
+    f->at[f->head].facing = a->facing_right;
+    f->was_ground = ground;
+    f->was_climb = climb;
+    f->last_vy = a->vy;
+    f->seen = true;
+  }
+  for (int k = 0; k < PUFFS; k++)
+    if (g->puff[k].on && ++g->puff[k].t >= g->as->puff.frames * PUFF_FRAME_STEPS) g->puff[k].on = 0;
+}
+
 void hero_game_step(HeroGame *g, const HeroInput *in, int n) {
   hero_sim_step(&g->sim, &g->as->world, in, n);
   camera_step(g);
   play_events(g);
+  fx_step(g);
 }
 const HeroSim *hero_game_sim(const HeroGame *g) { return &g->sim; }
 uint32_t hero_game_steps(const HeroGame *g) { return g->sim.step; }
@@ -139,8 +195,6 @@ void hero_game_view_mid(const HeroGame *g, int *x, int *y) {
   *x = hero_mid_x(&g->sim.actor[0]) - g->view_x;
   *y = hero_mid_y(&g->sim.actor[0]) - g->view_y;
 }
-
-static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 enum { SLASH_STEPS = HERO_SLASH_STEPS, SLASH_HIT = HERO_SLASH_HIT, DIE_FRAME_STEPS = 10 };
 
@@ -159,7 +213,6 @@ static void actor_draw(HeroGame *g, const HeroActor *a, HeroDraw *d) {
   const HeroAnim *hurt = hero_gfx_anim(gfx, d->page, HERO_ANIM_HURT);
   const HeroAnim *fight = hero_gfx_anim(gfx, d->page, HERO_ANIM_FIGHT);
   const HeroAnim *climb = hero_gfx_anim(gfx, d->page, HERO_ANIM_CLIMB);
-  const HeroAnim *fall = hero_gfx_anim(gfx, d->page, HERO_ANIM_FALL);
   if (a->dead && die->frames) {
     int f = a->dead_time / DIE_FRAME_STEPS;
     d->anim = HERO_ANIM_DIE; d->frame = (uint16_t)(f < die->frames ? f : die->frames - 1);
@@ -177,11 +230,59 @@ static void actor_draw(HeroGame *g, const HeroActor *a, HeroDraw *d) {
     return;
   } else if (a->climbing && climb->frames) {
     d->anim = HERO_ANIM_CLIMB; d->frame = (uint16_t)(a->anim_frame % climb->frames);
-  } else if (!a->on_ground && !a->climbing && fall->frames) {
-    d->anim = HERO_ANIM_FALL; d->frame = 0;
   } else if (!a->on_ground) {
-    d->frame = 1;
+    d->frame = 0;                      /* in the air: standing (the trail and the landing's squash show the jump) */
   }
+  /* the landing's squash: flattened and a little wider, then back, a little past */
+  const HeroFx *f = &g->fx[a - g->sim.actor];
+  if (f->squash && !a->dead) {
+    static const int8_t curve[SQUASH_STEPS] = { 0, -4, 3, 10, 20, 34, 52, 74, 100 };   /* by steps left: the share of the squash (negative: stretched) */
+    int amt = curve[f->squash - 1] * f->squash_k / 100;   /* /256 of the full squash */
+    d->scale_y = (uint16_t)(256 - amt * 72 / 256);
+    d->scale_x = (uint16_t)(256 + amt * 36 / 256);
+  }
+}
+
+/* the trail: fainter copies of him standing where he was 2, 4, 6, 8 steps ago, while in the air */
+static int trail_draw(HeroGame *g, int i, HeroDraw *d) {
+  const HeroActor *a = &g->sim.actor[i];
+  const HeroFx *f = &g->fx[i];
+  if (a->kind != HERO_ACTOR_HERO || !f->seen) return 0;
+  static const uint8_t alpha[GHOSTS] = { 72, 52, 34, 18 };
+  int n = 0;
+  for (int k = GHOSTS; k >= 1; k--) {
+    const int idx = (f->head + TRAIL - k * GHOST_EVERY) % TRAIL;
+    if (!f->at[idx].air) continue;
+    HeroDraw *e = &d[n++];
+    memset(e, 0, sizeof *e);
+    e->x = f->at[idx].x; e->y = f->at[idx].y;
+    e->team = a->team; e->facing_right = f->at[idx].facing;
+    e->obj_attr = 0x2600; e->anim = HERO_ANIM_WALK; e->frame = 0;
+    e->page = a->role;
+    e->alpha = alpha[k - 1];
+    if (f->at[idx].air == 2) {         /* (a lunge: his thrust) */
+      const HeroAnim *fight = hero_gfx_anim(g->as->gfx, e->page, HERO_ANIM_FIGHT);
+      if (fight->frames) { e->anim = HERO_ANIM_FIGHT; e->frame = (uint16_t)(fight->frames - 1); }
+    }
+  }
+  return n;
+}
+
+/* a take-off's puff: the game's (8 x 8, growing over 4 frames) on each side
+ * of the feet, drifting out and a little up */
+static int puff_draw(HeroGame *g, const HeroPuff *p, HeroDraw *d) {
+  int out = p->t / 3, up = p->t / 6;
+  for (int side = 0; side < 2; side++) {
+    memset(&d[side], 0, sizeof d[side]);
+    d[side].x = side ? p->x + 1 + out : p->x - 9 - out;
+    d[side].y = p->y - 7 - up;
+    d[side].page = HERO_KING;
+    d[side].list = &g->as->puff;
+    d[side].facing_right = (uint8_t)side;
+    d[side].frame = (uint16_t)(p->t / PUFF_FRAME_STEPS);
+    d[side].obj_attr = 0x2400;         /* (the game's: palette 2, priority 2; the parts have their own) */
+  }
+  return 2;
 }
 
 /* an arrow's picture (00:E0-E5, 8 x 8, palette 4) by its direction: the
@@ -380,6 +481,9 @@ void hero_game_render_at(HeroGame *g, uint32_t *fb, int w, int h, int stride, in
   camy = h >= maph ? maph - h : clampi(camy, 0, maph - h);
   g->view_x = camx; g->view_y = camy;
   int n = 0;
+  for (int i = 0; i < HERO_ACTORS; i++) n += trail_draw(g, i, &g->draws[n]);   /* (the trails behind everything) */
+  for (int k = 0; k < PUFFS; k++)
+    if (g->puff[k].on && g->as->puff.frames) n += puff_draw(g, &g->puff[k], &g->draws[n]);
   for (int i = 0; i < HERO_SHOTS; i++)           /* (arrows behind the characters) */
     if (s->shot[i].kind) shot_draw(&s->shot[i], &g->draws[n++]);
   for (int i = HERO_ACTORS - 1; i >= 1; i--)   /* (the dead behind, the local player last: in front) */
