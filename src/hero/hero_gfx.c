@@ -41,6 +41,8 @@ struct HeroGfx {
   int health[HERO_PAGES], strength[HERO_PAGES];
   HeroPart parts[HERO_MAX_PARTS];
   int nparts;
+  uint8_t glyph_w[128];                  /* the font's widths (proportional spacing) */
+  uint32_t font_color[3][16];            /* per HeroTextStyle */
   uint32_t sky[256];                     /* the backdrop's colour per screen line (the game changes it by HDMA) */
   int sky_lines;
 };
@@ -193,6 +195,71 @@ static void sky_from_frame(HeroGfx *g) {
   g->sky_lines = H;
 }
 
+/* ---- the font ---- */
+
+static void font_setup(HeroGfx *g) {
+  if (!g->cap.has_font) return;
+  for (int ch = 0; ch < 128; ch++) {
+    int right = -1, left = 8;
+    for (int y = 0; y < 8; y++)
+      for (int x = 0; x < 8; x++)
+        if (g->cap.font[ch][y * 8 + x]) { if (x > right) right = x; if (x < left) left = x; }
+    g->glyph_w[ch] = (uint8_t)(right < 0 ? 4 : right + 2);   /* (glyphs start at the cell's left) */
+  }
+  for (int i = 0; i < 16; i++) {
+    uint32_t c = rgb(g->cap.font_pal[i]);
+    int r = c >> 16 & 255, gg = c >> 8 & 255, b = c & 255;
+    int l = (r * 77 + gg * 151 + b * 28) >> 8;
+    g->font_color[HERO_TEXT_NORMAL][i] = c;
+    int d = l * 5 / 8;
+    g->font_color[HERO_TEXT_DIM][i] = (uint32_t)(d << 16 | d << 8 | d);
+    int gr = l + 40 > 255 ? 255 : l + 40, ggo = l * 7 / 8 + 20, gb = l / 4;
+    g->font_color[HERO_TEXT_GOLD][i] = (uint32_t)(gr << 16 | (ggo > 255 ? 255 : ggo) << 8 | gb);
+  }
+}
+
+bool hero_gfx_has_font(const HeroGfx *g) { return g->cap.has_font; }
+
+int hero_text_width(const HeroGfx *g, const char *s, int scale) {
+  int n = 0;
+  for (; *s; s++) n += g->cap.has_font ? g->glyph_w[*s & 127] : 8;
+  return n * scale;
+}
+
+int hero_text_draw(const HeroGfx *g, uint32_t *fb, int w, int h, int stride, int x, int y,
+                   const char *s, int scale, HeroTextStyle style) {
+  const uint32_t *col = g->font_color[style];
+  for (; *s; s++) {
+    int ch = *s & 127;
+    if (!g->cap.has_font) { x += 8 * scale; continue; }
+    const uint8_t *gl = g->cap.font[ch];
+    for (int py = 0; py < 8 * scale; py++) {
+      int yy = y + py;
+      if (yy < 0 || yy >= h) continue;
+      uint32_t *row = fb + (size_t)yy * (size_t)stride;
+      for (int px = 0; px < 8 * scale; px++) {
+        int xx = x + px;
+        if (xx < 0 || xx >= w) continue;
+        uint8_t ci = gl[(py / scale) * 8 + px / scale];
+        if (ci) row[xx] = col[ci];
+      }
+    }
+    x += g->glyph_w[ch] * scale;
+  }
+  return x;
+}
+
+void hero_shade_rect(uint32_t *fb, int w, int h, int stride, int x, int y, int rw, int rh, int keep) {
+  int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y, x1 = x + rw > w ? w : x + rw, y1 = y + rh > h ? h : y + rh;
+  for (int yy = y0; yy < y1; yy++) {
+    uint32_t *row = fb + (size_t)yy * (size_t)stride;
+    for (int xx = x0; xx < x1; xx++) {
+      uint32_t c = row[xx];
+      row[xx] = (((c >> 16 & 255) * (uint32_t)keep >> 8) << 16) | (((c >> 8 & 255) * (uint32_t)keep >> 8) << 8) | ((c & 255) * (uint32_t)keep >> 8);
+    }
+  }
+}
+
 HeroGfx *hero_gfx_create(const uint8_t *rom, size_t size, const HeroCapture *cap) {
   if (size % 0x8000 == 512) { rom += 512; size -= 512; }   /* copier header */
   if (size < 0x80000) return NULL;
@@ -243,6 +310,7 @@ HeroGfx *hero_gfx_create(const uint8_t *rom, size_t size, const HeroCapture *cap
     g->strength[c] = rom16(g, 0x049EE2 + rec);
   }
   sky_from_frame(g);
+  font_setup(g);
   return g;
 }
 

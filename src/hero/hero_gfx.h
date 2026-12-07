@@ -101,6 +101,24 @@ void hero_gfx_render_sprites(HeroGfx *g, uint32_t *fb, int w, int h, int stride,
  * of `from` with its blues turned red: the right team's tent */
 void hero_gfx_bg_team_palette(HeroGfx *g, int from, int to);
 
+/* ---- text, in the game's font (from the main menu; hero_assets.h) ---- */
+
+typedef enum {
+  HERO_TEXT_NORMAL,          /* the game's colours */
+  HERO_TEXT_DIM,             /* greyed: not selected */
+  HERO_TEXT_GOLD,            /* highlighted: the selected item */
+} HeroTextStyle;
+
+bool hero_gfx_has_font(const HeroGfx *g);
+/* a line's width in pixels at `scale` (the font is proportional) */
+int hero_text_width(const HeroGfx *g, const char *s, int scale);
+/* draw `s` with its top-left at (x, y), each font pixel `scale` x `scale`;
+ * returns the x after it */
+int hero_text_draw(const HeroGfx *g, uint32_t *fb, int w, int h, int stride, int x, int y,
+                   const char *s, int scale, HeroTextStyle style);
+/* darken a rectangle (panels behind text); `keep` 0-256 of the colour kept */
+void hero_shade_rect(uint32_t *fb, int w, int h, int stride, int x, int y, int rw, int rh, int keep);
+
 /* the captured map (256 x 64 words) and tile attributes (a word per tile number) */
 const uint16_t *hero_gfx_map(const HeroGfx *g);
 uint16_t hero_gfx_tile_attr(const HeroGfx *g, uint16_t tile_word);

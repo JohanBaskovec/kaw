@@ -1,12 +1,19 @@
 /*
- * Hero mode (docs/MODES.md): the engine's public API, for the front ends and
- * tools. Everything else in src/hero is the engine's own.
+ * Hero mode (docs/MODES.md): a game of its own on a new engine, made from
+ * King Arthur's World's graphics and sounds. The front ends see only this.
  *
- * A game is made from the user's ROM (the base level is loaded once on our
- * core, its graphics and sound machine kept, the rest thrown away), then
- * advances one step at a time (60 a second) from the players' inputs: no
- * threads, no clock of its own (rules 3 and 4). The same inputs always give
- * the same game (hero_game_hash), which online play will rely on.
+ * Everything comes from the user's ROM at run time: the assets are loaded
+ * once (our core boots the game headless into its main menu and level 2,
+ * copies what the game decoded, and keeps only its sound chip running).
+ * Then the game advances one step at a time (60 a second) from the
+ * players' inputs: no threads, no clock of its own (rules 3 and 4). The same
+ * inputs always give the same match (hero_game_hash), which online play
+ * will rely on.
+ *
+ * Two levels:
+ * - HeroApp: the whole game as the front end runs it (its set-up screen,
+ *   matches, back to the set-up screen);
+ * - HeroAssets + HeroGame: one match, for tools and tests.
  */
 #ifndef HERO_H
 #define HERO_H
@@ -19,6 +26,7 @@ enum {
   HERO_TEAM_MAX = 8,          /* players a team */
   HERO_PLAYERS = 2 * HERO_TEAM_MAX,
   HERO_STEP_RATE = 60,        /* steps a second */
+  HERO_AUDIO_RATE = 32000,    /* sound: stereo, 16-bit */
 };
 
 /* a player's buttons for one step */
@@ -44,24 +52,53 @@ typedef struct {
   uint32_t seed;
 } HeroSettings;
 
+/* ---- the game, as a front end runs it ---- */
+
+/* menu keys (held; the app sees the presses) */
+enum {
+  HERO_MENU_UP = 1 << 0, HERO_MENU_DOWN = 1 << 1, HERO_MENU_LEFT = 1 << 2, HERO_MENU_RIGHT = 1 << 3,
+  HERO_MENU_OK = 1 << 4,      /* Enter, Space, a gamepad's A or Start */
+  HERO_MENU_BACK = 1 << 5,    /* Esc, a gamepad's B or Back: out of a match, or quit from the set-up screen */
+};
+typedef struct {
+  HeroInput player;           /* the local player in a match */
+  uint8_t menu;               /* HERO_MENU_*, held */
+  bool pointer_on;            /* the mouse or a finger over the view ... */
+  int16_t pointer_x, pointer_y;   /* ... here, in the view's pixels (as last rendered) */
+  bool pointer_down;          /* its button held / finger down */
+} HeroAppInput;
+
+typedef enum { HERO_SCREEN_SETUP, HERO_SCREEN_MATCH } HeroScreen;
+
+typedef struct HeroApp HeroApp;
+/* NULL and `*why` set if the ROM can't be used; `can_quit`: the set-up
+ * screen offers Quit (desktop; the web page has its own way back) */
+HeroApp *hero_app_create(const uint8_t *rom, size_t size, bool can_quit, const char **why);
+void hero_app_destroy(HeroApp *a);
+void hero_app_step(HeroApp *a, const HeroAppInput *in);   /* 60 a second */
+void hero_app_render(HeroApp *a, uint32_t *fb, int w, int h, int stride);   /* w x h game pixels, XRGB8888 */
+HeroScreen hero_app_screen(const HeroApp *a);
+uint32_t hero_app_match_steps(const HeroApp *a);  /* steps of the match on (tests) */
+bool hero_app_quit(const HeroApp *a);              /* Quit was chosen */
+void hero_app_audio_run(HeroApp *a, int samples);  /* the sound chip on real time (32 kHz samples) */
+int hero_app_audio_read(HeroApp *a, int16_t *out, int max_frames);   /* interleaved stereo */
+
+/* ---- one match (tools, tests) ---- */
+
+typedef struct HeroAssets HeroAssets;
+HeroAssets *hero_assets_load(const uint8_t *rom, size_t size, const char **why);
+void hero_assets_free(HeroAssets *as);
+void hero_audio_run(HeroAssets *as, int samples);
+int hero_audio_read(HeroAssets *as, int16_t *out, int max_frames);
+
 typedef struct HeroGame HeroGame;
-
-/* `rom`: the user's ROM; NULL and `*why` set if it can't be used */
-HeroGame *hero_game_create(const uint8_t *rom, size_t size, const HeroSettings *set, const char **why);
+HeroGame *hero_game_create(HeroAssets *as, const HeroSettings *set);
 void hero_game_destroy(HeroGame *g);
-
 /* one step; `in[i]` is player i's input (the local player is 0), `n` of them */
 void hero_game_step(HeroGame *g, const HeroInput *in, int n);
 uint32_t hero_game_steps(const HeroGame *g);
 uint64_t hero_game_hash(const HeroGame *g);      /* the simulation's whole state */
-
-/* the view of the local player, w x h game pixels (XRGB8888, `stride`
- * pixels a row); a game pixel is square here, the front end scales it */
+/* the view of the local player, w x h game pixels (a game pixel is square) */
 void hero_game_render(HeroGame *g, uint32_t *fb, int w, int h, int stride);
-
-/* sound: the front end runs the sound chip on real time (32 kHz samples)
- * and reads what it made (interleaved stereo) */
-void hero_game_audio_run(HeroGame *g, int samples);
-int hero_game_audio_read(HeroGame *g, int16_t *out, int max_frames);
 
 #endif

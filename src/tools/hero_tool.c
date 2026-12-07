@@ -79,6 +79,25 @@ int main(int argc, char **argv) {
     printf("%s", txt);
     return 0;
   }
+  if (!strcmp(argv[2], "font") && argc >= 4) {
+    /* font OUT.png: the game's font as captured from the main menu (ASCII 32-127) */
+    static HeroCapture cap;
+    const char *why;
+    if (!hero_capture(rom, size, 2, 60, &cap, NULL, &why)) { fprintf(stderr, "capture: %s\n", why); return 1; }
+    printf("font %s (at frame %d)\n", cap.has_font ? "captured" : "missing", cap.at_frame);
+    static uint32_t fb[16 * 9 * 6 * 9];
+    int w = 16 * 9, h = 6 * 9;
+    for (int i = 0; i < w * h; i++) fb[i] = 0x202830;
+    for (int ch = 32; ch < 128; ch++)
+      for (int y = 0; y < 8; y++)
+        for (int x = 0; x < 8; x++) {
+          int ci = cap.font[ch][y * 8 + x];
+          uint16_t c = cap.font_pal[ci];
+          uint32_t rgbv = (uint32_t)((c & 31) << 19 | ((c >> 5) & 31) << 11 | ((c >> 10) & 31) << 3);
+          if (ci) fb[((ch - 32) / 16 * 9 + y) * w + (ch - 32) % 16 * 9 + x] = rgbv;
+        }
+    return png_write_xrgb(argv[3], fb, w, h) ? 1 : 0;
+  }
   if (!strcmp(argv[2], "sheet") && argc >= 5) {
     static HeroCapture cap;
     const char *why;
@@ -221,8 +240,10 @@ int main(int argc, char **argv) {
       }
     }
     const char *why;
-    HeroGame *g = hero_game_create(rom, size, &set, &why);
-    if (!g) { fprintf(stderr, "play: %s\n", why); return 1; }
+    HeroAssets *as = hero_assets_load(rom, size, &why);
+    if (!as) { fprintf(stderr, "play: %s\n", why); return 1; }
+    HeroGame *g = hero_game_create(as, &set);
+    if (!g) { fprintf(stderr, "play: the base level's map isn't as expected\n"); return 1; }
     HeroInput in[HERO_PLAYERS];
     memset(in, 0, sizeof in);
     for (int st = 0; st < steps; st++) {
@@ -237,9 +258,9 @@ int main(int argc, char **argv) {
     double sum = 0;
     int16_t abuf[1024 * 2];
     for (long done = 0; done < samples; done += 512) {
-      hero_game_audio_run(g, 512);
+      hero_audio_run(as, 512);
       int k;
-      while ((k = hero_game_audio_read(g, abuf, 1024)) > 0) {
+      while ((k = hero_audio_read(as, abuf, 1024)) > 0) {
         for (int i = 0; i < k * 2; i++) sum += (double)abuf[i] * abuf[i];
         got += k;
       }
@@ -250,6 +271,7 @@ int main(int argc, char **argv) {
     if (png_write_xrgb(argv[4], fb, w, h)) { fprintf(stderr, "can't write %s\n", argv[4]); return 1; }
     free(fb);
     hero_game_destroy(g);
+    hero_assets_free(as);
     return 0;
   }
   fprintf(stderr, "unknown command\n");

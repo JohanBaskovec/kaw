@@ -79,6 +79,7 @@ add_library(kaw_hero STATIC
   src/hero/hero_gfx.c
   src/hero/hero_sim.c
   src/hero/hero_game.c
+  src/hero/hero_app.c
 )
 target_include_directories(kaw_hero PUBLIC src/hero)
 target_link_libraries(kaw_hero PUBLIC kaw_game kaw_core)
