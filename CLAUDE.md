@@ -204,6 +204,7 @@ updating, passwords (no save RAM), compression format, level map format.
 - `docs/SANDBOX.md`: debugging sandbox (no enemies, flat ground, spawning, troops), objects, map format
 - `docs/EDITOR.md`: level editor: what a level is made of, the level file, playing custom levels, plan
 - `docs/PATHFINDING.md`: pathfinding design: how units walk, climb, fall and die; hazards, bridges; the plan
+- `docs/MODES.md`: new game modes (hero mode: one character per player, two teams, kill the king; coop, 1v1 later): design, findings, plan
 - `docs/EXPLORE.md`: `kaw-explore`, the coverage-guided explorer: how it works, input files, checking finds in verify mode
 
 Keep these docs updated as facts are verified or decisions change.
