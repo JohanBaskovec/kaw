@@ -143,6 +143,7 @@ typedef struct {
   SDL_FRect hero_dst;              /* where the view is in the window (output pixels) */
   int hero_ptr_x, hero_ptr_y;      /* the pointer in the view's pixels */
   bool hero_ptr_on, hero_ptr_down, hero_ptr_clicked;
+  bool hero_ptr_right, hero_ptr_rclicked;   /* the right button (a match: the secondary action) */
   uint8_t hero_menu_latch;         /* menu keys pressed since the last step (a tap shorter than a step) */
   uint16_t hero_btn_latch;         /* the same for the hero's buttons */
 } App;
@@ -1068,11 +1069,16 @@ static uint8_t hero_key_menu(SDL_Scancode sc) {
 /* the hero's buttons: arrows or A / D run; W or the up arrow jump and climb
  * (they send up and jump: the simulation climbs where there's a ladder),
  * S or down climbs down (down + jump drops through a plank); Space or the
- * joypad's B jumps. A gamepad's d-pad and stick only send up: pushing the
- * stick never jumps. */
+ * joypad's B (Z) jumps; J attacks, K is the secondary action (the mouse's
+ * buttons do the same, aimed: hero_app.c). A gamepad: the d-pad and left
+ * stick run and climb (they never jump), the south button jumps, the right
+ * trigger or west button attacks, the left trigger or east button is the
+ * secondary action, the north button (or E) opens the role wheel, the right
+ * stick aims. (The keyboard's joypad keys don't
+ * attack: its Y is the A key, which runs.) */
 static HeroInput hero_input(void) {
   HeroInput in = { 0, 0, 0 };
-  uint16_t kb = keyboard_buttons(), p = kb | gamepad_buttons() | app.touch_buttons;
+  uint16_t kb = keyboard_buttons(), pad = gamepad_buttons() | app.touch_buttons, p = kb | pad;
   const bool *k = SDL_GetKeyboardState(NULL);
   if ((p & SNES_PAD_LEFT) || k[SDL_SCANCODE_A]) in.buttons |= HERO_IN_LEFT;
   if ((p & SNES_PAD_RIGHT) || k[SDL_SCANCODE_D]) in.buttons |= HERO_IN_RIGHT;
@@ -1080,8 +1086,19 @@ static HeroInput hero_input(void) {
   if (p & SNES_PAD_UP) in.buttons |= HERO_IN_UP;
   if ((p & SNES_PAD_DOWN) || k[SDL_SCANCODE_S]) in.buttons |= HERO_IN_DOWN;
   if ((p & SNES_PAD_B) || k[SDL_SCANCODE_SPACE]) in.buttons |= HERO_IN_JUMP;
-  if (p & SNES_PAD_Y) in.buttons |= HERO_IN_ATTACK;
-  if (p & SNES_PAD_A) in.buttons |= HERO_IN_SPECIAL;
+  if ((pad & SNES_PAD_Y) || k[SDL_SCANCODE_J]) in.buttons |= HERO_IN_ATTACK;
+  if ((pad & SNES_PAD_A) || k[SDL_SCANCODE_K]) in.buttons |= HERO_IN_SPECIAL;
+  if ((pad & SNES_PAD_X) || k[SDL_SCANCODE_E]) in.buttons |= HERO_IN_WHEEL;
+  if (app.pad) {
+    if (SDL_GetGamepadAxis(app.pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 12000) in.buttons |= HERO_IN_ATTACK;
+    if (SDL_GetGamepadAxis(app.pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 12000) in.buttons |= HERO_IN_SPECIAL;
+    int ax = SDL_GetGamepadAxis(app.pad, SDL_GAMEPAD_AXIS_RIGHTX), ay = SDL_GetGamepadAxis(app.pad, SDL_GAMEPAD_AXIS_RIGHTY);
+    if ((long)ax * ax + (long)ay * ay > 9000L * 9000L) {   /* (a dead zone) */
+      in.aim_x = (int16_t)(ax / 256);
+      in.aim_y = (int16_t)(ay / 256);
+      in.buttons |= HERO_IN_AIM;
+    }
+  }
   in.buttons |= app.hero_btn_latch;
   return in;
 }
@@ -1127,7 +1144,8 @@ static bool hero_iterate(void) {
     in.pointer_x = (int16_t)app.hero_ptr_x;
     in.pointer_y = (int16_t)app.hero_ptr_y;
     in.pointer_down = app.hero_ptr_down || app.hero_ptr_clicked;
-    app.hero_ptr_clicked = false;               /* (a click shorter than a step still counts) */
+    in.pointer_right = app.hero_ptr_right || app.hero_ptr_rclicked;
+    app.hero_ptr_clicked = app.hero_ptr_rclicked = false;   /* (a click shorter than a step still counts) */
     app.hero_menu_latch = 0;
     app.hero_btn_latch = 0;
     hero_app_step(app.hero, &in);
@@ -1164,6 +1182,12 @@ static void hero_pointer(float wx, float wy) {
 #endif
 
 static void hero_draw(void) {
+#ifndef __EMSCRIPTEN__
+  {                                    /* the crosshair stands in for the system cursor in a match */
+    bool hide = app.hero_ptr_on && hero_app_screen(app.hero) == HERO_SCREEN_MATCH;
+    if (hide != !SDL_CursorVisible()) { if (hide) SDL_HideCursor(); else SDL_ShowCursor(); }
+  }
+#endif
   int w, h;
   SDL_GetRenderOutputSize(app.renderer, &w, &h);
   if (w <= 0 || h <= 0) return;
@@ -1202,6 +1226,9 @@ static void hero_event(const SDL_Event *e) {
     app.hero_menu_latch |= hero_key_menu(e->key.scancode);
     if (e->key.scancode == SDL_SCANCODE_SPACE) app.hero_btn_latch |= HERO_IN_JUMP;
     if (e->key.scancode == SDL_SCANCODE_W || e->key.scancode == SDL_SCANCODE_UP) app.hero_btn_latch |= HERO_IN_UP | HERO_IN_JUMP;
+    if (e->key.scancode == SDL_SCANCODE_J) app.hero_btn_latch |= HERO_IN_ATTACK;
+    if (e->key.scancode == SDL_SCANCODE_K) app.hero_btn_latch |= HERO_IN_SPECIAL;
+    if (e->key.scancode == SDL_SCANCODE_E) app.hero_btn_latch |= HERO_IN_WHEEL;
     if (e->key.scancode == SDL_SCANCODE_EQUALS || e->key.scancode == SDL_SCANCODE_KP_PLUS) zoom_by(1.25f);
     if (e->key.scancode == SDL_SCANCODE_MINUS || e->key.scancode == SDL_SCANCODE_KP_MINUS) zoom_by(0.8f);
     if (e->key.scancode == SDL_SCANCODE_0 || e->key.scancode == SDL_SCANCODE_KP_0) app.zoom_target = 1.0f;
@@ -1216,13 +1243,15 @@ static void hero_event(const SDL_Event *e) {
   case SDL_EVENT_MOUSE_BUTTON_DOWN:
     hero_pointer(e->button.x, e->button.y);
     if (e->button.button == SDL_BUTTON_LEFT) app.hero_ptr_down = app.hero_ptr_clicked = true;
+    if (e->button.button == SDL_BUTTON_RIGHT) app.hero_ptr_right = app.hero_ptr_rclicked = true;
     break;
   case SDL_EVENT_MOUSE_BUTTON_UP:
     hero_pointer(e->button.x, e->button.y);
     if (e->button.button == SDL_BUTTON_LEFT) app.hero_ptr_down = false;
+    if (e->button.button == SDL_BUTTON_RIGHT) app.hero_ptr_right = false;
     break;
   case SDL_EVENT_WINDOW_MOUSE_LEAVE:
-    app.hero_ptr_on = app.hero_ptr_down = false;
+    app.hero_ptr_on = app.hero_ptr_down = app.hero_ptr_right = false;
     break;
 #endif
   default: break;
@@ -1232,13 +1261,22 @@ static void hero_event(const SDL_Event *e) {
 #ifdef __EMSCRIPTEN__
 EMSCRIPTEN_KEEPALIVE int kaw_web_hero_screen(void) { return app.hero ? (int)hero_app_screen(app.hero) : -1; }   /* tests */
 EMSCRIPTEN_KEEPALIVE int kaw_web_hero_steps(void) { return app.hero && hero_app_screen(app.hero) == HERO_SCREEN_MATCH ? (int)hero_app_match_steps(app.hero) : -1; }
-/* the pointer over the canvas (canvas pixels): state 0 moved, 1 pressed, 2 released, 3 gone (a finger lifted off) */
+/* the local hero (tests): k = 0 his aim's x, 1 its y (256 long), 2 his action (1 slashing), 3 his health; -9999 out of a match */
+EMSCRIPTEN_KEEPALIVE int kaw_web_hero_local(int k) {
+  int v[4];
+  if (!app.hero || !hero_app_local(app.hero, &v[0], &v[1], &v[2], &v[3]) || k < 0 || k > 3) return -9999;
+  return v[k];
+}
+/* the pointer over the canvas (canvas pixels): state 0 moved, 1 pressed, 2 released, 3 gone (a finger lifted off),
+ * 4 the right button pressed, 5 released */
 EMSCRIPTEN_KEEPALIVE void kaw_web_hero_pointer(int x, int y, int state) {
   if (!app.hero) return;
   hero_pointer_at((float)x, (float)y);
   if (state == 1) app.hero_ptr_down = app.hero_ptr_clicked = true;
-  if (state >= 2) app.hero_ptr_down = false;
-  if (state == 3) app.hero_ptr_on = false;
+  if (state == 2 || state == 3) app.hero_ptr_down = false;
+  if (state == 3) app.hero_ptr_on = app.hero_ptr_right = false;
+  if (state == 4) app.hero_ptr_right = app.hero_ptr_rclicked = true;
+  if (state == 5) app.hero_ptr_right = false;
 }
 /* the game to run, before starting: 0 the enhanced game, 1 faithful, 2 hero mode */
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_mode(int m) { if (!app.running && !app.hero) { app.faithful = m == 1; app.hero_mode = m == 2; } }

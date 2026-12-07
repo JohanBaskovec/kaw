@@ -9,6 +9,11 @@
  * right change its value, OK starts; the pointer selects the line it's
  * over, and a click on a value's left half lowers it, on its right half
  * raises it.
+ *
+ * In a match the pointer aims: the local hero's aim is the pointer's place
+ * from his middle (as last drawn), its button attacks, the right button is
+ * the secondary action; a crosshair shows it. A gamepad's right stick (the
+ * front end's aim) goes before it.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +34,7 @@ struct HeroApp {
   bool was_down;              /* the pointer's button last step */
   int down_row;               /* the line the pointer went down on */
   int16_t last_px, last_py;
+  bool aiming;                /* the pointer aims (it's over the view in a match) */
   uint32_t ticks;             /* steps since created (the backdrop's pan, seeds) */
   int view_w, view_h;         /* as last rendered (pointer hits) */
 };
@@ -48,6 +54,7 @@ HeroApp *hero_app_create(const uint8_t *rom, size_t size, bool can_quit, const c
   HeroSettings demo = { HERO_TEAM_MAX, 0, 1, 7 };
   a->backdrop = hero_game_create(a->as, &demo);
   if (!a->backdrop) { *why = "the base level's map isn't as expected"; hero_assets_free(a->as); free(a); return NULL; }
+  hero_game_set_sound(a->backdrop, false);
   return a;
 }
 
@@ -62,6 +69,12 @@ void hero_app_destroy(HeroApp *a) {
 HeroScreen hero_app_screen(const HeroApp *a) { return a->game ? HERO_SCREEN_MATCH : HERO_SCREEN_SETUP; }
 uint32_t hero_app_match_steps(const HeroApp *a) { return a->game ? hero_game_steps(a->game) : 0; }
 bool hero_app_quit(const HeroApp *a) { return a->quit; }
+bool hero_app_local(const HeroApp *a, int *aim_x, int *aim_y, int *action, int *health) {
+  if (!a->game) return false;
+  const HeroActor *me = &hero_game_sim(a->game)->actor[0];
+  *aim_x = me->aim_x; *aim_y = me->aim_y; *action = me->action; *health = me->health;
+  return true;
+}
 void hero_app_audio_run(HeroApp *a, int samples) { hero_audio_run(a->as, samples); }
 int hero_app_audio_read(HeroApp *a, int16_t *out, int max_frames) { return hero_audio_read(a->as, out, max_frames); }
 
@@ -156,15 +169,29 @@ void hero_app_step(HeroApp *a, const HeroAppInput *in) {
   a->held = in->menu;
   a->ticks++;
   if (a->game) {
-    if (press & HERO_MENU_BACK) {
+    bool click = in->pointer_on && in->pointer_down && !a->was_down;
+    bool over = hero_game_sim(a->game)->winner && hero_game_sim(a->game)->over_steps > HERO_STEP_RATE;
+    a->was_down = in->pointer_on && in->pointer_down;
+    if ((press & HERO_MENU_BACK) || (over && (click || (press & HERO_MENU_OK)))) {
       hero_game_destroy(a->game);
       a->game = NULL;
-      a->was_down = in->pointer_on && in->pointer_down;   /* (no click carried over) */
+      a->aiming = false;
       return;
     }
     HeroInput pin[HERO_PLAYERS];
     memset(pin, 0, sizeof pin);
     pin[0] = in->player;
+    a->aiming = in->pointer_on && !(in->player.buttons & HERO_IN_AIM);
+    if (a->aiming) {
+      int hx, hy;
+      hero_game_view_mid(a->game, &hx, &hy);
+      pin[0].aim_x = (int16_t)(in->pointer_x - hx);
+      pin[0].aim_y = (int16_t)(in->pointer_y - hy);
+      pin[0].buttons |= HERO_IN_AIM;
+      if (in->pointer_down) pin[0].buttons |= HERO_IN_ATTACK;
+      if (in->pointer_right) pin[0].buttons |= HERO_IN_SPECIAL;
+    }
+    a->last_px = in->pointer_x; a->last_py = in->pointer_y;
     hero_game_step(a->game, pin, HERO_PLAYERS);
     return;
   }
@@ -215,14 +242,34 @@ static void render_setup(HeroApp *a, uint32_t *fb, int w, int h, int stride) {
   }
 }
 
+/* the aim's crosshair: a ring of four ticks around a dot, with a dark edge */
+static void crosshair(uint32_t *fb, int w, int h, int stride, int x, int y, int sc) {
+  static const int8_t ticks[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+  for (int pass = 0; pass < 2; pass++) {
+    uint32_t c = pass ? 0xF8F0D0 : 0x181010;
+    int e = pass ? 0 : 1;               /* the edge: a pixel wider all round */
+    for (int t = 0; t < 4; t++)
+      for (int d = (3 - e) * sc; d <= (6 + e) * sc; d++)
+        for (int k = -e * sc; k < (1 + e) * sc; k++) {
+          int px = x + ticks[t][0] * d + (ticks[t][0] ? 0 : k), py = y + ticks[t][1] * d + (ticks[t][1] ? 0 : k);
+          if (px >= 0 && py >= 0 && px < w && py < h) fb[py * stride + px] = c;
+        }
+    for (int yy = -e; yy < sc + e; yy++)
+      for (int xx = -e; xx < sc + e; xx++)
+        if (x + xx >= 0 && y + yy >= 0 && x + xx < w && y + yy < h) fb[(y + yy) * stride + x + xx] = c;
+  }
+}
+
 void hero_app_render(HeroApp *a, uint32_t *fb, int w, int h, int stride) {
   a->view_w = w; a->view_h = h;
   if (a->game) {
     hero_game_render(a->game, fb, w, h, stride);
+    int sc = scale_for(w, h);
     if (hero_game_steps(a->game) < 4 * HERO_STEP_RATE) {   /* how to get out, for the first seconds */
-      int sc = scale_for(w, h);
-      hero_text_draw(a->as->gfx, fb, w, h, stride, 6 * sc, 6 * sc, "Esc: back", sc, HERO_TEXT_DIM);
+      const char *t = "Esc to go back";
+      hero_text_draw(a->as->gfx, fb, w, h, stride, w - 6 * sc - hero_text_width(a->as->gfx, t, sc), h - 14 * sc, t, sc, HERO_TEXT_DIM);
     }
+    if (a->aiming) crosshair(fb, w, h, stride, a->last_px, a->last_py, sc);
     return;
   }
   render_setup(a, fb, w, h, stride);

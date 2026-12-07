@@ -249,7 +249,7 @@
           <kbd>Space</kbd> back to the selected unit · <kbd>Esc</kbd> pause · the status bar works as with the SNES Mouse</li>
         <li><b>Touch</b> (phones and tablets, Input in the toolbar): tap selects (units, the tent, the status bar) ·
           long press walks the selected unit there · drag (one or two fingers) scrolls · pinch zooms</li>
-        <li><b>Hero mode</b> (chosen before starting): arrows and <kbd>Enter</kbd> or the mouse on its set-up screen; in a match <kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd>/<kbd>D</kbd> run, <kbd>W</kbd>/<kbd>↑</kbd> or <kbd>Space</kbd> jump (hold for higher), <kbd>W</kbd>/<kbd>S</kbd> climb ladders, <kbd>S</kbd> + <kbd>Space</kbd> drops through a plank, <kbd>Esc</kbd> goes back to the set-up screen. An early version: the other players stand at their tents for now.</li>
+        <li><b>Hero mode</b> (chosen before starting): arrows and <kbd>Enter</kbd> or the mouse on its set-up screen; in a match <kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd>/<kbd>D</kbd> run, <kbd>W</kbd>/<kbd>↑</kbd> or <kbd>Space</kbd> jump (hold for higher), <kbd>W</kbd>/<kbd>S</kbd> climb ladders, <kbd>S</kbd> + <kbd>Space</kbd> drops through a plank, the mouse aims, its left button strikes (the archer: hold to draw, let go to shoot) and its right button is the second action (the knight's lunge, the archer's volley; or <kbd>J</kbd> and <kbd>K</kbd>, toward where you face), <kbd>E</kbd> at your tent or while dead opens the role wheel (the mouse or <kbd>←</kbd><kbd>→</kbd> pick, a click or <kbd>Space</kbd> takes it), <kbd>Esc</kbd> goes back to the set-up screen. Kill the other team's king to win. An early version: the other players stand at their tents for now.</li>
         <li>Gamepads work too. On touchscreens, on-screen buttons appear.</li>
       </ul>
     </div>
@@ -415,9 +415,18 @@
     Module._kaw_web_hero_pointer(Math.round((e.clientX - r.left) * canvas.width / Math.max(1, r.width)),
                                  Math.round((e.clientY - r.top) * canvas.height / Math.max(1, r.height)), state);
   }
-  canvas.addEventListener("pointerdown", (e) => { if (heroOn() && e.button === 0) { e.preventDefault(); canvas.focus(); heroPointer(e, 1); } });
-  window.addEventListener("pointermove", (e) => heroPointer(e, 0));
-  window.addEventListener("pointerup", (e) => { if (e.button === 0) heroPointer(e, 2); });
+  // (in a match the pointer aims: the left button attacks, the right one is
+  // the secondary action; the game draws a crosshair instead of the cursor)
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!heroOn() || (e.button !== 0 && e.button !== 2)) return;
+    e.preventDefault(); canvas.focus(); heroPointer(e, e.button === 0 ? 1 : 4);
+  });
+  window.addEventListener("pointermove", (e) => {
+    heroPointer(e, 0);
+    if (gameReady && heroOn()) canvas.style.cursor = Module._kaw_web_hero_screen() === 1 ? "none" : "";
+  });
+  window.addEventListener("pointerup", (e) => { if (e.button === 0) heroPointer(e, 2); else if (e.button === 2) heroPointer(e, 5); });
+  canvas.addEventListener("contextmenu", (e) => { if (heroOn()) e.preventDefault(); });
   canvas.addEventListener("pointerleave", (e) => { if (e.pointerType === "touch") heroPointer(e, 3); });
 
   // ---- the SNES Mouse: a click on the game captures the pointer (pointer

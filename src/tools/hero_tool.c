@@ -289,14 +289,18 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (!strcmp(argv[2], "play") && argc >= 5) {
-    /* play STEPS OUT.png [-w W] [-h H] [-t TEAM] [-n SIZE] [-i STEP:KEYS]...:
-     * a match run headless, the local player's buttons held from each STEP
-     * (letters L R U D J A S, - for none); prints the state's hash every 60
-     * steps and at the end, saves the last view */
+    /* play STEPS OUT.png [-w W] [-h H] [-t TEAM] [-n SIZE] [-v N]
+     * [-i STEP:KEYS]... [-a STEP:X,Y]...: a match run headless, the local
+     * player's buttons held from each STEP (letters L R U D J, A attack, S
+     * secondary, E role wheel, W = up and jump, - for none), aiming from each STEP at X,Y from his middle
+     * (-a STEP:- for no aim: his facing side); prints the state's hash every
+     * 60 steps and at the end, with -v N the local hero every N steps and
+     * the sounds, saves the last view */
     int steps = atoi(argv[3]), w = 400, h = 224;
     HeroSettings set = { 8, 0, 1, 1 };
     struct { int at; uint16_t b; } script[256];
-    int ns = 0, verbose = 0;
+    struct { int at; bool on; int16_t x, y; } aims[64];
+    int ns = 0, na = 0, verbose = 0;
     for (int i = 5; i + 1 < argc; i += 2) {
       if (!strcmp(argv[i], "-w")) w = atoi(argv[i + 1]);
       else if (!strcmp(argv[i], "-h")) h = atoi(argv[i + 1]);
@@ -309,8 +313,17 @@ int main(int argc, char **argv) {
         uint16_t b = 0;
         for (const char *k = c + 1; *k; k++)
           b |= *k == 'W' ? HERO_IN_UP | HERO_IN_JUMP : *k == 'L' ? HERO_IN_LEFT : *k == 'R' ? HERO_IN_RIGHT : *k == 'U' ? HERO_IN_UP : *k == 'D' ? HERO_IN_DOWN :
-               *k == 'J' ? HERO_IN_JUMP : *k == 'A' ? HERO_IN_ATTACK : *k == 'S' ? HERO_IN_SPECIAL : 0;
+               *k == 'J' ? HERO_IN_JUMP : *k == 'A' ? HERO_IN_ATTACK : *k == 'S' ? HERO_IN_SPECIAL : *k == 'E' ? HERO_IN_WHEEL : 0;
         script[ns].at = atoi(argv[i + 1]); script[ns].b = b; ns++;
+      } else if (!strcmp(argv[i], "-a") && na < 64) {
+        const char *c = strchr(argv[i + 1], ':');
+        if (!c) continue;
+        aims[na].at = atoi(argv[i + 1]);
+        aims[na].on = strcmp(c + 1, "-") != 0;
+        aims[na].x = (int16_t)atoi(c + 1);
+        const char *comma = strchr(c, ',');
+        aims[na].y = (int16_t)(comma ? atoi(comma + 1) : 0);
+        na++;
       }
     }
     const char *why;
@@ -320,17 +333,29 @@ int main(int argc, char **argv) {
     if (!g) { fprintf(stderr, "play: the base level's map isn't as expected\n"); return 1; }
     HeroInput in[HERO_PLAYERS];
     memset(in, 0, sizeof in);
+    bool aim_on = false;
     for (int st = 0; st < steps; st++) {
       for (int k = 0; k < ns; k++) if (script[k].at == st) in[0].buttons = script[k].b;
+      for (int k = 0; k < na; k++) if (aims[k].at == st) { aim_on = aims[k].on; in[0].aim_x = aims[k].x; in[0].aim_y = aims[k].y; }
+      if (aim_on) in[0].buttons |= HERO_IN_AIM; else in[0].buttons &= (uint16_t)~HERO_IN_AIM;
       hero_game_step(g, in, HERO_PLAYERS);
+      const HeroSim *sim = hero_game_sim(g);
+      if (verbose)
+        for (int e = 0; e < sim->events; e++)
+          printf("  %4u sound %02x at %d,%d\n", sim->step, sim->event[e].sound, sim->event[e].x, sim->event[e].y);
       if (hero_game_steps(g) % 60 == 0) printf("step %u hash %016llx\n", hero_game_steps(g), (unsigned long long)hero_game_hash(g));
       if (verbose && hero_game_steps(g) % verbose == 0) {   /* -v N: the local hero every N steps */
         const HeroActor *me = &hero_game_sim(g)->actor[0];
-        printf("  %4u x %4d.%02d feet %3d.%02d vx %5d vy %5d%s%s\n", hero_game_steps(g), me->x >> 8, (me->x & 255) * 100 / 256,
-               (me->y >> 8) + 16, (me->y & 255) * 100 / 256, me->vx, me->vy, me->on_ground ? " ground" : "", me->climbing ? " climbing" : "");
+        printf("  %4u x %4d.%02d feet %3d.%02d vx %5d vy %5d%s%s hp %d%s\n", hero_game_steps(g), me->x >> 8, (me->x & 255) * 100 / 256,
+               (me->y >> 8) + 16, (me->y & 255) * 100 / 256, me->vx, me->vy, me->on_ground ? " ground" : "", me->climbing ? " climbing" : "",
+               me->health, me->dead ? " dead" : "");
       }
     }
     printf("end %u hash %016llx\n", hero_game_steps(g), (unsigned long long)hero_game_hash(g));
+    {
+      const HeroSim *sim = hero_game_sim(g);
+      printf("kings %d %d, winner %d\n", sim->actor[HERO_PLAYERS].health, sim->actor[HERO_PLAYERS + 1].health, sim->winner);
+    }
     /* the sound for as long as the steps took: its loudness (the level's
      * music goes on playing on the kept sound chip) */
     long samples = (long)steps * 32000 / HERO_STEP_RATE, got = 0;

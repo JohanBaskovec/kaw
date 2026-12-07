@@ -130,6 +130,11 @@ void snes_set_audio_decoupled(Snes *s, bool on) {
 
 bool snes_audio_decoupled_active(Snes *s) { return apu_is_decoupled(s); }
 
+void snes_apu_port_write(Snes *s, int port, uint8_t v, bool new_batch) {
+  if (new_batch) s->apu_new_batch = true;
+  apu_cpu_write(s, (uint8_t)(port & 3), v);
+}
+
 void snes_audio_run(Snes *s, int samples) {
   if (!apu_is_decoupled(s) || samples <= 0) return;
   apu_run_cycles(s, (uint64_t)samples * 32);   /* one DSP sample every 32 SPC700 cycles */

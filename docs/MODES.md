@@ -1,6 +1,6 @@
 # New game modes
 
-**Status: design approved (December 2026); phases 1 (graphics and renderer), 2 (the mode's shell) and 3 (movement) built. Hero mode is a game of its own, chosen before starting (the web page's third choice, `--hero` on desktop), with its own set-up screen; the knight runs, jumps, walks slopes, lands on planks and climbs ladders across a map of hills, a valley and a walkway between both teams' tents. Phase 4 (combat and rules) next.**
+**Status: design approved (December 2026); phases 1 (graphics and renderer), 2 (the mode's shell) and 3 (movement) built, phase 4 (combat and rules) built. Hero mode is a game of its own, chosen before starting (the web page's third choice, `--hero` on desktop), with its own set-up screen; the knight runs, jumps, walks slopes, lands on planks and climbs ladders across a map of hills, a valley and a walkway between both teams' tents, aims with the mouse or a stick and slashes; heroes die and come back at their tents, the kings fight back, and killing the other king wins; at the tent or while dead a wheel picks the role: the archer draws and shoots arcing arrows and fires volleys, the knight lunges. Next: the other roles (phase 5).**
 
 Three modes are planned. They are opt-in layers on top of the game, and
 faithful mode stays as it is (CLAUDE.md, rule 5):
@@ -79,19 +79,21 @@ going up), and the walk cycle, sped up, on the ground.
 ### Arrows
 
 An arrow (template `0B44`, handler `0E:890B`) picks one of six pictures
-from its velocity, mirrored for facing:
+from its velocity, mirrored for facing. Each is a single 8 × 8 sprite
+(palette 4, priority 2: attribute `$28E0` plus the picture). Unflipped they
+point left (checked by drawing them in phase 4); the horizontal flip turns
+them right:
 
-| Picture | When |
+| Picture | Points |
 |---|---|
-| `E0` | rising steeply |
-| `E1` | rising |
+| `E0` | down, 60° below level |
+| `E1` | down, 30° below level |
 | `E2` | level |
-| `E3` | falling |
-| `E4` | falling steeply |
-| `E5` | straight down |
+| `E3` | up, 30° |
+| `E4` | up, 60° |
+| `E5` | straight up (with the vertical flip: straight down) |
 
-With the sprite's vertical flip as well, that covers every direction in
-steps of about 22°. Archers in the original only shoot at three angles
+That covers every direction in steps of 30°. Archers in the original only shoot at three angles
 (vertical speed -2, -4 or -6, horizontal ±4).
 
 ### Spells and the sprites they use
@@ -337,6 +339,104 @@ Why:
   up a ladder onto the walkway (304), down the other ladder (376), onto the
   plank by the tent (328), and dropped through it (352).
 
+### Built so far (phase 4, first half: combat and rules)
+
+- **Aiming.** Each step a player's input can carry an aim (a direction from
+  the hero's middle); without one he aims where he faces. The mouse aims
+  from the hero's middle as last drawn, and the game draws a crosshair
+  instead of the cursor; a gamepad's right stick goes before it.
+- **The knight's slash**: an 18-step swing (his fighting animation, 6 steps
+  a frame) that strikes from its 6th to its 10th step everything of the
+  other team within 24 px (plus their half width) in a 90 degree arc along
+  the aim, each once; an arc sweeps across it, drawn over the view. He runs
+  at half speed while swinging; holding the button swings again 4 steps
+  after the last. 20 damage.
+- **Health**: barrel man 80, builder 80, knight 100, archer 60, shield man
+  140, mages 60, kings 200 (10 slashes). Bars over the heads of the hurt
+  (green your team, red the other), both kings' at the top of the screen
+  (the left tent's blue, the right tent's red; your king's name in gold),
+  yours at the bottom with your role.
+- **A hit** plays the game's clash (sound 4, `0E:C93A`) and throws the one
+  hit back along the aim, 2 px a step and a little up, without control for
+  12 steps. Kings stand their ground.
+- **Death**: at 0 health, the death cry (sound `$86`, `0E:9DF6`) and the
+  role's dying animation; the body lies there and the hero comes back at
+  his tent 5 s later, with full health ("Back in 3" counts down; the view
+  jumps there rather than panning across the map). Deadly
+  ground (attribute `$0100` on a tile that isn't a wall) and the bottom of
+  the map kill (the map has neither yet). Long falls don't hurt yet.
+- **The kings** stand behind their tents. One turns and swings (his own
+  fighting animation; reach 28 px, 15 damage, every 58 steps) at an enemy
+  next to him, and heals 1 health every 20 steps when no one has hit him
+  for 5 s.
+- **Winning**: a king's death ends the match: "Victory!" or "Defeat", which
+  king is dead; no more strikes; Esc, Enter or a click goes back to the
+  set-up screen.
+- **Sound effects** are the game's own, sent to the kept sound chip as the
+  game sends them: port 2 a volume and pan entry from its tables by the
+  distance from the view's middle (`00:8FC1` left of it, `00:90C1` right
+  of it: `0E:C005`),
+  port 1 the sound plus a toggle (`0E:BFDC`); one a step, a death before a
+  clash, only those near the view. `snes_apu_port_write` queues the writes
+  for the sound chip running on real time.
+- **The other players** stand at their tents (phase 6 gives them a mind):
+  they can be struck down and come back.
+- **Controls**: the mouse aims, its button strikes, its right button will
+  be the secondary action; J strikes (where you face) and K the secondary
+  on the keyboard; on a gamepad the right trigger or west button strikes,
+  the left trigger or east button is the secondary, the right stick aims.
+  (The keyboard's joypad keys no longer strike: its Y is the A key, which
+  runs.)
+- **Tests**: `kaw-hero play ... -a STEP:X,Y` aims from a step (`-a STEP:-`:
+  none), `-v N` also prints the health and the sounds, and the end prints
+  both kings' health and the winner. `tests/regress.sh` plays two scripted
+  fights: a knight past the red king into the corner, striking back at him,
+  kills him and the blue team wins; another, striking ahead, is killed
+  there and comes back at his tent 5 s later. `tests/web/hero.cjs` holds the
+  mouse left and then right of the hero and checks that he slashes that
+  way, and that the cursor is hidden.
+
+### Built so far (phase 4, second half: the archer, the role wheel, secondaries)
+
+- **The role wheel.** Standing at his tent (within 40 px of its middle) or
+  while dead, E (gamepad X) opens a ring of the seven roles around the
+  hero: each role's walking picture, how many of his team have it, the
+  chosen one in a gold ring with its name above. The aim picks (when it
+  moves: the mouse, the right stick), or left / right step round the ring;
+  E again, attack or jump takes it. At the tent the new role starts at
+  once, with its full health; while dead it's the role he comes back as.
+  He stands while the wheel is open, and it closes if he's thrown away from
+  the tent. The HUD says "Press E to change role" at the tent and "Press E
+  to choose your next role" while dead. Roles other than the knight and the
+  archer slash like the knight until phase 5.
+- **The archer** holds the button to draw (his drawing animation, the part
+  list at the word at `00:9263`, 4 frames) and lets go to shoot along the
+  aim: from the least draw (8 steps) to a full one (40 steps) the arrow
+  flies at 3 to 7 px a step and does 8 to 20 damage. It falls under
+  gravity (0.15 px a step faster each step), so long shots arc; it hits the
+  first of the other team it meets (throwing him back as a slash does), and
+  sticks in walls and slopes for 2 s. Its picture follows its flight (the
+  arrows' six pictures, above). The game's shooting sound (`$98`) plays
+  when it leaves the bow, the clash when it hits. 12 steps between shots;
+  48 arrows at most in flight (when full, one stuck in a wall goes).
+- **Secondary actions** (right button, K, the left trigger or east button),
+  each with its own cooldown, shown under the health bar:
+  - the archer's **volley**: three arrows fanned about 9° apart, at
+    four fifths of a full draw, every 3 s;
+  - the knight's **lunge**: a dash along the aim, 5 px a step for 10 steps
+    (not steeper upward than 3 px a step, and without gravity meanwhile,
+    so it crosses gaps), striking everything of the other team it passes
+    within 14 px for 25 damage, every 1.5 s. He's drawn in the last frame
+    of his swing.
+- **Controls**: the role wheel on E / the gamepad's north button; the
+  keyboard's J and K, and the mouse's buttons, as before.
+- **Tests**: `kaw-hero play` takes E (the wheel) and S (the secondary) in
+  its `-i` keys. `tests/regress.sh` plays two more scripts: one picks the
+  archer with the keys, walks to the red side and shoots (the shot's sound,
+  then a hit within 20 steps) and fires a volley (two hits); the other
+  aims up in the wheel (the barrel man: no lunge), then steps round to the
+  knight with the keys and lunges 50 px.
+
 
 ## Rules
 
@@ -456,10 +556,10 @@ gamepad or a touch screen. The mode doesn't appear in faithful mode.
 | Jump | W or Space (W also climbs) | A (bottom button; stick up never jumps) | jump button |
 | Climb | W / S on a ladder | stick up / down | stick up / down |
 | Aim | mouse pointer | right stick | right virtual stick (drag) |
-| Primary | left button | right trigger | release the right stick |
-| Secondary | right button | left trigger | button |
+| Primary | left button, or J | right trigger, or west button | release the right stick |
+| Secondary | right button, or K | left trigger, or east button | button |
 | Powers / pieces | 1 2 3, mouse wheel | shoulders, Y | buttons |
-| Role wheel (at the tent, or while dead) | E | X | tent button |
+| Role wheel (at the tent, or while dead) | E | X (north button) | tent button |
 
 All the keys can be changed in the Keys menu (`docs/MENUS.md`).
 
@@ -580,7 +680,7 @@ phases 3, 4 and 5.
    - Sound through our sound chip.
 3. **Movement.** One human hero (the knight): run, jump, fall, ladders,
    the camera; mouse and keyboard, and gamepad.
-4. **Combat and rules.**
+4. **Combat and rules** (built).
    - Health, damage, death and respawn.
    - The kings, winning, the role wheel and the HUD.
    - The knight's slash and the archer.

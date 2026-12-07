@@ -5,11 +5,14 @@
  * graphics built from it and the ROM, and the capture's machine, of which
  * only the sound chip goes on running, on real time (the core's decoupled
  * audio): the game's own sound program, with the level's music playing.
- * Effects will be sent to it the way the game sends them (0E:BFDC;
- * src/game/effects.c).
+ * Effects are sent to it the way the game sends them (0E:BFDC;
+ * src/game/effects.c): port 2 the volume and pan entry, port 1 the sound.
  *
- * A match: the simulation (hero_sim.c) and the view of it.
+ * A match: the simulation (hero_sim.c) and the view of it: the camera, the
+ * sounds of what happened, the slash arcs, health bars and the HUD.
  */
+#include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "hero_internal.h"
@@ -32,6 +35,12 @@ HeroAssets *hero_assets_load(const uint8_t *rom, size_t size, const char **why) 
   as->world.attr = as->attr;
   as->world.slope[0] = as->slope[0];
   as->world.slope[1] = as->slope[1];
+  /* the sounds' volume and pan tables (00:8FC1 and 00:90C1, LoROM: file 0FC1, 10C1) */
+  size_t base = size % 1024 == 512 ? 512 : 0;
+  if (size < base + 0x11C1) { *why = "the ROM is too small"; hero_assets_free(as); return NULL; }
+  memcpy(as->pan[0], rom + base + 0x0FC1, 256);
+  memcpy(as->pan[1], rom + base + 0x10C1, 256);
+  hero_gfx_load_list(as->gfx, (uint16_t)(rom[base + 0x1263] | rom[base + 0x1264] << 8), &as->archer_draw);
   /* the sound chip from now on runs on real time, the CPU never again */
   snes_set_audio_decoupled(as->snd, true);
   int16_t drop[512 * 2];
@@ -49,18 +58,27 @@ void hero_assets_free(HeroAssets *as) {
 void hero_audio_run(HeroAssets *as, int samples) { snes_audio_run(as->snd, samples); }
 int hero_audio_read(HeroAssets *as, int16_t *out, int max_frames) { return snes_audio_read(as->snd, out, max_frames); }
 
+void hero_sound(HeroAssets *as, uint8_t sound, uint8_t entry) {
+  as->snd_toggle ^= 1;
+  snes_apu_port_write(as->snd, 2, entry, true);
+  snes_apu_port_write(as->snd, 1, (uint8_t)(sound + as->snd_toggle), false);
+}
+
 /* ---- a match ---- */
 
 struct HeroGame {
   HeroAssets *as;
   HeroSettings set;
   HeroSim sim;
-  HeroDraw draws[HERO_ACTORS];
+  HeroDraw draws[HERO_ACTORS + HERO_SHOTS + HERO_ROLES];
+  bool sound;
   /* the camera (not part of the simulation): eased toward the local hero,
    * looking ahead where he runs; it keeps to the height he last stood at
-   * while he jumps, and follows a fall at once */
+   * while he jumps, follows a fall at once, and jumps to him when he's far
+   * (back at his tent) */
   int32_t cam_x, cam_y, ref_y;        /* 1/256 px; the view's centre at the feet */
   bool cam_valid;
+  int view_x, view_y;                 /* the last view's top-left (map px) */
 };
 
 HeroGame *hero_game_create(HeroAssets *as, const HeroSettings *set) {
@@ -68,12 +86,15 @@ HeroGame *hero_game_create(HeroAssets *as, const HeroSettings *set) {
   if (!g) return NULL;
   g->as = as;
   g->set = *set;
+  g->sound = true;
   if (!hero_map_build(&g->sim, (const uint16_t *)(as->cap.wram + 0x2000))) { free(g); return NULL; }
   hero_sim_start(&g->sim, &as->world, &g->set);
   return g;
 }
 
 void hero_game_destroy(HeroGame *g) { free(g); }
+void hero_game_set_sound(HeroGame *g, bool on) { g->sound = on; }
+
 static void camera_step(HeroGame *g) {
   const HeroActor *me = &g->sim.actor[0];
   int32_t feet = me->y + 16 * HERO_FIX, mid = me->x + 8 * HERO_FIX;
@@ -82,22 +103,49 @@ static void camera_step(HeroGame *g) {
   if (feet > ty) ty = feet;                         /* falling: at once */
   if (feet < ty - 56 * HERO_FIX) ty = feet + 56 * HERO_FIX;   /* high up a jump or ladder */
   int32_t tx = mid + (me->facing_right ? 1 : -1) * 28 * HERO_FIX + me->vx * 10;
-  if (!g->cam_valid) { g->cam_x = tx; g->cam_y = ty; g->cam_valid = true; return; }
+  bool far = tx - g->cam_x > 320 * HERO_FIX || g->cam_x - tx > 320 * HERO_FIX;   /* (back at his tent: no long pan) */
+  if (!g->cam_valid || far) { g->cam_x = tx; g->cam_y = ty; g->ref_y = feet; g->cam_valid = true; return; }
   g->cam_x += (tx - g->cam_x) / 12;
   g->cam_y += (ty - g->cam_y) / 6;
+}
+
+/* the step's sounds: one a step (the ports hold one), a death before a
+ * clash, its volume and pan by where it is from the view's middle (0E:C005:
+ * |dx| < 240, |dy| / 16 < 15, else not heard) */
+static void play_events(HeroGame *g) {
+  const HeroSim *s = &g->sim;
+  const HeroEvent *e = NULL;
+  for (int i = 0; i < s->events; i++)
+    if (!e || (s->event[i].sound == HERO_SOUND_DEATH && e->sound != HERO_SOUND_DEATH)) e = &s->event[i];
+  if (!e || !g->sound) return;
+  int dx = (g->cam_x >> 8) - e->x, dy = (g->cam_y >> 8) - 16 - e->y;
+  bool right = dx < 0;
+  if (dx < 0) dx = -dx - 1;
+  if (dy < 0) dy = -dy - 1;
+  if (dx >= 0xF0 || dy >> 4 >= 15) return;
+  hero_sound(g->as, e->sound, g->as->pan[right][(dx & 0xF0) | (dy >> 4)]);
 }
 
 void hero_game_step(HeroGame *g, const HeroInput *in, int n) {
   hero_sim_step(&g->sim, &g->as->world, in, n);
   camera_step(g);
+  play_events(g);
 }
 const HeroSim *hero_game_sim(const HeroGame *g) { return &g->sim; }
 uint32_t hero_game_steps(const HeroGame *g) { return g->sim.step; }
 uint64_t hero_game_hash(const HeroGame *g) { return hero_sim_hash(&g->sim); }
 
+void hero_game_view_mid(const HeroGame *g, int *x, int *y) {
+  *x = hero_mid_x(&g->sim.actor[0]) - g->view_x;
+  *y = hero_mid_y(&g->sim.actor[0]) - g->view_y;
+}
+
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+enum { SLASH_STEPS = HERO_SLASH_STEPS, SLASH_HIT = HERO_SLASH_HIT, DIE_FRAME_STEPS = 10 };
+
 static void actor_draw(HeroGame *g, const HeroActor *a, HeroDraw *d) {
+  const HeroGfx *gfx = g->as->gfx;
   memset(d, 0, sizeof *d);
   d->x = a->x >> 8;
   d->y = a->y >> 8;
@@ -106,12 +154,222 @@ static void actor_draw(HeroGame *g, const HeroActor *a, HeroDraw *d) {
   d->obj_attr = 0x2600;                /* palette 3, priority 2: the player's units' */
   d->anim = HERO_ANIM_WALK;
   d->frame = a->anim_frame;
-  if (a->kind == HERO_ACTOR_KING) { d->page = HERO_KING; return; }
-  d->page = a->role;
-  const HeroAnim *climb = hero_gfx_anim(g->as->gfx, a->role, HERO_ANIM_CLIMB);
-  if (a->climbing && climb->frames) { d->anim = HERO_ANIM_CLIMB; d->frame = (uint16_t)(a->anim_frame % climb->frames); }
-  else if (!a->on_ground && !a->climbing && hero_gfx_anim(g->as->gfx, a->role, HERO_ANIM_FALL)->frames) { d->anim = HERO_ANIM_FALL; d->frame = 0; }
-  else if (!a->on_ground) d->frame = 1;
+  d->page = a->kind == HERO_ACTOR_KING ? HERO_KING : a->role;
+  const HeroAnim *die = hero_gfx_anim(gfx, d->page, HERO_ANIM_DIE);
+  const HeroAnim *hurt = hero_gfx_anim(gfx, d->page, HERO_ANIM_HURT);
+  const HeroAnim *fight = hero_gfx_anim(gfx, d->page, HERO_ANIM_FIGHT);
+  const HeroAnim *climb = hero_gfx_anim(gfx, d->page, HERO_ANIM_CLIMB);
+  const HeroAnim *fall = hero_gfx_anim(gfx, d->page, HERO_ANIM_FALL);
+  if (a->dead && die->frames) {
+    int f = a->dead_time / DIE_FRAME_STEPS;
+    d->anim = HERO_ANIM_DIE; d->frame = (uint16_t)(f < die->frames ? f : die->frames - 1);
+  } else if (a->hurt && hurt->frames) {
+    d->anim = HERO_ANIM_HURT; d->frame = 0;
+  } else if (a->action == HERO_ACT_SLASH && fight->frames) {
+    int f = a->action_time * fight->frames / SLASH_STEPS;
+    d->anim = HERO_ANIM_FIGHT; d->frame = (uint16_t)(f < fight->frames ? f : fight->frames - 1);
+  } else if (a->action == HERO_ACT_LUNGE && fight->frames) {
+    d->anim = HERO_ANIM_FIGHT; d->frame = (uint16_t)(fight->frames - 1);   /* (the thrust) */
+  } else if (a->action == HERO_ACT_DRAW && g->as->archer_draw.frames) {
+    int n = g->as->archer_draw.frames, f = a->action_time * n / 16;    /* (the bow up in 16 steps, then held) */
+    d->list = &g->as->archer_draw; d->frame = (uint16_t)(f < n ? f : n - 1);
+  } else if (a->kind == HERO_ACTOR_KING) {
+    return;
+  } else if (a->climbing && climb->frames) {
+    d->anim = HERO_ANIM_CLIMB; d->frame = (uint16_t)(a->anim_frame % climb->frames);
+  } else if (!a->on_ground && !a->climbing && fall->frames) {
+    d->anim = HERO_ANIM_FALL; d->frame = 0;
+  } else if (!a->on_ground) {
+    d->frame = 1;
+  }
+}
+
+/* an arrow's picture (00:E0-E5, 8 x 8, palette 4) by its direction: the
+ * six point down-left steeply, down-left, left, up-left, up-left steeply,
+ * up; flipped across to point right, the last flipped down to point down */
+static uint16_t arrow_sprite(int32_t vx, int32_t vy) {
+  int32_t ax = vx < 0 ? -vx : vx, up = -vy;
+  int t;
+  bool down = false;
+  if (up * 1000 >= ax * 3732) t = 5;           /* (tan 75, 45, 15 degrees) */
+  else if (up >= ax) t = 4;
+  else if (up * 1000 >= ax * 268) t = 3;
+  else if (-up * 1000 < ax * 268) t = 2;
+  else if (-up < ax) t = 1;
+  else if (-up * 1000 < ax * 3732) t = 0;
+  else { t = 5; down = true; }
+  return (uint16_t)((0x28E0 + t) | (vx > 0 ? 0x4000 : 0) | (down ? 0x8000 : 0));
+}
+
+static void shot_draw(const HeroShot *sh, HeroDraw *d) {
+  memset(d, 0, sizeof *d);
+  d->x = (sh->x >> 8) - 4;
+  d->y = (sh->y >> 8) - 4;
+  d->page = HERO_ROLE_ARCHER;
+  d->team = sh->team;
+  d->single = true;
+  d->sprite = arrow_sprite(sh->vx, sh->vy);
+}
+
+/* ---- overlays: drawn over the view ---- */
+
+static void put_px(uint32_t *fb, int w, int h, int stride, int x, int y, uint32_t c) {
+  if (x >= 0 && y >= 0 && x < w && y < h) fb[y * stride + x] = c;
+}
+
+static void fill_rect(uint32_t *fb, int w, int h, int stride, int x, int y, int rw, int rh, uint32_t c) {
+  for (int yy = y < 0 ? 0 : y; yy < y + rh && yy < h; yy++)
+    for (int xx = x < 0 ? 0 : x; xx < x + rw && xx < w; xx++) fb[yy * stride + xx] = c;
+}
+
+/* a bar: a dark frame, the share `v / max` filled */
+static void bar(uint32_t *fb, int w, int h, int stride, int x, int y, int bw, int bh, int v, int max, uint32_t c, bool from_right) {
+  fill_rect(fb, w, h, stride, x - 1, y - 1, bw + 2, bh + 2, 0x101010);
+  fill_rect(fb, w, h, stride, x, y, bw, bh, 0x403838);
+  int f = max > 0 ? (v > 0 ? v : 0) * bw / max : 0;
+  if (v > 0 && f == 0) f = 1;
+  fill_rect(fb, w, h, stride, from_right ? x + bw - f : x, y, f, bh, c);
+  if (bh > 2) fill_rect(fb, w, h, stride, from_right ? x + bw - f : x, y, f, 1, (c & 0xFEFEFE) / 2 + 0x7F7F7F);   /* a highlight */
+}
+
+/* the slash's arc: a sweep across 90 degrees around the aim, from above to
+ * below the aim, while the swing lands */
+static void slash_arc(uint32_t *fb, int w, int h, int stride, const HeroActor *a, int camx, int camy) {
+  int t = a->action_time - (SLASH_HIT - 3);
+  if (a->action != HERO_ACT_SLASH || t < 0 || t > 7) return;
+  double base = atan2(a->aim_y, a->aim_x), side = a->aim_x < 0 ? -1.0 : 1.0;
+  double from = -0.785, to = -0.785 + 1.571 * (t + 1) / 5.0;
+  if (to > 0.785) to = 0.785;
+  double tail = to - 1.2 + 0.15 * t;
+  if (tail < from) tail = from;
+  int cx = hero_mid_x(a) - camx, cy = hero_mid_y(a) - camy;
+  static const uint32_t ring[5] = { 0x8C7A40, 0xF8E8A0, 0xFFFFFF, 0xF8E8A0, 0x8C7A40 };
+  for (double u = tail; u <= to; u += 0.03) {
+    double ang = base + side * u;
+    for (int r = 0; r < 5; r++) {
+      double rad = 17 + r;
+      put_px(fb, w, h, stride, cx + (int)lround(cos(ang) * rad), cy + (int)lround(sin(ang) * rad), ring[r]);
+    }
+  }
+}
+
+static void health_bars(HeroGame *g, uint32_t *fb, int w, int h, int stride, int camx, int camy) {
+  const HeroSim *s = &g->sim;
+  int mine = s->actor[0].team;
+  for (int i = 0; i < HERO_ACTORS; i++) {
+    const HeroActor *a = &s->actor[i];
+    if (a->kind == HERO_ACTOR_NONE || a->dead || a->health >= a->max_health) continue;
+    int bw = a->kind == HERO_ACTOR_KING ? 20 : 12;
+    bar(fb, w, h, stride, hero_mid_x(a) - bw / 2 - camx, (a->y >> 8) - 8 - camy, bw, 2, a->health, a->max_health,
+        a->team == mine ? 0x48D048 : 0xE04848, false);
+  }
+}
+
+static const char *const ROLE_NAMES[HERO_ROLES] = {
+  "Barrel man", "Builder", "Knight", "Archer", "Shield man", "White mage", "Dark mage",
+};
+static const char *const SECONDARY_NAMES[HERO_ROLES] = { "", "", "Lunge", "Volley", "", "", "" };
+
+/* the role wheel round the local hero: the seven roles' figures in a ring
+ * (from the top, clockwise: the simulation's order), the one picked in a
+ * gold ring, how many of his team have each under it, its name above */
+static const int16_t WHEEL_DIR[HERO_ROLES][2] = {
+  { 0, -256 }, { 200, -160 }, { 250, 57 }, { 111, 231 }, { -111, 231 }, { -250, 57 }, { -200, -160 },
+};
+static void role_wheel(HeroGame *g, uint32_t *fb, int w, int h, int stride, int camx, int camy) {
+  const HeroSim *s = &g->sim;
+  const HeroActor *me = &s->actor[0];
+  if (!me->wheel) return;
+  const HeroGfx *gfx = g->as->gfx;
+  enum { R = 40 };
+  int cx = hero_mid_x(me) - camx, cy = hero_mid_y(me) - camy;
+  if (cx < R + 12) cx = R + 12;                      /* (all of it on screen) */
+  if (cx > w - R - 12) cx = w - R - 12;
+  if (cy < R + 24) cy = R + 24;
+  if (cy > h - R - 20) cy = h - R - 20;
+  hero_shade_rect(fb, w, h, stride, cx - R - 14, cy - R - 24, 2 * R + 28, 2 * R + 44, 120);
+  int count[HERO_ROLES] = { 0 };
+  for (int i = 0; i < HERO_PLAYERS; i++)
+    if (s->actor[i].kind == HERO_ACTOR_HERO && s->actor[i].team == me->team) count[s->actor[i].dead ? s->actor[i].next_role : s->actor[i].role]++;
+  HeroDraw *d = &g->draws[0];
+  int n = 0;
+  for (int r = 0; r < HERO_ROLES; r++) {
+    int x = cx + WHEEL_DIR[r][0] * R / 256, y = cy + WHEEL_DIR[r][1] * R / 256;
+    if (r == me->wheel_sel) {
+      for (int k = 0; k < 64; k++) {                 /* a gold ring */
+        double an = k * 6.2832 / 64;
+        for (int rr = 11; rr <= 12; rr++) put_px(fb, w, h, stride, x + (int)lround(cos(an) * rr), y + (int)lround(sin(an) * rr), 0xF8D040);
+      }
+    }
+    memset(&d[n], 0, sizeof d[n]);
+    d[n].x = x - 8 + camx; d[n].y = y - 9 + camy;
+    d[n].page = (uint8_t)r; d[n].team = me->team; d[n].facing_right = 1;
+    d[n].obj_attr = 0x2600; d[n].anim = HERO_ANIM_WALK;
+    n++;
+    char c[4];
+    snprintf(c, sizeof c, "%d", count[r]);
+    hero_text_draw(gfx, fb, w, h, stride, x - hero_text_width(gfx, c, 1) / 2, y + 9, c, 1, count[r] ? HERO_TEXT_NORMAL : HERO_TEXT_DIM);
+  }
+  hero_gfx_render_sprites(g->as->gfx, fb, w, h, stride, camx, camy, d, n);
+  const char *name = ROLE_NAMES[me->wheel_sel % HERO_ROLES];
+  hero_text_draw(gfx, fb, w, h, stride, cx - hero_text_width(gfx, name, 1) / 2, cy - R - 20, name, 1, HERO_TEXT_GOLD);
+}
+
+static void text_center(const HeroGfx *gfx, uint32_t *fb, int w, int h, int stride, int y, const char *t, int sc, HeroTextStyle st) {
+  hero_text_draw(gfx, fb, w, h, stride, (w - hero_text_width(gfx, t, sc)) / 2, y, t, sc, st);
+}
+
+/* the HUD: both kings' health at the top (the left tent's blue, the right
+ * one's red), the local hero's at the bottom, the respawn countdown, the
+ * match's end */
+static void hud(HeroGame *g, uint32_t *fb, int w, int h, int stride) {
+  const HeroSim *s = &g->sim;
+  const HeroGfx *gfx = g->as->gfx;
+  int sc = w >= 640 && h >= 448 ? 2 : 1;
+  int bw = clampi(w / 4, 48 * sc, 120 * sc), bh = 4 * sc, pad = 8 * sc;
+  if (bw > w / 3) bw = w / 3;
+  static const uint32_t TEAM_COL[2] = { 0x4878F0, 0xE04040 };
+  static const char *const KING[2] = { "Blue king", "Red king" };
+  for (int t = 0; t < 2; t++) {
+    const HeroActor *k = &s->actor[HERO_PLAYERS + t];
+    int x = t == 0 ? pad : w - pad - bw;
+    HeroTextStyle st = t == s->actor[0].team ? HERO_TEXT_GOLD : HERO_TEXT_NORMAL;
+    int tw = hero_text_width(gfx, KING[t], sc);
+    hero_text_draw(gfx, fb, w, h, stride, t == 0 ? x : x + bw - tw, 4 * sc, KING[t], sc, st);
+    bar(fb, w, h, stride, x, 14 * sc, bw, bh, k->health, k->max_health, TEAM_COL[t], t == 1);
+  }
+  const HeroActor *me = &s->actor[0];
+  if (me->kind == HERO_ACTOR_HERO) {
+    hero_text_draw(gfx, fb, w, h, stride, pad, h - 22 * sc, ROLE_NAMES[me->role % HERO_ROLES], sc, HERO_TEXT_NORMAL);
+    bar(fb, w, h, stride, pad, h - 11 * sc, 64 * sc, bh, me->health, me->max_health, 0x48D048, false);
+    const char *sec = SECONDARY_NAMES[me->role % HERO_ROLES];
+    if (*sec) {                        /* the secondary action, filling up while it can't be used */
+      enum { COOL_MAX = 180 };
+      int x = pad + 72 * sc;
+      hero_text_draw(gfx, fb, w, h, stride, x, h - 22 * sc, sec, sc, me->cool2 ? HERO_TEXT_DIM : HERO_TEXT_NORMAL);
+      bar(fb, w, h, stride, x, h - 11 * sc, 40 * sc, 2 * sc, me->cool2 ? COOL_MAX - (me->cool2 > COOL_MAX ? COOL_MAX : me->cool2) : COOL_MAX, COOL_MAX,
+          me->cool2 ? 0x807050 : 0xF8D040, false);
+    }
+    bool at_tent = !me->dead && hero_mid_x(me) >= s->tent_x[me->team] - HERO_TENT_REACH && hero_mid_x(me) <= s->tent_x[me->team] + HERO_TENT_REACH;
+    if (!me->wheel && !s->winner && (at_tent || me->dead)) {
+      const char *t = me->dead ? "Press E to choose your next role" : "Press E to change role";
+      text_center(gfx, fb, w, h, stride, me->dead ? h / 3 + 18 * sc : h - 36 * sc, t, sc, HERO_TEXT_DIM);
+    }
+  }
+  char line[48];
+  if (s->winner) {
+    bool won = s->winner - 1 == me->team;
+    hero_shade_rect(fb, w, h, stride, 0, h / 3 - 10 * sc, w, 44 * sc, 110);
+    text_center(gfx, fb, w, h, stride, h / 3 - 4 * sc, won ? "Victory!" : "Defeat", 2 * sc, HERO_TEXT_GOLD);
+    snprintf(line, sizeof line, "The %s king is dead", s->winner == 1 ? "red" : "blue");
+    text_center(gfx, fb, w, h, stride, h / 3 + 16 * sc, line, sc, HERO_TEXT_NORMAL);
+    if (s->over_steps > HERO_STEP_RATE) text_center(gfx, fb, w, h, stride, h / 3 + 40 * sc, "Esc to go back", sc, HERO_TEXT_DIM);
+  } else if (me->dead) {
+    int left = (HERO_RESPAWN_STEPS - me->dead_time + HERO_STEP_RATE - 1) / HERO_STEP_RATE;
+    snprintf(line, sizeof line, "Back in %d", left < 1 ? 1 : left);
+    hero_shade_rect(fb, w, h, stride, 0, h / 3 - 6 * sc, w, 20 * sc, 140);
+    text_center(gfx, fb, w, h, stride, h / 3, line, sc, HERO_TEXT_GOLD);
+  }
 }
 
 void hero_game_render_at(HeroGame *g, uint32_t *fb, int w, int h, int stride, int cx, int cy) {
@@ -120,14 +378,23 @@ void hero_game_render_at(HeroGame *g, uint32_t *fb, int w, int h, int stride, in
   int camx = cx - w / 2, camy = cy - h * 5 / 8;
   camx = w >= mapw ? (mapw - w) / 2 : clampi(camx, 0, mapw - w);
   camy = h >= maph ? maph - h : clampi(camy, 0, maph - h);
+  g->view_x = camx; g->view_y = camy;
   int n = 0;
-  for (int i = HERO_ACTORS - 1; i >= 1; i--)   /* (the local player last: in front) */
-    if (s->actor[i].kind != HERO_ACTOR_NONE) actor_draw(g, &s->actor[i], &g->draws[n++]);
+  for (int i = 0; i < HERO_SHOTS; i++)           /* (arrows behind the characters) */
+    if (s->shot[i].kind) shot_draw(&s->shot[i], &g->draws[n++]);
+  for (int i = HERO_ACTORS - 1; i >= 1; i--)   /* (the dead behind, the local player last: in front) */
+    if (s->actor[i].kind != HERO_ACTOR_NONE && s->actor[i].dead) actor_draw(g, &s->actor[i], &g->draws[n++]);
+  for (int i = HERO_ACTORS - 1; i >= 1; i--)
+    if (s->actor[i].kind != HERO_ACTOR_NONE && !s->actor[i].dead) actor_draw(g, &s->actor[i], &g->draws[n++]);
   if (s->actor[0].kind != HERO_ACTOR_NONE) actor_draw(g, &s->actor[0], &g->draws[n++]);
   hero_gfx_render(g->as->gfx, fb, w, h, stride, camx, camy, &s->map[0][0], g->draws, n);
+  for (int i = 0; i < HERO_ACTORS; i++) slash_arc(fb, w, h, stride, &s->actor[i], camx, camy);
+  health_bars(g, fb, w, h, stride, camx, camy);
+  role_wheel(g, fb, w, h, stride, camx, camy);
 }
 
 void hero_game_render(HeroGame *g, uint32_t *fb, int w, int h, int stride) {
   if (!g->cam_valid) camera_step(g);
   hero_game_render_at(g, fb, w, h, stride, g->cam_x >> 8, g->cam_y >> 8);
+  hud(g, fb, w, h, stride);
 }

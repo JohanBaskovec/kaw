@@ -1,9 +1,11 @@
 /*
  * Hero mode's simulation (hero_sim.h). Phase 3 (docs/MODES.md, "Build
  * plan"): the match's set-up (the map, both tents and kings, the teams at
- * their tents) and movement: running, jumping, slopes, walls, planks,
- * ladders.
+ * their tents), movement (running, jumping, slopes, walls, planks,
+ * ladders), and phase 4's combat and rules (the slash, damage, death and
+ * respawn, the kings, winning).
  */
+#include <stdint.h>
 #include <string.h>
 #include "hero_sim.h"
 
@@ -105,6 +107,32 @@ bool hero_map_build(HeroSim *s, const uint16_t *lm) {
 /* the roles the AI's places start with, in order (the local player: the knight) */
 static const uint8_t AI_ROLES[HERO_TEAM_MAX] = { 2, 3, 1, 4, 0, 5, 6, 2 };
 
+/* health by role (barrel man, builder, knight, archer, shield man, white
+ * mage, dark mage) and the kings': about 10 slashes (to tune) */
+static const int16_t ROLE_HEALTH[HERO_ROLES] = { 80, 80, 100, 60, 140, 60, 60 };
+enum { KING_HEALTH = 200 };
+
+/* a hero at his tent, as at the start or respawning: place k of his team */
+static void place_at_tent(HeroSim *s, HeroActor *a, int k) {
+  int inward = a->team == 0 ? 1 : -1;  /* toward the middle of the map */
+  a->facing_right = inward > 0;
+  a->x = (s->tent_x[a->team] - 8 + inward * (24 + k * 14)) * HERO_FIX;
+  a->y = (s->ground_y - 16) * HERO_FIX;
+  a->vx = a->vy = 0;
+  a->on_ground = 1;
+  a->climbing = a->jumping = 0;
+  a->coyote = a->jump_buf = a->drop_timer = 0;
+  a->drop_row = -1;
+  a->health = a->max_health;
+  a->aim_x = (int16_t)(inward * 256);
+  a->aim_y = 0;
+  a->action = a->action_time = a->cool = a->hurt = 0;
+  a->dead = 0;
+  a->dead_time = 0;
+  a->calm = 0;
+  a->hit_mask = 0;
+}
+
 static uint32_t rnd(HeroSim *s) {
   uint32_t x = s->rng;
   x ^= x << 13; x ^= x >> 17; x ^= x << 5;
@@ -116,25 +144,27 @@ void hero_sim_start(HeroSim *s, const HeroWorld *w, const HeroSettings *set) {
   s->step = 0;
   s->rng = set->seed | 1;
   memset(s->actor, 0, sizeof s->actor);
+  memset(s->shot, 0, sizeof s->shot);
   int size = set->team_size < 1 ? 1 : set->team_size > HERO_TEAM_MAX ? HERO_TEAM_MAX : set->team_size;
   int mine = set->player_team & 1;
   int32_t foot = (s->ground_y - 16) * HERO_FIX;
+  s->winner = 0;
+  s->over_steps = 0;
+  s->events = 0;
+  memset(s->event, 0, sizeof s->event);
+  memset(s->pad, 0, sizeof s->pad);
   /* players 0-7: the local player's team; 8-15: the other team */
   for (int side = 0; side < 2; side++)
     for (int k = 0; k < size; k++) {
       HeroActor *a = &s->actor[side * HERO_TEAM_MAX + k];
       int team = side == 0 ? mine : !mine;
-      int inward = team == 0 ? 1 : -1;  /* toward the middle of the map */
       a->kind = HERO_ACTOR_HERO;
       a->team = (uint8_t)team;
       a->role = side == 0 && k == 0 ? HERO_ROLE_KNIGHT : AI_ROLES[k];
       a->human = side == 0 && k == 0;
-      a->facing_right = inward > 0;
-      a->x = (s->tent_x[team] - 8 + inward * (24 + k * 14)) * HERO_FIX;
-      a->y = foot;
-      a->on_ground = 1;
-      a->health = 18;
-      a->drop_row = -1;
+      a->max_health = ROLE_HEALTH[a->role];
+      a->next_role = a->role;
+      place_at_tent(s, a, k);
       a->anim_time = (uint16_t)(rnd(s) & 31);   /* (not all in step) */
     }
   for (int team = 0; team < 2; team++) {
@@ -145,7 +175,8 @@ void hero_sim_start(HeroSim *s, const HeroWorld *w, const HeroSettings *set) {
     k->x = (team == 1 ? s->tent_x[1] + TENT_TO_KING : s->tent_x[0] - TENT_TO_KING - 16) * HERO_FIX;
     k->y = foot;
     k->on_ground = 1;
-    k->health = 40;
+    k->health = k->max_health = KING_HEALTH;
+    k->aim_x = (int16_t)(team == 0 ? 256 : -256);
     k->drop_row = -1;
   }
 }
@@ -288,9 +319,10 @@ static void climb_step(HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t in
   if (a->anim_time >= CLIMB_PX) { a->anim_time = 0; a->anim_frame++; }
 }
 
-static void move_actor(HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t in) {
-  uint16_t press = (uint16_t)(in & ~a->held);
-  a->held = in;
+/* `in` the buttons held, `press` those new this step; a lunge (combat,
+ * below) carries the body at its own speed, no gravity */
+static void move_actor(HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t in, uint16_t press) {
+  bool lunge = a->action == HERO_ACT_LUNGE;
   if (press & HERO_IN_JUMP) a->jump_buf = JUMP_BUFFER;
   else if (a->jump_buf) a->jump_buf--;
   if (a->drop_timer && !--a->drop_timer) a->drop_row = -1;
@@ -310,9 +342,10 @@ static void move_actor(HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t in
   if (a->climbing) { climb_step(s, w, a, in, press); return; }
 
   /* running */
-  int dir = (in & HERO_IN_RIGHT ? 1 : 0) - (in & HERO_IN_LEFT ? 1 : 0);
+  int dir = lunge ? 0 : (in & HERO_IN_RIGHT ? 1 : 0) - (in & HERO_IN_LEFT ? 1 : 0);
   int acc = a->on_ground ? ACCEL : AIR_ACCEL;
-  if (dir) {
+  if (lunge) {
+  } else if (dir) {
     a->facing_right = dir > 0;
     if (a->vx * dir < 0) acc += a->on_ground ? DECEL : 0;   /* turning */
     a->vx += dir * acc;
@@ -367,7 +400,7 @@ static void move_actor(HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t in
   if (!a->on_ground) {
     if (a->coyote) a->coyote--;
     if (a->jumping && a->vy < 0 && !(in & (HERO_IN_JUMP | HERO_IN_UP)) && a->vy < -JUMP_CUT) a->vy = -JUMP_CUT;
-    a->vy += GRAVITY;
+    if (!lunge) a->vy += GRAVITY;
     if (a->vy > FALL_MAX) a->vy = FALL_MAX;
     int32_t ny = a->y + a->vy;
     int nfeet = (ny >> 8) + FOOT;
@@ -406,14 +439,395 @@ static void move_actor(HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t in
   }
 }
 
+/* ---- combat and rules ----
+ * The slash: an 18-step swing (the role's fighting animation, 6 steps a
+ * frame) that hits from its 6th to its 10th step everything of the other
+ * team within 24 px of the body's middle (plus their half width) in a 90
+ * degree arc along the aim, each once; running is half as fast meanwhile. A hit takes health, throws the one hit back along the
+ * aim (12 steps without control) and plays the clash; at 0 he dies (the
+ * death cry), lies there, and comes back at his tent 5 s later. The kings
+ * stand at their tents, swing at enemies next to them, and heal when no one
+ * has hit them for 5 s; a king's death ends the match. */
+enum {
+  SLASH_STEPS = 18, SLASH_HIT = 6, SLASH_HIT_END = 10, SLASH_COOL = 4,
+  SLASH_REACH = 24 + 6, SLASH_DAMAGE = 20,
+  KNOCK = 2 * HERO_FIX, KNOCK_UP = 300, HURT_STEPS = 12,
+  KING_REACH = 28, KING_COOL = 40, KING_DAMAGE = 15,   /* (he reaches as far as a knight) */
+  KING_CALM = 5 * HERO_STEP_RATE, KING_HEAL_EVERY = 20,
+  A_DEADLY = 0x0100,
+};
+
+static uint32_t isqrt(uint32_t v) {
+  uint32_t r = 0, b = 1u << 30;
+  while (b > v) b >>= 2;
+  while (b) {
+    if (v >= r + b) { v -= r + b; r = (r >> 1) + b; } else r >>= 1;
+    b >>= 2;
+  }
+  return r;
+}
+
+static void event(HeroSim *s, uint8_t sound, const HeroActor *at) {
+  if (s->events >= HERO_EVENTS) return;
+  HeroEvent *e = &s->event[s->events++];
+  e->sound = sound;
+  e->x = (int16_t)hero_mid_x(at);
+  e->y = (int16_t)hero_mid_y(at);
+}
+
+static bool alive(const HeroActor *a) { return a->kind != HERO_ACTOR_NONE && !a->dead; }
+
+static void kill(HeroSim *s, HeroActor *a) {
+  a->dead = 1;
+  a->dead_time = 0;
+  a->health = 0;
+  a->action = 0;
+  a->hurt = 0;
+  a->climbing = 0;
+  a->vx = 0;
+  event(s, HERO_SOUND_DEATH, a);
+  if (a->kind == HERO_ACTOR_KING && !s->winner) s->winner = (uint8_t)(2 - a->team);   /* the other team + 1 */
+}
+
+static void damage(HeroSim *s, HeroActor *t, int amount, int dir) {
+  t->health = (int16_t)(t->health - amount);
+  t->calm = 0;
+  event(s, HERO_SOUND_CLASH, t);
+  if (t->health <= 0) { kill(s, t); return; }
+  if (t->kind == HERO_ACTOR_KING) return;   /* (he stands his ground) */
+  t->hurt = HURT_STEPS;
+  t->action = 0;
+  t->climbing = 0;
+  t->vx = dir * KNOCK;
+  if (t->on_ground) { t->vy = -KNOCK_UP; t->on_ground = 0; }
+}
+
+/* the slash's hit: everything of the other team in the arc */
+static void slash_hits(HeroSim *s, HeroActor *a) {
+  bool king = a->kind == HERO_ACTOR_KING;
+  int reach = king ? KING_REACH + 4 : SLASH_REACH;
+  for (int j = 0; j < HERO_ACTORS; j++) {
+    HeroActor *t = &s->actor[j];
+    if (t == a || !alive(t) || t->team == a->team || (a->hit_mask >> j & 1)) continue;
+    int dx = hero_mid_x(t) - hero_mid_x(a), dy = hero_mid_y(t) - hero_mid_y(a);
+    int32_t d2 = dx * dx + dy * dy;
+    if (d2 > reach * reach) continue;
+    int32_t dot = dx * a->aim_x + dy * a->aim_y;          /* |d| |aim| cos */
+    if (d2 > 8 * 8 && (dot <= 0 || (int64_t)dot * dot * 2 < (int64_t)d2 * 256 * 256)) continue;   /* outside 45 degrees each side */
+    a->hit_mask |= 1u << j;
+    int dir = a->aim_x > 0 ? 1 : a->aim_x < 0 ? -1 : (dx >= 0 ? 1 : -1);
+    damage(s, t, king ? KING_DAMAGE : SLASH_DAMAGE, dir);
+  }
+}
+
+static void start_slash(HeroActor *a) {
+  a->action = HERO_ACT_SLASH;
+  a->action_time = 0;
+  a->hit_mask = 0;
+  if (a->aim_x) a->facing_right = a->aim_x > 0;
+}
+
+/* ---- arrows ----
+ * The archer holds the button to draw (his drawing animation, 00:9263) and
+ * lets go to shoot along the aim: from the least draw (8 steps) to a full
+ * one (40) the arrow flies at 3 to 7 px a step and does 8 to 20 damage. It
+ * falls 0.15 px a step faster each step, hits the first of the other team
+ * it meets (throwing him back as a slash does), and sticks in walls for 2
+ * s. His secondary, the volley: three arrows fanned about 9 degrees apart,
+ * every 3 s. The game's shooting sound ($98). */
+enum {
+  DRAW_MIN = 8, SHOT_COOL = 12,
+  ARROW_SLOW = 3 * HERO_FIX, ARROW_FAST = 7 * HERO_FIX,
+  ARROW_WEAK = 8, ARROW_STRONG = 20,
+  ARROW_GRAVITY = 38,
+  ARROW_STUCK = 2 * HERO_STEP_RATE, ARROW_LIFE = 4 * HERO_STEP_RATE,
+  VOLLEY_COOL = 3 * HERO_STEP_RATE, VOLLEY_SPREAD = 40, VOLLEY_POWER = 200,
+};
+
+/* an arrow from the archer's chest along (ax, ay) (256 long), power 0-256 */
+static void shoot(HeroSim *s, HeroActor *a, int ax, int ay, int power) {
+  HeroShot *sh = NULL;
+  for (int i = 0; i < HERO_SHOTS && !sh; i++) if (!s->shot[i].kind) sh = &s->shot[i];
+  for (int i = 0; i < HERO_SHOTS && !sh; i++) if (s->shot[i].stuck) sh = &s->shot[i];   /* (full: one stuck in a wall goes) */
+  if (!sh) return;
+  int speed = ARROW_SLOW + (ARROW_FAST - ARROW_SLOW) * power / 256;
+  memset(sh, 0, sizeof *sh);
+  sh->kind = HERO_SHOT_ARROW;
+  sh->team = a->team;
+  sh->damage = (int16_t)(ARROW_WEAK + (ARROW_STRONG - ARROW_WEAK) * power / 256);
+  sh->life = ARROW_LIFE;
+  sh->x = hero_mid_x(a) * HERO_FIX + ax * 8;
+  sh->y = (hero_mid_y(a) - 2) * HERO_FIX + ay * 8;
+  sh->vx = ax * speed / 256;
+  sh->vy = ay * speed / 256;
+}
+
+static void shots_step(HeroSim *s, const HeroWorld *w) {
+  for (int i = 0; i < HERO_SHOTS; i++) {
+    HeroShot *sh = &s->shot[i];
+    if (!sh->kind) continue;
+    if (!sh->life || !--sh->life) { sh->kind = 0; continue; }
+    if (sh->stuck) continue;
+    sh->vy += ARROW_GRAVITY;
+    int32_t ax = sh->vx < 0 ? -sh->vx : sh->vx, ay = sh->vy < 0 ? -sh->vy : sh->vy;
+    int n = (int)((ax > ay ? ax : ay) >> 9) + 1;         /* (2 px at most at a time) */
+    for (int k = 0; k < n && sh->kind && !sh->stuck; k++) {
+      sh->x += sh->vx / n;
+      sh->y += sh->vy / n;
+      int px = sh->x >> 8, py = sh->y >> 8;
+      if (px < 0 || px >= HERO_MAP_W * 8 || py >= HERO_MAP_H * 8) { sh->kind = 0; break; }
+      uint16_t at = py >= 0 ? attr_at(s, w, px, py) : 0;
+      if ((at & A_WALL) || ((at & A_SLOPE) && py >= surface(s, w, px, py >> 3))) {
+        sh->stuck = 1;
+        sh->life = ARROW_STUCK;
+        break;
+      }
+      for (int j = 0; j < HERO_ACTORS; j++) {
+        HeroActor *t = &s->actor[j];
+        if (!alive(t) || t->team == sh->team) continue;
+        int feet = (t->y >> 8) + FOOT, mx = hero_mid_x(t);
+        if (px < mx - 6 || px > mx + 6 || py < feet - BODY_H || py > feet) continue;
+        damage(s, t, sh->damage, sh->vx >= 0 ? 1 : -1);
+        sh->kind = 0;
+        break;
+      }
+    }
+  }
+}
+
+/* ---- the knight's lunge ----
+ * A dash along the aim, 5 px a step for 10 steps (not steeper upward than
+ * 3 px a step; no gravity meanwhile: it crosses gaps), striking everything
+ * of the other team it passes within 14 px for 25 damage, every 1.5 s. */
+enum { LUNGE_STEPS = 10, LUNGE_SPEED = 5 * HERO_FIX, LUNGE_UP = 3 * HERO_FIX, LUNGE_REACH = 14, LUNGE_DAMAGE = 25, LUNGE_COOL = 90 };
+
+static void start_lunge(HeroActor *a) {
+  a->action = HERO_ACT_LUNGE;
+  a->action_time = 0;
+  a->hit_mask = 0;
+  a->vx = a->aim_x * LUNGE_SPEED / 256;
+  a->vy = a->aim_y * LUNGE_SPEED / 256;
+  if (a->vy < -LUNGE_UP) a->vy = -LUNGE_UP;
+  if (a->on_ground && a->vy > 0) a->vy = 0;
+  if (a->vy < 0) a->on_ground = 0;
+  a->jumping = 0;
+  if (a->aim_x) a->facing_right = a->aim_x > 0;
+}
+
+static void lunge_hits(HeroSim *s, HeroActor *a) {
+  for (int j = 0; j < HERO_ACTORS; j++) {
+    HeroActor *t = &s->actor[j];
+    if (!alive(t) || t->team == a->team || (a->hit_mask >> j & 1)) continue;
+    int dx = hero_mid_x(t) - hero_mid_x(a), dy = hero_mid_y(t) - hero_mid_y(a);
+    if (dx * dx + dy * dy > LUNGE_REACH * LUNGE_REACH) continue;
+    a->hit_mask |= 1u << j;
+    damage(s, t, LUNGE_DAMAGE, a->vx >= 0 ? 1 : -1);
+  }
+}
+
+/* an action under way (`in`: the buttons held) */
+static void action_step(HeroSim *s, HeroActor *a, uint16_t in) {
+  switch (a->action) {
+  case HERO_ACT_SLASH:
+    a->action_time++;
+    if (a->action_time >= SLASH_HIT && a->action_time <= SLASH_HIT_END) slash_hits(s, a);
+    if (a->action_time >= SLASH_STEPS) {
+      a->action = 0;
+      a->cool = a->kind == HERO_ACTOR_KING ? KING_COOL : SLASH_COOL;
+    }
+    break;
+  case HERO_ACT_DRAW:
+    if (a->action_time < HERO_DRAW_FULL) a->action_time++;
+    if (!(in & HERO_IN_ATTACK)) {      /* let go: the arrow */
+      int t = a->action_time < DRAW_MIN ? DRAW_MIN : a->action_time;
+      shoot(s, a, a->aim_x, a->aim_y, (t - DRAW_MIN) * 256 / (HERO_DRAW_FULL - DRAW_MIN));
+      event(s, HERO_SOUND_ARROW, a);
+      a->action = 0;
+      a->cool = SHOT_COOL;
+    }
+    break;
+  case HERO_ACT_LUNGE:
+    a->action_time++;
+    lunge_hits(s, a);
+    if (a->action_time >= LUNGE_STEPS || !a->vx) {
+      a->action = 0;
+      a->vx /= 2;
+      if (a->vy < 0) a->vy = 0;
+      a->cool = SLASH_COOL;
+      a->cool2 = LUNGE_COOL;
+    }
+    break;
+  default: a->action = 0; break;
+  }
+}
+
+static void set_aim(HeroActor *a, const HeroInput *in) {
+  if (in && (in->buttons & HERO_IN_AIM) && (in->aim_x || in->aim_y)) {
+    int32_t x = in->aim_x, y = in->aim_y;
+    while (x > 4096 || x < -4096 || y > 4096 || y < -4096) { x /= 2; y /= 2; }   /* (no overflow below) */
+    if (!x && !y) x = a->facing_right ? 1 : -1;
+    uint32_t len = isqrt((uint32_t)(x * x + y * y));
+    if (!len) len = 1;
+    a->aim_x = (int16_t)(x * 256 / (int32_t)len);
+    a->aim_y = (int16_t)(y * 256 / (int32_t)len);
+  } else {
+    a->aim_x = (int16_t)(a->facing_right ? 256 : -256);
+    a->aim_y = 0;
+  }
+}
+
+/* the primary action (the button pressed or held) and the secondary (the
+ * other roles' own: phase 5; until then they slash) */
+static void primary(HeroActor *a) {
+  if (a->role == HERO_ROLE_ARCHER) {
+    a->action = HERO_ACT_DRAW;
+    a->action_time = 0;
+    if (a->aim_x) a->facing_right = a->aim_x > 0;
+  } else {
+    start_slash(a);
+  }
+}
+static void secondary(HeroSim *s, HeroActor *a) {
+  if (a->role == HERO_ROLE_ARCHER) {
+    for (int k = -1; k <= 1; k++)
+      shoot(s, a, a->aim_x - a->aim_y * k * VOLLEY_SPREAD / 256, a->aim_y + a->aim_x * k * VOLLEY_SPREAD / 256, VOLLEY_POWER);
+    event(s, HERO_SOUND_ARROW, a);
+    a->cool = SHOT_COOL;
+    a->cool2 = VOLLEY_COOL;
+    if (a->aim_x) a->facing_right = a->aim_x > 0;
+  } else if (a->role == HERO_ROLE_KNIGHT) {
+    start_lunge(a);
+  }
+}
+
+/* ---- the role wheel ----
+ * At his tent (standing within 40 px of its middle) or while dead, the
+ * wheel button opens a ring of the seven roles; the aim (when it moves) or
+ * left / right picks one; jump, attack or the wheel button again takes it: at once at
+ * the tent (with full health), when he comes back if dead. He stands while
+ * it's open. The ring starts at the top and goes clockwise: the directions,
+ * 256 long. */
+static const int16_t WHEEL_DIR[HERO_ROLES][2] = {
+  { 0, -256 }, { 200, -160 }, { 250, 57 }, { 111, 231 }, { -111, 231 }, { -250, 57 }, { -200, -160 },
+};
+
+static void set_role(HeroActor *a, int role) {
+  a->role = (uint8_t)role;
+  a->next_role = (uint8_t)role;
+  a->max_health = ROLE_HEALTH[role];
+  a->health = a->max_health;
+  a->action = 0;
+  a->cool = a->cool2 = 0;
+}
+
+/* true while the wheel is open (the hero does nothing else) */
+static bool wheel_step(HeroSim *s, HeroActor *a, const HeroInput *in, uint16_t b, uint16_t press) {
+  bool at_tent = a->on_ground && !a->climbing && hero_mid_x(a) >= s->tent_x[a->team] - HERO_TENT_REACH &&
+                 hero_mid_x(a) <= s->tent_x[a->team] + HERO_TENT_REACH;
+  if (!a->wheel) {
+    if ((press & HERO_IN_WHEEL) && (a->dead || at_tent) && !a->action) {
+      a->wheel = 1;
+      a->wheel_sel = a->dead ? a->next_role : a->role;
+      return true;
+    }
+    return false;
+  }
+  if (!a->dead && !at_tent) { a->wheel = 0; return false; }   /* (thrown away from the tent) */
+  int16_t ox = a->aim_x, oy = a->aim_y;
+  if (in && (b & HERO_IN_AIM) && (in->aim_x || in->aim_y)) set_aim(a, in);
+  if (a->aim_x != ox || a->aim_y != oy) {   /* (the aim moved: it picks; else the keys do) */
+    int best = 0;
+    int32_t bd = INT32_MIN;
+    for (int r = 0; r < HERO_ROLES; r++) {
+      int32_t d = WHEEL_DIR[r][0] * a->aim_x + WHEEL_DIR[r][1] * a->aim_y;
+      if (d > bd) { bd = d; best = r; }
+    }
+    a->wheel_sel = (uint8_t)best;
+  }
+  if (press & HERO_IN_LEFT) a->wheel_sel = (uint8_t)((a->wheel_sel + HERO_ROLES - 1) % HERO_ROLES);
+  if (press & HERO_IN_RIGHT) a->wheel_sel = (uint8_t)((a->wheel_sel + 1) % HERO_ROLES);
+  if (press & (HERO_IN_WHEEL | HERO_IN_ATTACK | HERO_IN_JUMP)) {
+    a->wheel = 0;
+    if (a->dead) a->next_role = a->wheel_sel;
+    else if (a->wheel_sel != a->role) set_role(a, a->wheel_sel);
+    else a->next_role = a->role;
+  }
+  return true;
+}
+
+static void hero_step(HeroSim *s, const HeroWorld *w, HeroActor *a, int k, const HeroInput *in) {
+  uint16_t b = in ? in->buttons : 0;
+  uint16_t press = (uint16_t)(b & ~a->held);
+  a->held = b;
+  if (a->dead) {
+    a->dead_time++;
+    wheel_step(s, a, in, b, press);
+    move_actor(s, w, a, 0, 0);         /* (the body falls and lies) */
+    if (a->dead_time >= HERO_RESPAWN_STEPS && !s->winner) {
+      a->wheel = 0;
+      if (a->next_role != a->role) { a->role = a->next_role; a->max_health = ROLE_HEALTH[a->role]; }
+      place_at_tent(s, a, k);
+    }
+    return;
+  }
+  if (a->hurt) { a->hurt--; b = press = 0; }
+  if (s->winner) { b &= (uint16_t)~(HERO_IN_ATTACK | HERO_IN_SPECIAL); press &= b; }
+  if (a->cool) a->cool--;
+  if (a->cool2) a->cool2--;
+  if (wheel_step(s, a, in, b, press)) { move_actor(s, w, a, 0, 0); return; }
+  if (!a->action || a->action == HERO_ACT_DRAW) set_aim(a, in);
+  if (a->action == HERO_ACT_DRAW && a->aim_x) a->facing_right = a->aim_x > 0;
+  bool ready = !a->action && !a->cool && !a->climbing;
+  if (ready && (press & HERO_IN_SPECIAL) && !a->cool2) secondary(s, a);
+  else if (ready && (b & HERO_IN_ATTACK)) primary(a);
+  bool facing = a->facing_right;
+  move_actor(s, w, a, b, press);
+  if (a->action) {
+    a->facing_right = facing;
+    if (a->on_ground && a->action != HERO_ACT_LUNGE) {   /* slower while swinging or drawing */
+      int max = a->action == HERO_ACT_DRAW ? RUN / 3 : RUN / 2;
+      if (a->vx > max) a->vx = max;
+      if (a->vx < -max) a->vx = -max;
+    }
+    action_step(s, a, b);
+  }
+  /* deadly ground (spikes, water) and the bottom of the map */
+  int feet = (a->y >> 8) + FOOT;
+  if (feet >= HERO_MAP_H * 8 || (a->on_ground && (attr_at(s, w, hero_mid_x(a), feet) & A_DEADLY) && !(attr_at(s, w, hero_mid_x(a), feet) & A_WALL)))
+    kill(s, a);
+}
+
+static void king_step(HeroSim *s, HeroActor *k) {
+  if (k->dead) { if (k->dead_time < 0xFFFF) k->dead_time++; return; }
+  if (k->calm < 0xFFFF) k->calm++;
+  if (k->calm >= KING_CALM && k->health < k->max_health && s->step % KING_HEAL_EVERY == 0) k->health++;
+  if (k->cool) k->cool--;
+  if (k->action) { action_step(s, k, 0); return; }
+  if (k->cool || s->winner) return;
+  /* an enemy next to him: turn to him and swing */
+  for (int j = 0; j < HERO_PLAYERS; j++) {
+    const HeroActor *t = &s->actor[j];
+    if (!alive(t) || t->team == k->team) continue;
+    int dx = hero_mid_x(t) - hero_mid_x(k), dy = hero_mid_y(t) - hero_mid_y(k);
+    if (dx < -KING_REACH || dx > KING_REACH || dy < -20 || dy > 20) continue;
+    k->facing_right = dx >= 0;
+    k->aim_x = (int16_t)(dx >= 0 ? 256 : -256);
+    k->aim_y = 0;
+    start_slash(k);
+    break;
+  }
+}
+
 void hero_sim_step(HeroSim *s, const HeroWorld *w, const HeroInput *in, int n) {
   s->step++;
+  s->events = 0;
+  if (s->winner) s->over_steps++;
   for (int i = 0; i < HERO_ACTORS; i++) {
     HeroActor *a = &s->actor[i];
-    if (a->kind == HERO_ACTOR_NONE) continue;
-    uint16_t b = (i < HERO_PLAYERS && i < n && a->human) ? in[i].buttons : 0;
-    move_actor(s, w, a, b);
+    if (a->kind == HERO_ACTOR_HERO) hero_step(s, w, a, i % HERO_TEAM_MAX, (i < n && a->human) ? &in[i] : NULL);
+    else if (a->kind == HERO_ACTOR_KING) king_step(s, a);
   }
+  shots_step(s, w);
 }
 
 uint64_t hero_sim_hash(const HeroSim *s) {

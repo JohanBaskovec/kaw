@@ -153,6 +153,12 @@ void snes_set_mouse(Snes *s, int port, int dx, int dy, int buttons);
 void snes_set_audio_decoupled(Snes *s, bool on);
 bool snes_audio_decoupled_active(Snes *s);
 void snes_audio_run(Snes *s, int samples);
+/* A write to a CPU-to-sound port ($2140 + port) as the CPU makes it, for a
+ * machine of which only the sound chip runs (hero mode sends the game's
+ * sound effects this way). Decoupled, writes are queued and delivered as the
+ * sound chip runs; `new_batch` starts a new group of them, as a frame's
+ * writes are (delivered ~2 ms after the group before). */
+void snes_apu_port_write(Snes *s, int port, uint8_t v, bool new_batch);
 
 /* ---- Native (translated) game code ----
  * A native function replaces the original 65816 routine starting at `addr`

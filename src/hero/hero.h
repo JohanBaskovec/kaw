@@ -39,6 +39,7 @@ enum {
   HERO_IN_ATTACK = 1 << 5,      /* the role's main action, toward the aim */
   HERO_IN_SPECIAL = 1 << 6,     /* the role's second action */
   HERO_IN_AIM = 1 << 7,         /* aim_x / aim_y are set (mouse, touch, right stick) */
+  HERO_IN_WHEEL = 1 << 8,       /* the role wheel (at the tent, or while dead) */
 };
 typedef struct {
   uint16_t buttons;
@@ -66,6 +67,7 @@ typedef struct {
   bool pointer_on;            /* the mouse or a finger over the view ... */
   int16_t pointer_x, pointer_y;   /* ... here, in the view's pixels (as last rendered) */
   bool pointer_down;          /* its button held / finger down */
+  bool pointer_right;         /* the right button held (a match: the secondary action) */
 } HeroAppInput;
 
 typedef enum { HERO_SCREEN_SETUP, HERO_SCREEN_MATCH } HeroScreen;
@@ -80,6 +82,9 @@ void hero_app_render(HeroApp *a, uint32_t *fb, int w, int h, int stride);   /* w
 HeroScreen hero_app_screen(const HeroApp *a);
 uint32_t hero_app_match_steps(const HeroApp *a);  /* steps of the match on (tests) */
 bool hero_app_quit(const HeroApp *a);              /* Quit was chosen */
+/* the local hero in the match on (tests): his aim (a direction 256 long),
+ * action (1: slashing) and health; false on the set-up screen */
+bool hero_app_local(const HeroApp *a, int *aim_x, int *aim_y, int *action, int *health);
 void hero_app_audio_run(HeroApp *a, int samples);  /* the sound chip on real time (32 kHz samples) */
 int hero_app_audio_read(HeroApp *a, int16_t *out, int max_frames);   /* interleaved stereo */
 

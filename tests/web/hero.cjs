@@ -4,7 +4,9 @@
 //   game's machine never runs, the game-only toolbar options are hidden, its
 //   set-up screen is drawn
 // - Enter starts a match: it steps 60 times a second, the view is drawn,
-//   holding Right runs the hero; Esc goes back to the set-up screen
+//   holding Right runs the hero; the mouse held left or right of him slashes
+//   that way (the cursor hidden: the game draws a crosshair); Esc goes back
+//   to the set-up screen
 // - a click on Start (the mouse) starts a match too
 // - the choice is remembered; the enhanced game still starts as before
 const { chromium } = require('playwright');
@@ -101,6 +103,21 @@ async function litShare(page) {
     lit = await litShare(page);
     console.log('match lit share:', lit.toFixed(2));
     if (lit < 0.5) fail('the match view looks empty');
+    // the mouse aims and strikes: held left of the hero, he slashes to the left; then to the right
+    const cb = await page.locator('canvas').boundingBox();
+    const local = (k) => page.evaluate((k) => Module._kaw_web_hero_local(k), k);
+    for (const [side, fx] of [['left', 0.1], ['right', 0.9]]) {
+      await page.mouse.move(cb.x + cb.width * fx, cb.y + cb.height * 0.5);
+      await page.mouse.down();
+      const slashed = await waitUntil(async () => await local(2) === 1, 1000);
+      const ax = await local(0);
+      if (side === 'right') await page.screenshot({ path: path.join(out, 'web_hero_slash.png') });
+      await page.mouse.up();
+      console.log('mouse ' + side + ': slash ' + slashed + ', aim x ' + ax);
+      if (!slashed || (side === 'left' ? ax >= 0 : ax <= 0)) fail('a click ' + side + ' of the hero should slash that way');
+      await page.waitForTimeout(400);
+    }
+    if (await page.evaluate(() => getComputedStyle(document.querySelector('canvas')).cursor) !== 'none') fail('the cursor should be hidden in a match (the crosshair instead)');
     await page.keyboard.press('Escape');
     if (!await waitUntil(async () => await heroScreen(page) === 0, 3000)) fail('Esc did not go back to the set-up screen');
   }
