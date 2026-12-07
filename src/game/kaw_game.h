@@ -858,6 +858,13 @@ void kaw_picture_copy(Snes *s);       /* 04:C87A */
 void kaw_clear_text(Snes *s);         /* 0E:E75F */
 void kaw_fire_spread(Snes *s);        /* 0E:8C48 */
 void kaw_fire(Snes *s);               /* 0E:8AFE, object state handler */
+void kaw_fall_stop(Snes *s);          /* 0E:8CC3, object state handler */
+void kaw_burst_death(Snes *s);        /* 0E:9C94, a unit type's death routine */
+void kaw_burst_pieces8(Snes *s);      /* 0E:9CAA, object state handler */
+void kaw_piece_sparkles(Snes *s);     /* 0E:9D1A, secondary handler */
+void kaw_boss_smoke(Snes *s);         /* 0E:F20D, object state handler (bosses.c) */
+void kaw_part_smoke(Snes *s);         /* 0E:F322, object state handler (bosses.c) */
+void kaw_smoke(Snes *s);              /* 0E:FC16, object state handler (bosses.c) */
 void kaw_climb(Snes *s);              /* 0E:87F5, object state handler */
 void kaw_idle_anim(Snes *s);          /* 0E:D39F, secondary handler */
 void kaw_unit_action_end(Snes *s);    /* 0E:B070, object state handler */

@@ -579,10 +579,32 @@ pair `0E:CE34`, handlers `0E:F37B` / `F3B3`) and the tent's drawing
 (`0E:DAD5`, with `DC2B`, `DC14` and `0D:FA2F` inlined). Run again after
 them: all 181 runs, and the recorded playthrough, step no original
 instruction. `tests/regress.sh` keeps it so (section 9): the busy runs on
-every level, the mouse and menu runs, the title, menus, attract demo and
-recordings with natives on must leave their traces empty. Original code
+every level, the mouse and menu runs, the title, menus and attract demo
+with natives on must leave their traces empty, and so must the recordings
+replayed in 5-second stretches (`kaw-explore -u`, below). Original code
 still runs in faithful mode, as verify mode's reference, on paths forced
 or never seen, and in code no test reaches.
+
+**The recordings' check was blind until December 2026.** It replayed each
+recording whole with natives on and wanted an empty trace, but natives on
+is shorter than the original (lag, loading), so the replay loses the
+recording's timing within seconds and plays another game: one that mostly
+stands around in the first level. The first recordings of the real world
+(`realworld1_2.inp`, `realworld2_cavern1.inp`) showed it: verify mode had
+no difference along them (it runs the original where nothing is
+translated), but `kaw-explore -u` (each 5-second stretch replayed from its
+state with natives on) found about 300 instructions of game logic still
+interpreted: the handlers `0E:8CC3` (something falling until it lands),
+`0E:9C94` / `9CAA` / `9D1A` (a unit type's own death: it bursts into 8
+sparkling pieces), the beaten bosses' smoke (`0E:F20D`, `F322`, `FC16`,
+with `F2D0` and `FC49` inlined) and the collision pairs `0E:C50E`,
+`C8A4`, `CEB2` and (in `training2_6.inp`, once) `C56F`. All translated
+now. Section 9 checks the recordings that way: `kaw-explore -u` also
+writes `untranslated.trace`, the instructions the interpreter ran once
+each stretch is idle (frame waits aside: they're native resume points, and
+the pass of a wait loop a stretch's state was saved in is left out), which
+must be empty. The code the old build left interpreted along
+`realworld1_2.inp` shows in it as 103,641 instructions at 164 addresses.
 
 About 660 entry points have natives (and 90 glue entries; about 475 when the analyser count below was taken),
 of roughly 500 entry points the analyser knows (286 functions, 221

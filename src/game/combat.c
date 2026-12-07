@@ -852,6 +852,58 @@ static void pair_roller(Snes *s) {
   call(s, 0x85A8, b);
 }
 
+/* 0E:C50E: kind $0C ($79 after a swap) meets something: when the other
+ * shows parts $190B, the kind $0C one breaks (counter -1, drawing $20,
+ * 7 pieces (0E:C857), a sound ($9E), an object at its place (0E:A061,
+ * offsets 0)) and the other becomes parts $1968, drawing $20, no more
+ * collisions, handler 0E:877D, attributes $28. (The real world's second
+ * level.) */
+static void pair_c50e(Snes *s) {
+  pair_order(s, DP_COLL_A, OBJ_KIND, 0x000C, false);
+  uint16_t parts = obj_get(s, coll_b(s), OBJ_PARTS);
+  set_c(s, parts >= 0x190B);
+  if (parts != 0x190B) return;
+  uint16_t a = coll_a(s);
+  obj_set(s, a, OBJ_COUNTER, 0xFFFF);
+  obj_set(s, a, OBJ_DRAW, 0x0020);
+  call_x(s, 0xC857, a, 6);
+  sound(s, a, 0x009E);
+  dp_set(s, 0x0C, 0);
+  dp_set(s, 0x0E, 0);
+  call(s, 0xA061, a);
+  uint16_t b = coll_b(s);
+  obj_set(s, b, OBJ_DRAW, 0x0020);
+  obj_set(s, b, OBJ_COLLIDE, 0);
+  obj_set(s, b, OBJ_PARTS, 0x1968);
+  obj_set(s, b, OBJ_HANDLER, 0x877D);
+  obj_set(s, b, OBJ_ATTR, 0x0028);
+}
+
+/* 0E:C8A4: kind $15 ($79 after a swap) meets something: a sound ($AA),
+ * it's done (handler 0E:8CBA), one more in 7F:6567 */
+static void pair_c8a4(Snes *s) {
+  pair_order(s, DP_COLL_A, OBJ_KIND, 0x0015, false);
+  uint16_t a = coll_a(s);
+  sound(s, a, 0x00AA);
+  obj_set(s, a, OBJ_HANDLER, 0x8CBA);
+  nat_w16(s, 0x7F6567, (uint16_t)(nat_r16(s, 0x7F6567) + 1));
+}
+
+/* 0E:C56F: kind 1 ($79 after a swap) meets something: the other turns
+ * round (0E:B38E) */
+static void pair_c56f(Snes *s) {
+  pair_order(s, DP_COLL_A, OBJ_KIND, 0x0001, false);
+  call(s, 0xB38E, coll_b(s));
+}
+
+/* 0E:CEB2: type $1A meets something: the other one dies (0E:9D32, the
+ * routine 0E:9DF6) */
+static void pair_ceb2(Snes *s) {
+  uint16_t type = obj_get(s, coll_a(s), OBJ_COLLIDE);
+  set_c(s, type >= 0x1A);
+  kill_by(s, type == 0x1A ? coll_b(s) : coll_a(s), 0x9DF6);
+}
+
 /* 0E:D0E3 (jsr): attribute bits $0E00 of the object X cleared */
 static uint16_t attr_clear(Snes *s, uint16_t o) {
   uint16_t a = obj_get(s, o, OBJ_ATTR) & 0xF1FF;
@@ -899,6 +951,10 @@ bool kaw_pair_run(Snes *s, uint16_t h) {
     case 0xCF4D: pair_cf4d(s); break;
     case 0xCFEE: pair_cfee(s); break;
     case 0xA0F6: pair_a0f6(s); break;
+    case 0xC50E: pair_c50e(s); break;
+    case 0xC56F: pair_c56f(s); break;
+    case 0xC8A4: pair_c8a4(s); break;
+    case 0xCEB2: pair_ceb2(s); break;
     default: return false;
   }
   return true;

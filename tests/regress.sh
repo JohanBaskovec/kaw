@@ -22,9 +22,12 @@
 #     1000 reads, is the same as the replay's (-P)
 #  8. forced rare paths (tests/forced.txt): branches play never takes, forced
 #     with sandbox commands, pass verify mode
-#  9. no interpreter in normal play: the runs of 3 and 5, the title, menus,
-#     attract demo and recordings with natives on (-N on) step no original
-#     instruction (their CPU traces, -t, stay empty)
+#  9. no interpreter in normal play: the runs of 3 and 5, the title, menus
+#     and attract demo with natives on (-N on) step no original instruction
+#     (their CPU traces, -t, stay empty); the recordings too, replayed in
+#     5-second stretches with natives on (kaw-explore -u: a replay of a
+#     whole recording with natives on loses the recording's timing within
+#     seconds and plays another game), frame waits aside
 # The runs are independent: they go through one pool, as many at a time as
 # there are CPUs, and are checked once all have finished (~30 min on 4 CPUs).
 #  --quick [LEVEL...]: only 1 and 2, on the given levels (default 1 6 14) and
@@ -113,7 +116,7 @@ if [ "$mode" != "--quick" ]; then
     n=$(basename "$r" .inp)
     run rec_verify_$n 5400 -N verify -I "$r" -Q -P 1000
     run rec_$n 900 -N off -I "$r" -S -P 1000
-    run noint_rec_$n 900 -N on -I "$r" $(tr noint_rec_$n)
+    [ -x "$explore" ] && run_explore noint_rec_$n 1800 -o "$out/noint_rec_$n" -I "$r" -t 0 -u
   done
   forced_runs
   # the attract demo (the title left alone): its input script played to its
@@ -518,8 +521,15 @@ if [ "$mode" != "--quick" ]; then
   [ $fail = 0 ] && echo "busy runs (-N on): OK"
   # 9.
   ni=0
-  for name in $(for l in $levels; do echo busy_on_$l; done) busy_mouse_1 busy_mouse_12 busy_menus_1 busy_menus_14 noint_demo noint_menus_pad noint_menus_mouse \
-      $(for r in "$root"/tests/recordings/*.inp; do echo noint_rec_$(basename "$r" .inp); done); do
+  for r in "$root"/tests/recordings/*.inp; do
+    name=noint_rec_$(basename "$r" .inp); t="$out/$name/untranslated.trace"
+    if [ ! -x "$explore" ]; then echo "$name: skipped (no kaw-explore)"
+    elif [ "$(rc_of $name)" != 0 ] || [ ! -e "$t" ]; then echo "$name: kaw-explore -u failed (exit $(rc_of $name), see $out/$name.out)"; ni=1
+    elif [ -s "$t" ]; then
+      echo "$name: original code ran with natives on, $(wc -l < "$t") instructions, first at $(head -1 "$t" | awk '{print $NF}') (see $t)"; ni=1
+    fi
+  done
+  for name in $(for l in $levels; do echo busy_on_$l; done) busy_mouse_1 busy_mouse_12 busy_menus_1 busy_menus_14 noint_demo noint_menus_pad noint_menus_mouse; do
     if [ ! -e "$out/$name.trace" ]; then echo "$name: no trace"; ni=1
     elif [ -s "$out/$name.trace" ]; then
       echo "$name: original code ran with natives on, first at $(head -1 "$out/$name.trace" | awk '{print $NF}') (see $out/$name.trace)"; ni=1

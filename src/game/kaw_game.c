@@ -645,6 +645,16 @@ void kaw_install_natives(Snes *s) {
   snes_set_native_jump(s, 0x0EA1F0, kaw_unit_walk, "unit_walk", SNES_NATIVE_AXY_DEAD, handler_exits, 2);
   snes_set_native_jump(s, 0x0ED491, kaw_triple_sparkle, "triple_sparkle", 0, handler_exits, 1);
   static const uint32_t next_object[] = { 0x0E877D };
+  snes_set_native_jump(s, 0x0E8CC3, kaw_fall_stop, "fall_stop", SNES_NATIVE_AXY_DEAD, next_object, 1);
+  snes_set_native(s, 0x0E9C94, kaw_burst_death, "burst_death", SNES_NATIVE_RTS);
+  snes_set_native_jump(s, 0x0E9CAA, kaw_burst_pieces8, "burst_pieces8", SNES_NATIVE_AXY_DEAD, next_object, 1);
+  snes_set_native_jump(s, 0x0E9D1A, kaw_piece_sparkles, "piece_sparkles", SNES_NATIVE_AXY_DEAD, next_object, 1);
+  {
+    static const uint32_t via_1c[] = { 0x0E8778 }, both[] = { 0x0E877D, 0x0E8778 };
+    snes_set_native_jump(s, 0x0EF20D, kaw_boss_smoke, "boss_smoke", SNES_NATIVE_AXY_DEAD, via_1c, 1);
+    snes_set_native_jump(s, 0x0EF322, kaw_part_smoke, "part_smoke", SNES_NATIVE_AXY_DEAD, via_1c, 1);
+    snes_set_native_jump(s, 0x0EFC16, kaw_smoke, "smoke", SNES_NATIVE_AXY_DEAD, both, 2);
+  }
   snes_set_native_jump(s, 0x0E9C48, kaw_spell_cloud_step, "spell_cloud_step", SNES_NATIVE_AXY_DEAD, next_object, 1);
   snes_set_native_jump(s, 0x0EA993, kaw_pipe_wait, "pipe_wait", SNES_NATIVE_AXY_DEAD, next_object, 1);
   snes_set_native_jump(s, 0x0EAA7F, kaw_pipe_enter, "pipe_enter", SNES_NATIVE_AXY_DEAD, next_object, 1);

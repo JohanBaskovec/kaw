@@ -8,7 +8,7 @@ Each milestone ends with something that can be checked.
 | 0 | Planning and documentation | ✅ Done |
 | 1 | ROM analysis | ✅ Done (see `docs/ROM_ANALYSIS.md`); coverage keeps growing |
 | 2 | Native boot: desktop and web builds | ✅ Done: the whole game runs natively (still by interpreting its code) |
-| 3 | Game logic translated and verified | ✅ Done: about 660 entry points native, as plain C; normal play runs no original instruction; recorded playthroughs verified frame for frame (see `docs/TRANSLATION.md`) |
+| 3 | Game logic translated and verified | ✅ Done: about 660 entry points native, as plain C; normal play runs no original instruction along every test and recording; recorded playthroughs verified frame for frame (see `docs/TRANSLATION.md`) |
 | 4 | Mouse support | ✅ SNES Mouse and mouse & keyboard (RTS-style) controls, desktop and web ([MOUSE.md](MOUSE.md)); feel to check on real devices |
 | 5 | Native renderer | ✅ Done, built together with milestone 6: the play view is drawn from the game's map and object data, status bar as a separate layer, pixel-identical to faithful mode at 1× ([WIDESCREEN.md](WIDESCREEN.md)) |
 | 6 | Widescreen and smooth zoom | ✅ Done: any window shape, zoom 0.5×-4× (wheel, keys, buttons, pinch), desktop and web ([WIDESCREEN.md](WIDESCREEN.md)) |

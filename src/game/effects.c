@@ -1904,3 +1904,91 @@ void kaw_pieces_c857(Snes *s) {
   nat_nz16(s, o);
   nat_rts(s);
 }
+
+/* ---- the real world's creatures (0E:8CC3, a unit type's death 0E:9C94) ---- */
+
+/* 0E:8CC3 (handler): something falling (0E:8D29 moves it) for as long as
+ * its counter lasts, then freed; it falls faster (+$2800 / 65536 a frame,
+ * up to 7 pixels a frame) and stops dead on a tile with attribute bits
+ * $0105 at its feet (map word at y + 8, x + 4). Next object. */
+void kaw_fall_stop(Snes *s) {
+  uint16_t o = s->cpu.x;
+  nat_call_near(s, 0x8D29);                                   /* (X = it, kept) */
+  uint16_t t = (uint16_t)(obj_get(s, o, OBJ_COUNTER) - 1);
+  if (t & 0x8000) {
+    s->cpu.y = db_get(s, 0x0114);                             /* its list index */
+    nat_call_near(s, 0x8FF9);
+    jump_to(s, CODE_NEXT_OBJECT);
+    return;
+  }
+  obj_set(s, o, OBJ_COUNTER, t);
+  uint32_t f = (uint32_t)obj_get(s, o, OBJ_VY_FRAC) + 0x2800;
+  obj_set(s, o, OBJ_VY_FRAC, (uint16_t)f);
+  uint16_t vy = (uint16_t)(obj_get(s, o, OBJ_VY) + (f >> 16));
+  if (vy != 0x0008) obj_set(s, o, OBJ_VY, vy);
+  uint32_t db = (uint32_t)s->cpu.db << 16;
+  nat_w16(s, db | 0x1C7D, 0);                                 /* stz $1c7d */
+  nat_w16(s, db | 0x1C7E, (uint16_t)(((obj_get(s, o, OBJ_Y) + 8) >> 2) & 0x00FE));
+  uint16_t off = (uint16_t)(((((obj_get(s, o, OBJ_X) >> 2) + 1) & 0x01FE) | nat_r16(s, db | 0x1C7D)) + 0x2000);
+  uint16_t tile = nat_r16(s, (db + off) & 0xFFFFFF) & 0x03FF;
+  if (nat_r16(s, (db + (uint16_t)(W_TILE_ATTR + (tile << 1))) & 0xFFFFFF) & 0x0105) {
+    obj_set(s, o, OBJ_VY, 0); obj_set(s, o, OBJ_VX, 0);
+    obj_set(s, o, OBJ_VY_FRAC, 0); obj_set(s, o, OBJ_VX_FRAC, 0);
+  }
+  jump_to(s, CODE_NEXT_OBJECT);
+}
+
+/* 0E:9C94 (a unit type's own death routine, run by 0E:9D32's jmp ($0008),
+ * X = the unit): parts $0E8B, drawing $20, 11 pieces (0E:C857), then
+ * handler 0E:9CAA. Returns from 0E:9D32: A = $9CAA, X kept. */
+void kaw_burst_death(Snes *s) {
+  uint16_t o = s->cpu.x;
+  obj_set(s, o, OBJ_PARTS, 0x0E8B);
+  obj_set(s, o, OBJ_DRAW, 0x0020);
+  s->cpu.a = 0x000A;
+  nat_call_near(s, 0xC857);                                   /* (keeps X) */
+  obj_set(s, o, OBJ_HANDLER, 0x9CAA);
+  s->cpu.a = 0x9CAA; nat_nz16(s, 0x9CAA);
+  nat_rts(s);
+}
+
+/* 0E:9CAA (handler): the unit is freed (0E:8FF9, Y as the object loop
+ * has it) and 8 pieces (template $0AC4) fly out from its place (x, y -
+ * 16), each with its offset, speed and tile from the tables at 03:F85E,
+ * F86E (x, y), F88E, F89E (speeds), F87E (tile), sparkling (secondary
+ * handler 0E:9D1A). Next object. */
+void kaw_burst_pieces8(Snes *s) {
+  uint16_t o = s->cpu.x;
+  dp_set(s, 0x08, obj_get(s, o, OBJ_X));
+  dp_set(s, 0x0A, (uint16_t)(obj_get(s, o, OBJ_Y) - 0x0010));
+  nat_call_near(s, 0x8FF9);                                   /* (X = it, Y as at entry) */
+  for (uint16_t i = 0; i < 8; i++) {
+    s->cpu.y = i;
+    dp_set(s, 0x0C, long_get(s, 0x03F85E, (uint16_t)(i << 1)));
+    dp_set(s, 0x0E, long_get(s, 0x03F86E, (uint16_t)(i << 1)));
+    dp_set(s, 0x49, long_get(s, 0x03F87E, (uint16_t)(i << 1)));
+    dp_set(s, 0x2B, long_get(s, 0x03F88E, (uint16_t)(i << 1)));
+    dp_set(s, 0x2F, long_get(s, 0x03F89E, (uint16_t)(i << 1)));
+    s->cpu.x = 0x0AC4; nat_call_near(s, CODE_SPAWN & 0xFFFF);
+    uint16_t n = s->cpu.x;
+    if (n == 0xFFFF) continue;
+    obj_set(s, n, OBJ_X, (uint16_t)(dp_get(s, 0x08) + dp_get(s, 0x0C)));
+    obj_set(s, n, OBJ_Y, (uint16_t)(dp_get(s, 0x0A) + dp_get(s, 0x0E)));
+    obj_set(s, n, OBJ_VX, dp_get(s, 0x2B));
+    obj_set(s, n, OBJ_VY, dp_get(s, 0x2F));
+    obj_set(s, n, OBJ_ATTR, 0x2000);
+    obj_set(s, n, OBJ_TILE, dp_get(s, 0x49));
+    obj_set(s, n, OBJ_HANDLER2, 0x9D1A);
+  }
+  jump_to(s, CODE_NEXT_OBJECT);
+}
+
+/* 0E:9D1A (secondary handler of those pieces): four chances of a sparkle
+ * (0E:9843) moving up-left 4 pixels a frame (each call goes on from the
+ * object the last one left in X: the sparkle it made). Next object. */
+void kaw_piece_sparkles(Snes *s) {
+  dp_set(s, 0x0C, 0xFFFC);
+  dp_set(s, 0x0E, 0xFFFC);
+  for (int i = 0; i < 4; i++) nat_call_near(s, 0x9843);
+  jump_to(s, CODE_NEXT_OBJECT);
+}

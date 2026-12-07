@@ -36,9 +36,11 @@ then the output is cleaned up by hand into readable C.
 ## Current implementation
 
 The "game logic" layer is translated C (milestone 3, `docs/TRANSLATION.md`):
-in normal play no original instruction runs. The original 65816 code, run by
-the core's interpreter, is faithful mode, verify mode's reference, and what
-runs on paths no test has reached.
+along every test and recorded playthrough, no original instruction runs in
+normal play. The original 65816 code, run by the core's interpreter, is
+faithful mode, verify mode's reference, and what runs on paths no test or
+recording has reached (each new recording can find some: the real world's
+first ones did).
 
 | Piece | Status |
 |---|---|

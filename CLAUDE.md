@@ -18,7 +18,7 @@ SNES ports) and the N64 "recomp" projects (static recompilation). See
 
 ## Current status
 
-**Milestone 3 (translation) done**: normal play runs no original instruction, and verify mode checks
+**Milestone 3 (translation) done**: normal play runs no original instruction along every test and recording (new recordings can still find code no test reached), and verify mode checks
 every translated call along the recorded playthroughs, frame for frame against the original's timing;
 **widescreen and zoom done** (`docs/WIDESCREEN.md`);
 SNES Mouse support and mouse & keyboard (RTS-style) controls done (`docs/MOUSE.md`);

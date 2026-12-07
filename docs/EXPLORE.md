@@ -190,13 +190,22 @@ frame waits, `docs/TRANSLATION.md`). `DIR/untranslated.bin` is a profile like
 `kaw-headless -p` writes;
 `python3 tools/explore/untranslated.py DIR*/untranslated.bin -b baseline.bin`
 lists it by function (distinct instructions, how many aren't in the
-baseline, executions).
+baseline, executions). The profile counts the frame waits too (native resume
+points charge their time to the wait's address); `DIR/untranslated.trace`
+leaves them out: each instruction the interpreter stepped, once, with its
+count and its first trace line. Empty means the translated code ran the
+whole stretch. `tests/regress.sh` (section 9) wants it empty along every
+recording (`kaw-explore ROM -o DIR -I REC.inp -t 0 -u`, a few minutes per
+recording): a whole recording replayed with natives on (`kaw-headless -N on
+-I`) loses the recording's timing within seconds, so it can't show this.
 
 A stretch is counted only from the first frame its CPU is idle (at a frame
 wait, `lda $AA` or `lda $4212`): states are saved with the translated code
 off, so a state can be in the middle of a routine whose native would have
 run it whole; counting from there showed the decompressor and the sprite
-builder as untranslated.
+builder as untranslated. In the trace, the pass of a wait loop a stretch's
+state was saved in is left out as well (instructions within 6 bytes after an
+`lda $AA` / `lda $4212`).
 
 Some finds are cheat artifacts: outcome 5 forced on level 21 makes the game
 load level `$FFFF` (`0B:81BA` has no entry past 21), decompress garbage and

@@ -158,8 +158,28 @@ static bool idle(Snes *s) {
         (snes_peek(s, a) == 0xAD && snes_peek(s, a + 1) == 0x12 && snes_peek(s, a + 2) == 0x42)) return true;
   return false;
 }
+/* and the instructions the interpreter ran there (the CPU trace, as
+ * kaw-headless -t writes it; the frame waits are native resume points, so
+ * they aren't in it, and the pass of a wait loop a stretch's state was saved
+ * in is left out): DIR/untranslated.trace, each instruction once with its
+ * count and its first trace line. The regression wants none along each
+ * recording. */
+static struct { long n; bool on; uint32_t *count; char (*first)[96]; } utrace;
+static void untranslated_trace(void *user, const char *line) {
+  if (!utrace.on || idle((Snes *)user)) return;   /* (a stretch saved inside a wait loop finishes that pass) */
+  utrace.n++;
+  uint32_t pc = snes_cpu_pc((Snes *)user), at = (pc >> 16) * 0x8000u + (pc & 0x7FFF);
+  if (!(pc & 0x8000) || at >= (uint32_t)rom_size) at = 0;     /* (outside the ROM: one line) */
+  if (!utrace.count[at]++) snprintf(utrace.first[at], sizeof utrace.first[at], "%s", line);
+}
 static void untranslated(Snes *s, const char *path) {
   uint32_t *uprof = calloc(rom_size, sizeof *uprof), *scratch = calloc(rom_size, sizeof *scratch);
+  char tpath[1100];
+  snprintf(tpath, sizeof tpath, "%.*s.trace", (int)(strlen(path) - 4), path);
+  utrace.n = 0; utrace.on = false;
+  utrace.count = calloc(rom_size, sizeof *utrace.count);
+  utrace.first = calloc(rom_size, sizeof *utrace.first);
+  snes_set_trace(s, untranslated_trace, s);
   snes_set_native_mode(s, SNES_NATIVE_ON);
   int n = 0;
   for (int c = 1; c < ncells; c++) {
@@ -171,6 +191,7 @@ static void untranslated(Snes *s, const char *path) {
      * (natives were off): count only once the game is idle */
     bool settled = idle(s);
     snes_set_profile(s, settled ? uprof : scratch, rom_size);
+    utrace.on = settled;
     uint16_t b = cells[p].buttons;
     int e = 0, m = 0;
     for (int fr = cells[p].frame + 1; fr <= cc->frame; fr++) {
@@ -178,16 +199,25 @@ static void untranslated(Snes *s, const char *path) {
       snes_set_joypad(s, 0, b);
       run_frame(s);
       while (m < cc->ncmd && cc->cmd[m].frame <= fr) kaw_sandbox_command(s, cc->cmd[m++].cmd);
-      if (!settled && idle(s)) { settled = true; snes_set_profile(s, uprof, rom_size); }
+      if (!settled && idle(s)) { settled = true; snes_set_profile(s, uprof, rom_size); utrace.on = true; }
     }
     n += settled;
   }
+  utrace.on = false;
+  snes_set_trace(s, NULL, NULL);
+  FILE *tf = fopen(tpath, "w");                               /* each instruction once: its count, its first line */
+  long distinct = 0;
+  for (long i = 0; i < rom_size; i++)
+    if (utrace.count[i]) { distinct++; if (tf) fprintf(tf, "%10u  %s\n", utrace.count[i], utrace.first[i]); }
+  if (tf) fclose(tf);
+  free(utrace.count); free(utrace.first);
   FILE *f = fopen(path, "wb");
   if (f) { fwrite(uprof, sizeof *uprof, rom_size, f); fclose(f); }
   long left = 0, left_new = 0;
   for (long i = 0; i < rom_size; i++) if (uprof[i]) { left++; left_new += !base_cov[i]; }
   printf("untranslated: %d stretches replayed with natives on (counted once idle), %ld instructions still original (%ld not in the baseline): %s\n",
          n, left, left_new, path);
+  printf("untranslated: %ld instructions interpreted (frame waits aside), %ld different: %s\n", utrace.n, distinct, tpath);
   snes_set_native_mode(s, SNES_NATIVE_OFF);
   snes_set_profile(s, prof, rom_size);
   free(uprof); free(scratch);

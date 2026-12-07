@@ -727,3 +727,89 @@ void kaw_boss4_puff(Snes *s) {
   s->cpu.x = o; nat_nz16(s, o);                               /* plx */
   nat_rts(s);
 }
+
+/* ---- a boss beaten: smoke (the real world's boss, the cavern's) ---- */
+
+/* 0E:F2D0 (jsr): a random spot near the object: dp $08 = x + $0A + (the
+ * random table word $AC & $08), dp $0A = y + $0E + (a new $AC & $0C);
+ * dp $0C, $0E = 0 (not moving) */
+static void near_spot(Snes *s, uint16_t o) {
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);
+  dp_set(s, 0x08, (uint16_t)((dp_get(s, DP_RNG_A) & dp_get(s, 0x08)) + obj_get(s, o, OBJ_X) + dp_get(s, 0x0A)));
+  nat_call_near(s, CODE_RANDOM & 0xFFFF);
+  dp_set(s, 0x0A, (uint16_t)((dp_get(s, DP_RNG_A) & dp_get(s, 0x0C)) + obj_get(s, o, OBJ_Y) + dp_get(s, 0x0E)));
+  dp_set(s, 0x0C, 0);
+  dp_set(s, 0x0E, 0);
+}
+/* 0E:FC49 (jsr): smoke (template $0E78, 0E:BD56) at dp $08, $0A moving dp
+ * $0C, $0E, for 4 frames; none when no slot is free */
+static void smoke(Snes *s) {
+  s->cpu.x = 0x0E78; nat_call_near(s, CODE_SPAWN & 0xFFFF);
+  uint16_t n = s->cpu.x;
+  if (n == 0xFFFF) return;
+  obj_set(s, n, OBJ_X, dp_get(s, 0x08));
+  obj_set(s, n, OBJ_Y, dp_get(s, 0x0A));
+  obj_set(s, n, OBJ_VX, dp_get(s, 0x0C));
+  obj_set(s, n, OBJ_VY, dp_get(s, 0x0E));
+  obj_set(s, n, OBJ_COUNTER, 0x0004);
+}
+/* a puff of smoke at a random spot: x + dx + (random & mx), y + dy +
+ * (random & my) */
+static void smoke_near(Snes *s, uint16_t o, uint16_t mx, uint16_t dx, uint16_t my, uint16_t dy) {
+  dp_set(s, 0x08, mx); dp_set(s, 0x0A, dx); dp_set(s, 0x0C, my); dp_set(s, 0x0E, dy);
+  near_spot(s, o);
+  smoke(s);
+  s->cpu.x = o;                                               /* (FC49's phx / plx) */
+}
+
+/* 0E:F20D (handler, set by 0E:CF4D when the boss is beaten): while its
+ * counter runs, two puffs of smoke a frame around it (x + 0..15, y + 24
+ * + 0..15 and y - 12 + 0..15); at counter $20 the parts at $0779 / $077B
+ * change (parts $1EA2 / $0E8B, drawing $20, animation stopped). When the
+ * counter runs out: handler 0E:877D, state bit 0 of $078F cleared. */
+void kaw_boss_smoke(Snes *s) {
+  uint16_t o = s->cpu.x;
+  if (count_down(s, o) & 0x8000) {                            /* F271 */
+    obj_set(s, o, OBJ_HANDLER, 0x877D);
+    db_set(s, 0x078F, db_get(s, 0x078F) & 0xFFFE);
+    next_via_1c(s);
+    return;
+  }
+  smoke_near(s, o, 0x000F, 0x0000, 0x000F, 0x0018);
+  smoke_near(s, o, 0x000F, 0xFFF4, 0x000F, 0x0008);
+  if (obj_get(s, dp_get(s, 0x59), OBJ_COUNTER) == 0x0020) {
+    uint16_t p = db_get(s, 0x0779);
+    obj_set(s, p, OBJ_PARTS, 0x1EA2); obj_set(s, p, OBJ_DRAW, 0x0020); obj_set(s, p, OBJ_ANIM_STEP, 0);
+    p = db_get(s, 0x077B);
+    obj_set(s, p, OBJ_PARTS, 0x0E8B); obj_set(s, p, OBJ_DRAW, 0x0020); obj_set(s, p, OBJ_ANIM_STEP, 0);
+  }
+  next_via_1c(s);
+}
+
+/* 0E:F322 (handler of the part at $0775, set by 0E:CFEE when it's
+ * beaten): while its counter runs, a puff of smoke a frame (x + 0..15,
+ * y - 4 + 0..15), and a second one further out (x + 0..31 - 32, y - 8 +
+ * 0..31) once the counter is below $40. When it runs out: handler
+ * 0E:877D, state bit 1 of $078F cleared, 7F:6465 = 2. */
+void kaw_part_smoke(Snes *s) {
+  uint16_t o = s->cpu.x;
+  if (count_down(s, o) & 0x8000) {                            /* F363 */
+    obj_set(s, o, OBJ_HANDLER, 0x877D);
+    db_set(s, 0x078F, db_get(s, 0x078F) & 0xFFFD);
+    nat_w16(s, 0x7F6465, 0x0002);
+    next_via_1c(s);
+    return;
+  }
+  smoke_near(s, o, 0x000F, 0xFFFC, 0x000F, 0x0000);
+  if (obj_get(s, o, OBJ_COUNTER) < 0x0040) smoke_near(s, o, 0x001F, 0xFFE0, 0x001F, 0xFFF8);
+  next_via_1c(s);
+}
+
+/* 0E:FC16 (handler of the smoke, 0E:FC49): freed when its counter runs
+ * out */
+void kaw_smoke(Snes *s) {
+  uint16_t o = s->cpu.x;
+  if (!(count_down(s, o) & 0x8000)) { next_via_1c(s); return; }
+  free_obj(s, o);
+  next(s);
+}
