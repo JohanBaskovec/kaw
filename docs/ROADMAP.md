@@ -202,10 +202,12 @@ the game is played on a phone.
   jumping, unlimited respawns. A new engine of its own (`src/hero/`) that
   reuses only the game's graphics and sounds, deterministic and input-driven
   so it can go online later; a game of its own, chosen before starting (the
-  web page's third choice, `--hero`). Phases 1-2 built: every role's sprites
+  web page's third choice, `--hero`). Phases 1-3 built: every role's sprites
   and animations, the level drawn at any size (`kaw-hero`), its set-up
-  screen, the flat map with both tents and kings, a hero that runs and jumps,
-  level 2's music.
+  screen, a map of hills, a valley and a walkway with both tents and kings,
+  the knight running, jumping, walking slopes, landing on one-way planks and
+  climbing ladders with a camera that looks ahead, level 2's music. Next:
+  combat and rules (phase 4).
 - **Coop** (each player controls 2 troops) and **1v1** (new maps): after
   hero mode.
 

@@ -20,6 +20,7 @@
 #include "hero_assets.h"
 #include "hero.h"
 #include "hero_gfx.h"
+#include "hero_internal.h"
 #include "png.h"
 #include "kaw_game.h"
 #include "sha256.h"
@@ -219,6 +220,36 @@ int main(int argc, char **argv) {
     png_write_xrgb(argv[4], both, 512, h);
     return 0;
   }
+  if (!strcmp(argv[2], "view") && argc >= 9) {
+    /* view LEVEL X Y W H OUT.png: the captured level's map, a part of it
+     * (map pixels), with a grid every 8 tiles (designing hero mode's maps) */
+    HeroCapture *cap = calloc(1, sizeof *cap);
+    const char *why;
+    if (!hero_capture(rom, size, atoi(argv[3]), 60, cap, NULL, &why)) { fprintf(stderr, "view: %s\n", why); return 1; }
+    HeroGfx *g = hero_gfx_create(rom, size, cap);
+    int x = atoi(argv[4]), y = atoi(argv[5]), w = atoi(argv[6]), h = atoi(argv[7]);
+    uint32_t *fb = calloc((size_t)w * (size_t)h, 4);
+    hero_gfx_render(g, fb, w, h, w, x, y, NULL, NULL, 0);
+    for (int yy = 0; yy < h; yy++)
+      for (int xx = 0; xx < w; xx++)
+        if (((x + xx) % 64 == 0 || (y + yy) % 64 == 0) && ((xx + yy) & 1)) fb[yy * w + xx] = 0xFF00FF;
+    if (png_write_xrgb(argv[8], fb, w, h)) return 1;
+    printf("columns %d-%d, rows %d-%d (grid every 8 tiles)\n", x / 8, (x + w - 1) / 8, y / 8, (y + h - 1) / 8);
+    return 0;
+  }
+  if (!strcmp(argv[2], "map") && argc >= 4) {
+    /* map OUT.png: hero mode's whole map (2048 x 512) at the start of a match */
+    const char *why;
+    HeroAssets *as = hero_assets_load(rom, size, &why);
+    if (!as) { fprintf(stderr, "map: %s\n", why); return 1; }
+    HeroSettings set = { 8, 0, 1, 1 };
+    HeroGame *g = hero_game_create(as, &set);
+    if (!g) return 1;
+    uint32_t *fb = calloc(2048 * 512, 4);
+    hero_game_render_at(g, fb, 2048, 512, 2048, 1024, 256);
+    if (png_write_xrgb(argv[3], fb, 2048, 512)) return 1;
+    return 0;
+  }
   if (!strcmp(argv[2], "app") && argc >= 4) {
     /* app OUT.png [-w W -h H -s STEPS -k STEP:KEYS ...]: the game as a front
      * end runs it, menu keys U D L R O(k) B(ack) scripted; the last frame */
@@ -265,18 +296,19 @@ int main(int argc, char **argv) {
     int steps = atoi(argv[3]), w = 400, h = 224;
     HeroSettings set = { 8, 0, 1, 1 };
     struct { int at; uint16_t b; } script[256];
-    int ns = 0;
+    int ns = 0, verbose = 0;
     for (int i = 5; i + 1 < argc; i += 2) {
       if (!strcmp(argv[i], "-w")) w = atoi(argv[i + 1]);
       else if (!strcmp(argv[i], "-h")) h = atoi(argv[i + 1]);
       else if (!strcmp(argv[i], "-t")) set.player_team = atoi(argv[i + 1]);
       else if (!strcmp(argv[i], "-n")) set.team_size = atoi(argv[i + 1]);
+      else if (!strcmp(argv[i], "-v")) verbose = atoi(argv[i + 1]);
       else if (!strcmp(argv[i], "-i") && ns < 256) {
         const char *c = strchr(argv[i + 1], ':');
         if (!c) continue;
         uint16_t b = 0;
         for (const char *k = c + 1; *k; k++)
-          b |= *k == 'L' ? HERO_IN_LEFT : *k == 'R' ? HERO_IN_RIGHT : *k == 'U' ? HERO_IN_UP : *k == 'D' ? HERO_IN_DOWN :
+          b |= *k == 'W' ? HERO_IN_UP | HERO_IN_JUMP : *k == 'L' ? HERO_IN_LEFT : *k == 'R' ? HERO_IN_RIGHT : *k == 'U' ? HERO_IN_UP : *k == 'D' ? HERO_IN_DOWN :
                *k == 'J' ? HERO_IN_JUMP : *k == 'A' ? HERO_IN_ATTACK : *k == 'S' ? HERO_IN_SPECIAL : 0;
         script[ns].at = atoi(argv[i + 1]); script[ns].b = b; ns++;
       }
@@ -292,6 +324,11 @@ int main(int argc, char **argv) {
       for (int k = 0; k < ns; k++) if (script[k].at == st) in[0].buttons = script[k].b;
       hero_game_step(g, in, HERO_PLAYERS);
       if (hero_game_steps(g) % 60 == 0) printf("step %u hash %016llx\n", hero_game_steps(g), (unsigned long long)hero_game_hash(g));
+      if (verbose && hero_game_steps(g) % verbose == 0) {   /* -v N: the local hero every N steps */
+        const HeroActor *me = &hero_game_sim(g)->actor[0];
+        printf("  %4u x %4d.%02d feet %3d.%02d vx %5d vy %5d%s%s\n", hero_game_steps(g), me->x >> 8, (me->x & 255) * 100 / 256,
+               (me->y >> 8) + 16, (me->y & 255) * 100 / 256, me->vx, me->vy, me->on_ground ? " ground" : "", me->climbing ? " climbing" : "");
+      }
     }
     printf("end %u hash %016llx\n", hero_game_steps(g), (unsigned long long)hero_game_hash(g));
     /* the sound for as long as the steps took: its loudness (the level's

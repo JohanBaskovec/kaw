@@ -26,10 +26,11 @@ typedef enum { HERO_ACTOR_NONE, HERO_ACTOR_HERO, HERO_ACTOR_KING } HeroActorKind
 
 typedef struct {
   uint8_t kind, team, role, facing_right;
-  uint8_t anim, on_ground, human, pad;
-  uint16_t anim_time, anim_frame;
+  uint8_t on_ground, human, climbing, jumping;   /* jumping: rising from a jump (letting go cuts it short) */
+  uint8_t coyote, jump_buf, drop_timer, pad;   /* steps left: a late jump off an edge, an early press, a drop through a plank */
+  uint16_t held, anim_time, anim_frame, pad2;  /* held: last step's buttons */
   int32_t x, y, vx, vy;                /* 1/256 px */
-  int16_t health, pad2;
+  int16_t health, drop_row;            /* drop_row: the plank row being dropped through */
 } HeroActor;
 
 typedef struct {
@@ -43,7 +44,14 @@ typedef struct {
 /* what the simulation needs from the assets, constant during a match */
 typedef struct {
   const uint16_t *attr;                /* tile attribute per tile number (the original's 7E:E100) */
+  const uint16_t *slope[2];            /* the slopes' height profiles, 8 x 8 words (7E:F100; flipped tiles 7E:F180) */
 } HeroWorld;
+
+/* the map's features, for tests and the AI later: tile rows of the ground
+ * (high, in the valley) and of the planks */
+enum {
+  HERO_GROUND_ROW = 44, HERO_VALLEY_ROW = 47, HERO_WALK_ROW = 38, HERO_PLANK_ROW = 41,
+};
 
 /* a new match: `map` filled already (hero_map_build) */
 void hero_sim_start(HeroSim *s, const HeroWorld *w, const HeroSettings *set);

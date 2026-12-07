@@ -36,7 +36,8 @@
  * --hero (before the ROM path) runs hero mode instead (docs/MODES.md): a game
  * of its own on a new engine, made from the game's graphics and sound; its
  * set-up screen first (arrows, Enter, the mouse), then a match (arrows or
- * A / D run, Space jumps, Esc back to the set-up screen; Esc there quits).
+ * A / D run, W / up or Space jump, W / S climb ladders, down + Space drops
+ * through a plank, Esc back to the set-up screen; Esc there quits).
  */
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
@@ -1064,13 +1065,19 @@ static uint8_t hero_key_menu(SDL_Scancode sc) {
   }
 }
 
+/* the hero's buttons: arrows or A / D run; W or the up arrow jump and climb
+ * (they send up and jump: the simulation climbs where there's a ladder),
+ * S or down climbs down (down + jump drops through a plank); Space or the
+ * joypad's B jumps. A gamepad's d-pad and stick only send up: pushing the
+ * stick never jumps. */
 static HeroInput hero_input(void) {
   HeroInput in = { 0, 0, 0 };
-  uint16_t p = keyboard_buttons() | gamepad_buttons() | app.touch_buttons;
+  uint16_t kb = keyboard_buttons(), p = kb | gamepad_buttons() | app.touch_buttons;
   const bool *k = SDL_GetKeyboardState(NULL);
   if ((p & SNES_PAD_LEFT) || k[SDL_SCANCODE_A]) in.buttons |= HERO_IN_LEFT;
   if ((p & SNES_PAD_RIGHT) || k[SDL_SCANCODE_D]) in.buttons |= HERO_IN_RIGHT;
-  if ((p & SNES_PAD_UP) || k[SDL_SCANCODE_W]) in.buttons |= HERO_IN_UP;
+  if ((kb & SNES_PAD_UP) || k[SDL_SCANCODE_W]) in.buttons |= HERO_IN_UP | HERO_IN_JUMP;
+  if (p & SNES_PAD_UP) in.buttons |= HERO_IN_UP;
   if ((p & SNES_PAD_DOWN) || k[SDL_SCANCODE_S]) in.buttons |= HERO_IN_DOWN;
   if ((p & SNES_PAD_B) || k[SDL_SCANCODE_SPACE]) in.buttons |= HERO_IN_JUMP;
   if (p & SNES_PAD_Y) in.buttons |= HERO_IN_ATTACK;
@@ -1194,6 +1201,7 @@ static void hero_event(const SDL_Event *e) {
     }
     app.hero_menu_latch |= hero_key_menu(e->key.scancode);
     if (e->key.scancode == SDL_SCANCODE_SPACE) app.hero_btn_latch |= HERO_IN_JUMP;
+    if (e->key.scancode == SDL_SCANCODE_W || e->key.scancode == SDL_SCANCODE_UP) app.hero_btn_latch |= HERO_IN_UP | HERO_IN_JUMP;
     if (e->key.scancode == SDL_SCANCODE_EQUALS || e->key.scancode == SDL_SCANCODE_KP_PLUS) zoom_by(1.25f);
     if (e->key.scancode == SDL_SCANCODE_MINUS || e->key.scancode == SDL_SCANCODE_KP_MINUS) zoom_by(0.8f);
     if (e->key.scancode == SDL_SCANCODE_0 || e->key.scancode == SDL_SCANCODE_KP_0) app.zoom_target = 1.0f;

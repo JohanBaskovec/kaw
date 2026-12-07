@@ -1,6 +1,6 @@
 # New game modes
 
-**Status: design approved (December 2026); phases 1 (graphics and renderer) and 2 (the mode's shell) built. Hero mode is a game of its own, chosen before starting (the web page's third choice, `--hero` on desktop), with its own set-up screen; a hero runs and jumps on the flat map between both teams' tents. Phase 3 (movement) next.**
+**Status: design approved (December 2026); phases 1 (graphics and renderer), 2 (the mode's shell) and 3 (movement) built. Hero mode is a game of its own, chosen before starting (the web page's third choice, `--hero` on desktop), with its own set-up screen; the knight runs, jumps, walks slopes, lands on planks and climbs ladders across a map of hills, a valley and a walkway between both teams' tents. Phase 4 (combat and rules) next.**
 
 Three modes are planned. They are opt-in layers on top of the game, and
 faithful mode stays as it is (CLAUDE.md, rule 5):
@@ -270,12 +270,8 @@ Why:
 - **The view**: a game pixel is square; 224 lines at zoom 1, as wide as
   the window; the zoom keys and the mouse wheel zoom it. The camera keeps
   the hero a bit below the middle.
-- **Movement for now**: run (1.5 px a step, 90 px a second, five times the
-  original's walk), gravity, landing, a jump of about 60 px. Phase 3 does
-  ladders, slopes, edges and the feel.
-- **Controls for now**: the arrows or A / D run, Space (or the joypad's B,
-  Z on the keyboard) jumps, Esc goes back to the set-up screen. Key taps
-  shorter than a step still count (the front end latches them).
+- **Movement and controls**: see phase 3 below. Key taps shorter than a
+  step still count (the front end latches them).
 - **Tests**: `kaw-hero play STEPS OUT.png [-i STEP:KEYS]...` runs a match
   headless and prints the state's hash and the sound's loudness; `kaw-hero
   app OUT.png [-k STEP:KEYS]...` runs the whole game with scripted menu
@@ -287,6 +283,59 @@ Why:
   runs, the game-only toolbar options are hidden, the set-up screen is
   drawn, Enter starts a match (60 steps a second, the picture), Esc goes
   back, a click on Start starts one too, and the choice is remembered.
+
+### Built so far (phase 3, movement)
+
+- **The map** (`hero_map_build`, all level 2's own tiles, the left half
+  mirroring the right; 256 × 64 tiles):
+  - the high ground (row 44) at both ends, with the tents;
+  - a slope down (columns 96-101 and 154-159: level 2's own slope, columns
+    232-237 there, a 1:4 ramp then 45 degrees) into a valley 3 tiles lower
+    (row 47, columns 102-153, level 2's lower ground);
+  - a walkway of planks over the valley (row 38, columns 112-143) with a
+    ladder down from each end (columns 114 and 140; the level's tip, hole,
+    shaft and foot tiles);
+  - a plank to jump on near each tent (row 41, columns 208-215 and 40-47).
+  `kaw-hero map OUT.png` draws the whole map; `kaw-hero view LEVEL X Y W H
+  OUT.png` draws part of a captured level's map (in pixels) with a grid
+  every 8 tiles and prints its columns and rows, to find tiles.
+- **Collisions** read the tile attributes as the game does (`7E:E100`, one
+  word a tile): ground (`$0105`), walls (`$0002`), slopes (`$0004` with the
+  profile in bits 3-5, the heights from the level's tables at `7E:F100`, or
+  `7E:F180` for flipped tiles), ladders (`$0040` / `$0080`, the left and
+  right column; `$0041` / `$0081` the floor with the ladder's hole). Planks
+  are ground alone (`$0001`): one-way, you jump up through them and drop
+  through with down + jump; the ground's grass is also `$0001` but has
+  walls below it, so down + jump drops only where there's air under the
+  plank. The map's sides are walls.
+- **Running**: 2.5 px a step at most, with acceleration (0.375 px/step² on
+  the ground, two-thirds of that in the air) and braking; the walk cycle
+  goes faster with the speed. On the ground the feet follow the surface up
+  and down to 6 px a step (slopes, steps), and walk off edges.
+- **Jumping**: 34 px held, 12 px tapped (letting go cuts the rise). Six
+  steps of grace after walking off an edge (coyote time) and six steps of
+  a jump pressed just before landing (a buffer). Gravity 0.35 px/step²,
+  falling 6 px a step at most. The head stops at walls above.
+- **Ladders**: up grabs a ladder within 6 px of the body's middle (at the
+  feet or the chest), down grabs one under the feet while standing on its
+  top. Climbing is 2 px a step (the climbing pose, cycling while moving).
+  At the top the hero steps onto the floor with the hole; at the bottom
+  onto the floor. Left or right steps off, jump (without up) jumps off.
+- **The camera** looks ahead of the hero (28 px plus his speed) and eases
+  there (a twelfth of the way a step across, a sixth up and down), follows
+  falls at once,
+  and keeps him in view when he's high up. It's outside the simulation:
+  the simulation's state doesn't depend on it.
+- **Controls**: A / D or the arrows run, W or up climbs and jumps, S or
+  down climbs down (down + jump drops through a plank), Space (or Z, the
+  joypad's B) jumps. On a gamepad the stick or d-pad runs and climbs (up
+  never jumps there), the bottom button jumps. Esc or the gamepad's Back
+  goes back to the set-up screen.
+- **Tests**: `kaw-hero play ... -v N` prints the hero's position, speed,
+  feet and state every N steps. `tests/regress.sh` plays two scripted runs
+  and checks where the feet are: down the slope into the valley (376),
+  up a ladder onto the walkway (304), down the other ladder (376), onto the
+  plank by the tent (328), and dropped through it (352).
 
 
 ## Rules
@@ -369,11 +418,11 @@ platform, the web included.
 | | Value (to tune) | For comparison |
 |---|---|---|
 | Run speed | 2.5 px a step (150 px/s) | the original walks at 17 px/s |
-| Air control | about 70% of ground acceleration | |
-| Jump | about 4 tiles high (32 px); holding the button longer goes higher | |
+| Air control | two-thirds of ground acceleration | |
+| Jump | 34 px held, 12 px tapped; coyote time and a jump buffer of 6 steps | |
 | Gravity | 0.35 px a step², fall speed at most 6 px a step | |
 | Ladders | climb at 2 px a step; jump off them | |
-| Body | about 10 × 22 px, feet at the bottom | |
+| Body | 8 × 20 px, feet at the bottom | |
 
 Collisions use the map's tile attributes as the original does:
 
@@ -382,7 +431,8 @@ Collisions use the map's tile attributes as the original does:
 - deadly tiles kill;
 - the sideways-pushing tiles (cloud levels) push.
 
-There are no one-way platforms at first.
+Planks are one-way platforms (ground alone in the tile attributes): jump
+up through them, down + jump drops through.
 
 **Animation.**
 
@@ -403,7 +453,7 @@ gamepad or a touch screen. The mode doesn't appear in faithful mode.
 | | Mouse & keyboard | Gamepad (twin stick) | Touch |
 |---|---|---|---|
 | Move | A / D | left stick | left virtual stick |
-| Jump | W or Space | A (bottom button) | jump button |
+| Jump | W or Space (W also climbs) | A (bottom button; stick up never jumps) | jump button |
 | Climb | W / S on a ladder | stick up / down | stick up / down |
 | Aim | mouse pointer | right stick | right virtual stick (drag) |
 | Primary | left button | right trigger | release the right stick |
@@ -468,7 +518,8 @@ plans change when the physics are tuned.
   6 columns (from column 240, row 44 down), and its tent is background
   tiles (columns 247-251, rows 36-43: the cone in palette 6, the pole, the
   flag in front). The right team gets that tent, the left team a mirrored
-  copy (columns reversed, each tile flipped), 1944 px apart. The right
+  copy (columns reversed, each tile flipped), 1944 px apart. Phase 3 adds
+  the valley, the walkway and its ladders, and the planks (above). The right
   team's cone uses background palette 5, which level 2's map never uses,
   filled with palette 6's blues turned red. Each king stands 18 px out
   from his tent's middle, as on level 2.

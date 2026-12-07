@@ -5,8 +5,9 @@
 #     hero mode's sheet of animations (kaw-hero, line "hero"), its renderer
 #     against the game's frame (at least 84% of the play area the same, 85%
 #     with the sprites), a scripted match run twice (the same hash; the
-#     music plays), and the game as a front end runs it (its set-up screen,
-#     line "hero_setup"; Start, Esc back, Quit)
+#     music plays), movement (slopes, ladders, planks: the feet's height at
+#     given steps of two scripted runs), and the game as a front end runs it
+#     (its set-up screen, line "hero_setup"; Start, Esc back, Quit)
 #  2. translated code: verify mode on every level and through the menus (joypad
 #     and mouse; the Password and Army screens' buttons), no differences allowed
 #  3. translated code in normal play (-N on) with random input on every level:
@@ -118,10 +119,14 @@ run frames 300 -N off -n 2400 $start $shots
 hero="$build/kaw-hero"
 if [ -x "$hero" ]; then
   hp="-i 0:R -i 200:RJ -i 205:R -i 400:L -i 520:LJ -i 524:- -i 600:R"   # (runs, jumps, turns, stops)
+  hm1="-i 0:R -i 336:- -i 345:W -i 400:- -i 405:R -i 484:- -i 495:D"     # (into the valley, up a ladder, across the walkway, down the other)
+  hm2="-i 0:R -i 105:- -i 130:J -i 165:- -i 190:DJ -i 192:-"              # (up through a plank, onto it, down through it)
   ( rc=0; "$hero" "$rom" sheet 2 "$out/hero_sheet.png" > "$out/hero_sheet.out" 2>&1 &&
     "$hero" "$rom" compare 2 "$out/hero_cmp.png" > "$out/hero_cmp.out" 2>&1 &&
     "$hero" "$rom" play 900 "$out/hero_play1.png" $hp > "$out/hero_play1.out" 2>&1 &&
     "$hero" "$rom" play 900 "$out/hero_play2.png" $hp > "$out/hero_play2.out" 2>&1 &&
+    "$hero" "$rom" play 540 "$out/hero_move1.png" -v 1 $hm1 > "$out/hero_move1.out" 2>&1 &&
+    "$hero" "$rom" play 210 "$out/hero_move2.png" -v 1 $hm2 > "$out/hero_move2.out" 2>&1 &&
     "$hero" "$rom" app "$out/hero_setup.png" -s 200 -k 3:U -k 5:- -k 7:U -k 9:- -k 11:U -k 13:- -k 15:R -k 17:- > "$out/hero_app1.out" 2>&1 &&
     "$hero" "$rom" app "$out/hero_app2.png" -s 300 -k 5:O -k 7:- -k 200:B -k 202:- -k 250:O -k 252:- > "$out/hero_app2.out" 2>&1 &&
     "$hero" "$rom" app "$out/hero_app3.png" -s 300 -k 5:B > "$out/hero_app3.out" 2>&1 || rc=$?; echo $rc > "$out/hero.rc" ) &
@@ -493,6 +498,11 @@ if [ -x "$hero" ]; then
   rms=$(sed -n 's/^sound .* rms \([0-9]*\)/\1/p' "$out/hero_play1.out")
   if [ -n "$h1" ] && [ "$h1" = "$h2" ] && [ "${rms:-0}" -ge 100 ]; then echo "hero mode match: OK (the same inputs give the same game, $h1; the music plays, rms $rms)"
   else echo "hero mode match: two runs differ ($h1 / $h2) or no sound (rms $rms; see $out/hero_play1.out)"; fail=1; fi
+  # movement: the feet's height at given steps (ground 352, valley 376, walkway 304, plank 328)
+  feet_at() { awk -v s="$2" '$1 == s && $2 == "x" { print $5 ($10 == "ground" ? "g" : "") }' "$out/$1"; }
+  mv="$(feet_at hero_move1.out 300) $(feet_at hero_move1.out 385) $(feet_at hero_move1.out 535) $(feet_at hero_move2.out 160) $(feet_at hero_move2.out 205)"
+  if [ "$mv" = "376.00g 304.00g 376.00g 328.00g 352.00g" ]; then echo "hero mode movement: OK (down a slope, up a ladder, across, down the other; up through a plank, onto it, down through it)"
+  else echo "hero mode movement: feet at $mv, not 376.00g 304.00g 376.00g 328.00g 352.00g (see $out/hero_move*.out)"; fail=1; fi
   # Start, 193 steps of a match, Esc back to the set-up screen, Start again (49 steps); Esc on it quits
   a2=$(cat "$out/hero_app2.out" 2>/dev/null); a3=$(cat "$out/hero_app3.out" 2>/dev/null)
   if [ "$a2" = "screen match, match steps 49" ] && [ "$a3" = "screen setup, match steps 0, quit" ]; then echo "hero mode set-up screen: OK (Start, Esc back, Start again, Quit)"
