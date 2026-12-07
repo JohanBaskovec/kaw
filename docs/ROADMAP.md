@@ -194,13 +194,14 @@ installable web app (sharing), then the editor's waves and troops (real
 level design). Speed on phones (below) is the one most worth doing early if
 the game is played on a phone.
 
-### New game modes ([MODES.md](MODES.md), design awaiting approval)
+### New game modes ([MODES.md](MODES.md), design approved, being built)
 
 - **Hero mode:** each player (human or AI) controls one character like a
   platformer: two teams of up to 8, a king at each tent, kill the other
   king; roles picked on a wheel at the tent, aiming in all directions,
-  jumping, unlimited respawns. Our own simulation on the game's levels and
-  graphics, deterministic and input-driven so it can go online later.
+  jumping, unlimited respawns. A new engine of its own (`src/hero/`) that
+  reuses only the game's graphics and sounds, deterministic and input-driven
+  so it can go online later.
 - **Coop** (each player controls 2 troops) and **1v1** (new maps): after
   hero mode.
 

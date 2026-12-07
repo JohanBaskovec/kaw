@@ -1,6 +1,6 @@
 # New game modes
 
-**Status: design, for approval. Nothing is built yet.**
+**Status: design approved (December 2026); building phase 1, assets and renderer.**
 
 Three modes are planned. They are opt-in layers on top of the game, and
 faithful mode stays as it is (CLAUDE.md, rule 5):
@@ -134,65 +134,68 @@ the material for the new powers.
   Each tile number has an attribute word at `7E:E100`: solid, ladder,
   deadly, burns, and so on (`docs/PATHFINDING.md`).
 
-## Architecture: our own simulation, the game's world and graphics
+## Architecture: a new engine that reuses only the graphics and sounds
 
-Two ways were considered:
+Decided after the first draft: hero mode is **an engine of its own**,
+written from scratch, in `src/hero/`. It shares only the platform layer
+(window, input, audio output, ROM picker, settings, web build) with the
+port, and never touches the original game's state or code. From the game
+it takes only assets, extracted from the user's ROM at run time and never
+saved or committed (rule 1).
 
-| | A: hero units are game objects with new handlers | B (chosen): our own simulation drawn with the game's graphics |
-|---|---|---|
-| Limits | 84 objects, VRAM slots, 30 Hz steps | none of the original's |
-| Physics, combat | patched into the original's (which knows no jumps or aims) | written for this mode, fast, 60 Hz |
-| Determinism, online | the whole machine's state (~200 KB) per rollback | a few KB of plain structs plus the map's changed cells |
-| AI | must work around the original's behaviour | uses the same physics as the players |
-| Reuse | drawing, animation, effects, combat for free | drawing (part tables), animations, tiles, sounds, music; effects re-made from their pictures |
+Why:
 
-**B** fits what you asked for: very fast units, jumping, aiming in all
-directions, 16 players plus kings and projectiles, AI and, later, online
-play. It builds on things we already have. The level editor already runs a
-level "frozen" (`docs/EDITOR.md`). The widescreen layer already draws
-sprites from part tables (`00:93B3` / `00:BE66`). Custom levels and
-`floor` already write the map.
+- **No workarounds.** No frozen game in the background, no map edits pushed
+  into the SNES's 256-pixel window, no second sprite source bolted onto the
+  emulated graphics chip.
+- **No inherited limits.** Any screen size and zoom, any number of objects
+  and sprites, 60 steps a second.
+- **Online play is easier.** The whole state is our own small structs, so a
+  rollback is a copy of a few kilobytes.
+- **Faster on phones.** No 65816 emulation runs underneath.
+- **Faithful mode can't break.** Verify mode and the regression tests never
+  see this code.
 
-### How the pieces fit
+### Assets
 
-- **The scene.** Hero mode loads a base level through the game, as custom
-  levels do. Level 2 is the first base: its tileset, palettes, background,
-  tent and music. Then the game's object update is frozen, as in the
-  editor. The game's loop keeps running for the screen and the music, but
-  no original unit acts.
-- **The simulation** (`src/game/hero.c`, new) owns everything that plays:
-  heroes, kings, projectiles, structures and effects. It advances one 60 Hz
-  step at a time from the players' inputs (rule 3) and is single-threaded
-  (rule 4).
-- **The map.**
-  - The simulation keeps its own copy of the map's cells and attributes for
-    collisions.
-  - When it changes a cell (a wall built, a ladder, a barrel, a burnt
-    tile), it writes the tile into the game's map in WRAM so it gets drawn.
-    The widescreen and zoom picture draws straight from that map. The
-    256-pixel path picks it up as the camera scrolls, which we push to the
-    screen at once.
-- **Sprites.**
-  - Each entity is drawn through the game's part tables: position, part
-    list, animation frame, facing and palette.
-  - The **sprite bank** is new. At mode start, the graphics of all seven
-    classes and the king are read from the user's ROM, the same data the
-    game uploads per slot, into a host-side bank. The renderer gets this
-    bank as a second sprite-graphics source, so every role is on screen at
-    once, with no 128-sprite or 32-per-line limit in this mode. Nothing of
-    this is saved or committed (rule 1).
-  - To check while building: whether those graphics are stored raw in the
-    ROM (the upload looks like a DMA straight from it) or compressed (we
-    have the decompressor in `lz.c`).
-- **Team colours.** Team A uses the player's palette. Team B uses the same
-  palette with its hue shifted, computed at run time (blue against red, for
-  example), and the second king the same. This is a palette swap, not new
-  art.
-- **Sound and music.** The level's music keeps playing. Hits, arrows,
-  spells and deaths trigger the game's own sound effects through its sound
-  driver (the exact call is still to check).
-- **The overlays** are drawn by the front end, as blood and health bars
-  are now: the slash arcs, aim lines, the role wheel and the HUD.
+- **The level's look.** Which tile attributes each level loads is still not
+  known, so at mode start our core loads the base level once, headless,
+  and the engine copies out what the game has decoded:
+  - VRAM (tile graphics, the parallax background's tilemap);
+  - CGRAM (palettes);
+  - the map (`7E:2000`) and the tile attributes (`7E:E100`).
+
+  Then the emulated machine is thrown away.
+- **The roles' sprites.**
+  - Each troop class's graphics are stored raw in ROM bank 03, in five
+    pieces the game uploads to its type slot's area of VRAM when a troop of
+    that class comes out (`04:CBC1` states 1-5: `class * $400 + $B4AC`
+    ($400 bytes), `$D0AC` and `$D2AC` ($80 each, by `00:85B6`),
+    `class * $400 + $9A2C` and `+ $9C2C` ($40 each)).
+  - The engine builds one sprite page per class: the captured VRAM with
+    that class's pieces in slot 0's place.
+  - The animations are the game's part lists (9-byte records at `00:93B3`,
+    mirrored at `00:BE66`; a frame ends with a 0 record, bit 7 = loop),
+    which are **per slot, not per class** (`7E:F228…` start the same for
+    every class). So one set of lists draws every class from its own page.
+- **Team colours.** Team B's palette is team A's with its hue shifted,
+  computed at run time.
+- **Sound.** The music and effects are a program running on the SNES sound
+  chip. The engine keeps our own sound chip and DSP (`apu.c`, `dsp.c`) as
+  its synthesizer, loads the game's sound program and samples into it, and
+  sends it the same play-music and play-effect commands the game sends.
+
+### The engine
+
+- **Simulation** (`hero_sim`): heroes, kings, projectiles, structures,
+  effects and the map's cells. Fixed point, 60 steps a second, inputs in,
+  state out, single-threaded (rules 3 and 4).
+- **Renderer** (`hero_gfx`): the background layers from the captured
+  tiles and map, sprites from the part lists, and the overlays (slash arcs,
+  aim lines, role wheel, HUD), into a frame of any size the front end shows.
+- **The front end** starts hero mode from the main menu, feeds it inputs
+  each frame and shows its frame instead of the SNES picture.
+
 
 ## Rules
 
@@ -409,37 +412,42 @@ rewrite:
 ## Build plan
 
 Each phase ends with its tests and a commit; you play it at the end of
-phases 2, 3 and 4.
+phases 3, 4 and 5.
 
-1. **Scene and drawing.**
-   - The mode's menu entry and setup screen (team sizes, AI difficulty).
-   - Load the base level and freeze it.
-   - The flat map, both tents and kings.
-   - The sprite bank and team palettes.
-   - The test: every role of both teams standing, in their animations.
-2. **Movement.** One human hero (the knight): run, jump, fall, ladders,
+1. **Assets and renderer.**
+   - The capture of the base level, the sprite pages, the part lists.
+   - A renderer for the level and sprites.
+   - A tool that draws a sheet of every role's animations and the level.
+2. **The mode's shell.**
+   - The menu entry and setup screen (team sizes, AI difficulty).
+   - The flat map, both tents and kings, team palettes.
+   - The front end showing the engine's frame.
+   - Sound through our sound chip.
+3. **Movement.** One human hero (the knight): run, jump, fall, ladders,
    the camera; mouse and keyboard, and gamepad.
-3. **Combat and rules.**
+4. **Combat and rules.**
    - Health, damage, death and respawn.
    - The kings, winning, the role wheel and the HUD.
    - The knight's slash and the archer.
-4. **The other roles.** Builder, barrel man, shield man, both mages and
-   their powers. Burning tiles.
-5. **AI.** The movement graph with jumps, behaviours, filling teams up to
+5. **The other roles.** Builder, barrel man (with the keg), shield man,
+   both mages and their powers. Burning tiles.
+6. **AI.** The movement graph with jumps, behaviours, filling teams up to
    8.
-6. **Touch controls and the web.** Then local split screen if wanted.
-7. **Online** (later): rollback, networking, lobby.
+7. **Touch controls and the web.**
+8. **Online** (later): rollback, networking, lobby. Local split screen can
+   come before it, on the same input streams, if wanted.
 
-Coop and 1v1 come after hero mode. They reuse the team palettes, the
-sprite bank and the input streams.
+Coop and 1v1 come after hero mode.
 
-## Questions
 
-1. **Barrel man's keg bomb**: should he also have the original's lit keg,
-   thrown and exploding, breaking walls? I'd say yes, as his secondary,
-   with picking barrels up done by walking into them instead.
-2. **Local multiplayer**: do you want several people on one computer
-   (split screen, one gamepad each) before online, or you plus AI until
-   online play?
-3. **Role limits**: any limit per team (for example at most 2 mages of
-   each kind), or free choice?
+## Decisions on the open questions
+
+Taken as defaults when building started; easy to change:
+
+1. **The barrel man has the original's lit keg** as his secondary: thrown
+   along the aim, it explodes and breaks walls, ladders and barrels. He
+   picks barrels up by walking into them.
+2. **Local multiplayer** isn't planned before online; the input streams
+   make split screen possible whenever it's wanted.
+3. **Roles are free choice** in each team, with an option in the setup
+   screen to limit each role.
