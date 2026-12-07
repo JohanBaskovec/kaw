@@ -154,17 +154,27 @@ npx wrangler deploy                # Workers (uses wrangler.jsonc)
 Ubuntu) explores the game for code no test runs and checks the translated
 code on it: `docs/EXPLORE.md`.
 
+`build/kaw-hero` works on hero mode's graphics (`docs/MODES.md`):
+
+```sh
+./build/kaw-hero rom/kaw.sfc capture 2 work/hero/cap   # the base level's VRAM, CGRAM, OAM, WRAM, PPU setup
+./build/kaw-hero rom/kaw.sfc sheet 2 work/hero/sheet.png    # every role's animations, both facings, both teams
+./build/kaw-hero rom/kaw.sfc compare 2 work/hero/cmp.png    # our level renderer next to the game's frame
+./build/kaw-hero rom/kaw.sfc play 600 work/hero/p.png -i 0:R -i 120:RJ -i 125:R   # a match headless: hashes, sound, the last view
+```
+
 ## Tests
 
 | Test | What it checks | Needs |
 |---|---|---|
-| `tests/regress.sh` | Faithful-mode frames haven't changed (hashes in `tests/regress_hashes.txt`); translated code matches the original on all 26 levels; random play doesn't hang; widescreen leaves the game unchanged; in-game menus (Options, pause / resume, back to the main menu), the mouse's pause and pointer, and the mouse & keyboard controls; the recorded playthroughs in `tests/recordings/` replay exactly, and replayed in verify mode have no difference and match the plain replay frame for frame (WRAM every 1000 joypad reads, `-P`); the forced rare paths in `tests/forced.txt` (branches play never takes, forced with sandbox commands) pass verify mode; normal play with natives on (random play on every level, the mouse, menus, title, attract demo; the recordings in 5-second stretches, `kaw-explore -u`) steps no original instruction (empty CPU traces). Runs in parallel, ~30 min on 4 CPUs; `--quick [LEVEL...]` (~35 s): frame hashes, verify on a few levels and the menus; `--forced`: only the forced paths. `KAW_BUILD=DIR` runs another build's binaries (a coverage build: `docs/TRANSLATION.md`, "Coverage") | ROM |
+| `tests/regress.sh` | Faithful-mode frames haven't changed (hashes in `tests/regress_hashes.txt`); translated code matches the original on all 26 levels; random play doesn't hang; widescreen leaves the game unchanged; in-game menus (Options, pause / resume, back to the main menu), the mouse's pause and pointer, and the mouse & keyboard controls; the recorded playthroughs in `tests/recordings/` replay exactly, and replayed in verify mode have no difference and match the plain replay frame for frame (WRAM every 1000 joypad reads, `-P`); hero mode's graphics (the sheet's hash, level 2 against the game's frame); the forced rare paths in `tests/forced.txt` (branches play never takes, forced with sandbox commands) pass verify mode; normal play with natives on (random play on every level, the mouse, menus, title, attract demo; the recordings in 5-second stretches, `kaw-explore -u`) steps no original instruction (empty CPU traces). Runs in parallel, ~30 min on 4 CPUs; `--quick [LEVEL...]` (~35 s): frame hashes, verify on a few levels and the menus; `--forced`: only the forced paths. `KAW_BUILD=DIR` runs another build's binaries (a coverage build: `docs/TRANSLATION.md`, "Coverage") | ROM |
 | `tests/web/menus.cjs` | In-game menus in the browser: Options changes the page's widescreen setting, Keys maps a key, pause / resume, faithful mode has no new menus | ROM, Playwright |
 | `tests/web/smoke.cjs` | Web build: pick ROM, title screen, gameplay, ROM remembered after reload, wrong file rejected | ROM, Playwright |
 | `tests/web/touch.cjs` | Touch controls on a phone emulation: Input "Touch" (no SNES Mouse, pad hidden), tap selects, long press walks (ring shown), one- and two-finger drags scroll, pinch zooms without selecting | ROM, Playwright |
 | `tests/web/editor.cjs` | The level editor: main menu > Editor > New Real World, a house placed and partly erased, Save (browser storage), Download, Test, pause > Back to the editor, Exit, My levels, Open a level file | ROM, Playwright |
 | `tests/web/rts.cjs` | Mouse & keyboard in the browser: toolbar Input, the tent and a troop, select, right click walks, A / Space / middle drag move the camera, no context menu | ROM, Playwright |
 | `tests/web/mouse.cjs` | SNES Mouse in the browser: toggle plugs it in, pointer lock, moves reach the game, motion scaled to game pixels | ROM, Playwright |
+| `tests/web/hero.cjs` | Hero mode: main menu > Hero mode > Start; the engine steps 60 times a second, its view is drawn, Right runs; Esc gives the game back (its menu goes on) | ROM, Playwright |
 | `tests/web/record.cjs` | Recordings: faithful mode, play into a level (partly at ×2), Save recording and F10; `kaw-headless -N off -I` replays both to the same WRAM hash. Optional 4th argument: the native build directory (default `build`) | ROM, Playwright, native build |
 | `tests/web/faithful_mouse.cjs` | SNES Mouse in faithful mode: the right button held at the screen's edges scrolls the view (the page keeps the buttons held) | ROM, Playwright |
 | `tests/web/zoom.cjs` | Zoom in the browser: buttons zoom out/in/back, picture at each zoom, 60 fps kept | ROM, Playwright |

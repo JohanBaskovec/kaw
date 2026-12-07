@@ -45,6 +45,7 @@
 #include "snes.h"
 #include "kaw_game.h"
 #include "kaw_editor.h"
+#include "hero.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -126,6 +127,13 @@ typedef struct {
   bool faithful;           /* original game only (chosen before it starts) */
   SDL_Scancode keys[KAW_KEY_COUNT];
   int capture_key;         /* -1, or the key row waiting for a key press */
+  /* hero mode (src/hero, docs/MODES.md): while it runs, the game waits at its menu */
+  uint8_t *rom; size_t rom_size;   /* (a copy: hero mode loads its assets from it) */
+  HeroGame *hero;
+  SDL_Texture *hero_tex;
+  int hero_tw, hero_th;
+  uint32_t *hero_px;
+  double hero_acc;
 } App;
 
 static App app;
@@ -182,6 +190,8 @@ static bool start_rom(const uint8_t *data, size_t size) {
   } else if (snes_native_mode(app.snes) != SNES_NATIVE_VERIFY) {
     install_menus();
   }
+  uint8_t *copy = malloc(size);
+  if (copy) { memcpy(copy, data, size); free(app.rom); app.rom = copy; app.rom_size = size; }
   app.running = true;
   app.frames_run = 0;
   rec_reset();
@@ -999,8 +1009,111 @@ static size_t save_fetch(void *u, int slot, uint8_t *d, size_t max) {
 }
 #endif
 
+/* ---- hero mode (src/hero/hero.h, docs/MODES.md) ----
+ * The game's menu starts it; it then has the window, the input and the sound
+ * until Esc (or Start / Back on a gamepad), when the menu goes on. A game
+ * pixel is square and the view fills the window; the zoom keys and the wheel
+ * zoom it. */
+static void zoom_by(float f);
+static bool zoom_step(double dt);
+static void fe_start_hero(void *u, int team_size, int side, int ai) {
+  (void)u;
+  if (app.hero || !app.rom) return;
+  HeroSettings set = { team_size, side, ai, (uint32_t)SDL_GetTicks() };
+  const char *why = NULL;
+  app.hero = hero_game_create(app.rom, app.rom_size, &set, &why);
+  if (!app.hero) { show_message(why ? why : "Hero mode couldn't start", 4); return; }
+  if (app.mouse_mode && SDL_GetWindowRelativeMouseMode(app.window)) capture_mouse(false);
+  app.hero_acc = 0;
+  app.last_ticks = SDL_GetTicksNS();
+  if (app.audio) SDL_SetAudioStreamFrequencyRatio(app.audio, 1.0f);
+  show_message("Arrows run, Space jumps, Esc leaves", 5);
+}
+
+static void hero_stop(void) {
+  hero_game_destroy(app.hero);
+  app.hero = NULL;
+  app.applied_speed = 0;                         /* (the game's speed and audio settings again) */
+  app.last_ticks = SDL_GetTicksNS();
+  app.frame_acc = 0;
+  if (app.audio) SDL_ClearAudioStream(app.audio);
+}
+
+static HeroInput hero_input(void) {
+  HeroInput in = { 0, 0, 0 };
+  uint16_t p = keyboard_buttons() | gamepad_buttons() | app.touch_buttons;
+  const bool *k = SDL_GetKeyboardState(NULL);
+  if ((p & SNES_PAD_LEFT) || k[SDL_SCANCODE_A]) in.buttons |= HERO_IN_LEFT;
+  if ((p & SNES_PAD_RIGHT) || k[SDL_SCANCODE_D]) in.buttons |= HERO_IN_RIGHT;
+  if ((p & SNES_PAD_UP) || k[SDL_SCANCODE_W]) in.buttons |= HERO_IN_UP;
+  if ((p & SNES_PAD_DOWN) || k[SDL_SCANCODE_S]) in.buttons |= HERO_IN_DOWN;
+  if ((p & SNES_PAD_B) || k[SDL_SCANCODE_SPACE]) in.buttons |= HERO_IN_JUMP;
+  if (p & SNES_PAD_Y) in.buttons |= HERO_IN_ATTACK;
+  if (p & SNES_PAD_A) in.buttons |= HERO_IN_SPECIAL;
+  return in;
+}
+
+/* steps at 60 a second, and the sound on real time */
+static void hero_iterate(void) {
+  uint64_t now = SDL_GetTicksNS();
+  double dt = (now - app.last_ticks) / 1e9;
+  app.last_ticks = now;
+  if (dt > 0.1) dt = 0.1;
+  if (app.pad && (SDL_GetGamepadButton(app.pad, SDL_GAMEPAD_BUTTON_START) || SDL_GetGamepadButton(app.pad, SDL_GAMEPAD_BUTTON_BACK))) {
+    hero_stop();
+    return;
+  }
+  app.hero_acc += dt * HERO_STEP_RATE;
+  int steps = (int)app.hero_acc;
+  app.hero_acc -= steps;
+  if (steps > 6) steps = 6;
+  HeroInput in[HERO_PLAYERS];
+  memset(in, 0, sizeof in);
+  in[0] = hero_input();
+  for (int i = 0; i < steps; i++) hero_game_step(app.hero, in, HERO_PLAYERS);
+  app.sample_acc += dt * SNES_AUDIO_RATE;
+  int n = (int)app.sample_acc;
+  app.sample_acc -= n;
+  hero_game_audio_run(app.hero, n);
+  int16_t buf[2048 * 2];
+  int got;
+  while ((got = hero_game_audio_read(app.hero, buf, 2048)) > 0)
+    if (app.audio && SDL_GetAudioStreamQueued(app.audio) < SNES_AUDIO_RATE * 4 / 10) SDL_PutAudioStreamData(app.audio, buf, got * 4);
+}
+
+static void hero_draw(void) {
+  int w, h;
+  SDL_GetRenderOutputSize(app.renderer, &w, &h);
+  if (w <= 0 || h <= 0) return;
+  zoom_step(0.016);
+  /* the view: 224 game lines at zoom 1, as wide as the window's shape */
+  int vh = (int)SDL_lroundf(224.0f / (app.zoom > 0.1f ? app.zoom : 1.0f));
+  if (vh < 64) vh = 64;
+  if (vh > 512) vh = 512;
+  int vw = (int)SDL_lroundf((float)vh * (float)w / (float)h);
+  if (vw > 2048) vw = 2048;
+  if (vw != app.hero_tw || vh != app.hero_th || !app.hero_tex) {
+    if (app.hero_tex) SDL_DestroyTexture(app.hero_tex);
+    free(app.hero_px);
+    app.hero_tex = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, vw, vh);
+    app.hero_px = malloc((size_t)vw * (size_t)vh * 4);
+    if (!app.hero_tex || !app.hero_px) return;
+    SDL_SetTextureScaleMode(app.hero_tex, SDL_SCALEMODE_NEAREST);
+    app.hero_tw = vw; app.hero_th = vh;
+  }
+  hero_game_render(app.hero, app.hero_px, vw, vh, vw);
+  SDL_UpdateTexture(app.hero_tex, NULL, app.hero_px, vw * 4);
+  float sc = (float)h / (float)vh;
+  SDL_FRect dst = { ((float)w - (float)vw * sc) / 2, 0, (float)vw * sc, (float)h };
+  SDL_RenderTexture(app.renderer, app.hero_tex, NULL, &dst);
+}
+
+#ifdef __EMSCRIPTEN__
+EMSCRIPTEN_KEEPALIVE int kaw_web_hero_steps(void) { return app.hero ? (int)hero_game_steps(app.hero) : -1; }   /* tests */
+#endif
+
 static void install_menus(void) {
-  static const KawFrontend fe = { NULL, fe_get, fe_set, fe_key_name, fe_capture, fe_capturing, fe_reset_keys };
+  static const KawFrontend fe = { NULL, fe_get, fe_set, fe_key_name, fe_capture, fe_capturing, fe_reset_keys, fe_start_hero };
   static const KawSaveHost saves = { NULL, save_store, save_fetch, NULL };
   kaw_save_set_host(&saves);
   kaw_menus_install(app.snes, &fe);
@@ -1523,10 +1636,16 @@ static void draw_editor(SDL_FRect fr, float par) {
   SDL_SetRenderClipRect(app.renderer, NULL);
 }
 
+static void draw_message(SDL_FRect dst);
 static void draw_frame(void) {
   SDL_SetRenderDrawColor(app.renderer, 0, 0, 0, 255);
   SDL_RenderClear(app.renderer);
-  if (app.running) {
+  if (app.hero) {
+    hero_draw();
+    int w, h;
+    SDL_GetRenderOutputSize(app.renderer, &w, &h);
+    draw_message((SDL_FRect){ 0, 0, (float)w, (float)h });
+  } else if (app.running) {
     int w, h;
     SDL_GetRenderOutputSize(app.renderer, &w, &h);
     /* the SNES image is shown at 4:3 (or with square pixels): a pixel is 7:6
@@ -1571,16 +1690,7 @@ static void draw_frame(void) {
     app.game_px_x = app.game_px_y * par;
     app.frame = dst;
     app.frame_par = par;
-    if (app.message[0] && SDL_GetTicksNS() < app.message_until) {
-      SDL_SetRenderScale(app.renderer, 2, 2);
-      float tw = 8.0f * (float)strlen(app.message) + 8;
-      SDL_FRect bg = { (dst.x + dst.w / 2) / 2 - tw / 2, (dst.y + dst.h) / 2 - 24, tw, 16 };
-      SDL_SetRenderDrawColor(app.renderer, 0, 0, 0, 180);
-      SDL_RenderFillRect(app.renderer, &bg);
-      SDL_SetRenderDrawColor(app.renderer, 255, 220, 120, 255);
-      SDL_RenderDebugText(app.renderer, bg.x + 4, bg.y + 4, app.message);
-      SDL_SetRenderScale(app.renderer, 1, 1);
-    }
+    draw_message(dst);
     double sp = current_speed();
     if (sp != 1.0 || SDL_GetTicksNS() < app.notice_until) {
       char t[48];
@@ -1603,6 +1713,19 @@ static void draw_frame(void) {
     SDL_SetRenderScale(app.renderer, 1, 1);
   }
   SDL_RenderPresent(app.renderer);
+}
+
+/* the on-screen message, at the bottom of `dst` */
+static void draw_message(SDL_FRect dst) {
+  if (!app.message[0] || SDL_GetTicksNS() >= app.message_until) return;
+  SDL_SetRenderScale(app.renderer, 2, 2);
+  float tw = 8.0f * (float)strlen(app.message) + 8;
+  SDL_FRect bg = { (dst.x + dst.w / 2) / 2 - tw / 2, (dst.y + dst.h) / 2 - 24, tw, 16 };
+  SDL_SetRenderDrawColor(app.renderer, 0, 0, 0, 180);
+  SDL_RenderFillRect(app.renderer, &bg);
+  SDL_SetRenderDrawColor(app.renderer, 255, 220, 120, 255);
+  SDL_RenderDebugText(app.renderer, bg.x + 4, bg.y + 4, app.message);
+  SDL_SetRenderScale(app.renderer, 1, 1);
 }
 
 /* Test hook: KAW_SCREENSHOT=frames:path.bmp saves the window after that many
@@ -1662,7 +1785,8 @@ static void pump_audio(void) {
 
 SDL_AppResult SDL_AppIterate(void *appstate) {
   (void)appstate;
-  if (app.running) {
+  if (app.hero) hero_iterate();
+  else if (app.running) {
     apply_speed();
     uint64_t now = SDL_GetTicksNS();
     double dt = (now - app.last_ticks) / 1e9;
@@ -1683,6 +1807,7 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
       rec_frame(pad);
       app.frames_run++;
       pump_audio();
+      if (app.hero) break;                         /* (its menu started hero mode: that runs now) */
     }
     update_cursor();
 #ifndef __EMSCRIPTEN__
@@ -1706,6 +1831,27 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
 
 SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
   (void)appstate;
+  if (app.hero) {                                /* hero mode: its keys; the window's and the gamepads' below */
+    switch (e->type) {
+    case SDL_EVENT_KEY_DOWN:
+      if (e->key.repeat) return SDL_APP_CONTINUE;
+      if (e->key.scancode == SDL_SCANCODE_ESCAPE) { hero_stop(); return SDL_APP_CONTINUE; }
+      if (e->key.scancode == SDL_SCANCODE_F11 || (e->key.scancode == SDL_SCANCODE_RETURN && (e->key.mod & SDL_KMOD_ALT))) {
+        SDL_SetWindowFullscreen(app.window, !(SDL_GetWindowFlags(app.window) & SDL_WINDOW_FULLSCREEN));
+        settings_save();
+      }
+      if (e->key.scancode == SDL_SCANCODE_EQUALS || e->key.scancode == SDL_SCANCODE_KP_PLUS) zoom_by(1.25f);
+      if (e->key.scancode == SDL_SCANCODE_MINUS || e->key.scancode == SDL_SCANCODE_KP_MINUS) zoom_by(0.8f);
+      if (e->key.scancode == SDL_SCANCODE_0 || e->key.scancode == SDL_SCANCODE_KP_0) app.zoom_target = 1.0f;
+      return SDL_APP_CONTINUE;
+    case SDL_EVENT_MOUSE_WHEEL:
+      if (e->wheel.y != 0) zoom_by(SDL_powf(1.15f, e->wheel.y));
+      return SDL_APP_CONTINUE;
+    case SDL_EVENT_KEY_UP: case SDL_EVENT_MOUSE_MOTION: case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP:
+      return SDL_APP_CONTINUE;
+    default: break;
+    }
+  }
   if ((app.rts && app.running) || editing()) {
     if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat) {
       SDL_Scancode sc = e->key.scancode;
@@ -1836,5 +1982,6 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
 
 void SDL_AppQuit(void *appstate, SDL_AppResult result) {
   (void)appstate; (void)result;
+  if (app.hero) hero_game_destroy(app.hero);
   snes_destroy(app.snes);
 }

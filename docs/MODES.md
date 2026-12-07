@@ -1,6 +1,6 @@
 # New game modes
 
-**Status: design approved (December 2026); building phase 1, assets and renderer.**
+**Status: design approved (December 2026); phases 1 (graphics and renderer) and 2 (the mode's shell) built: hero mode starts from the main menu, a hero runs and jumps on the flat map between both teams' tents. Phase 3 (movement) next.**
 
 Three modes are planned. They are opt-in layers on top of the game, and
 faithful mode stays as it is (CLAUDE.md, rule 5):
@@ -178,6 +178,37 @@ Why:
     mirrored at `00:BE66`; a frame ends with a 0 record, bit 7 = loop),
     which are **per slot, not per class** (`7E:F228…` start the same for
     every class). So one set of lists draws every class from its own page.
+- **What building phase 1 found** (`src/hero/`, `kaw-hero`):
+  - **The capture** (`hero_capture.c`) warps to the level with natives on,
+    waits until play has settled (state 15) and copies VRAM, CGRAM, OAM, WRAM
+    and the picture, in about 0.7 s. The PPU registers at the end of a frame
+    are the status bar's, so the level's (BG2 characters at word $2000, mode
+    1, BG3 with 16 x 16 tiles) come from the view capture at line 100
+    (`snes_view_setup`, the same capture widescreen uses).
+  - **Walking units are one 16 x 16 sprite**, no part list: tile = the type
+    slot, a 6-frame cycle (`03:98AC + class * $400`, rows at `+f * $40` and
+    `+$200`) copied into a ring at `7F:3A68` (6 cells of 1 KB) and streamed to
+    VRAM every 5 frames. The king's walk cycle isn't raw in the ROM: it comes
+    with the level, in the ring's cell 6.
+  - **Animations per slot**: defaults at `00:9273 + 8 * slot` (fight, climb,
+    fall, die, hurt; the king is slot 6), overridden per template at
+    `04:9ED6 + template` when not negative. Health and strength sit at
+    `04:9EE0` / `9EE2 + template`. The barrel man has no fight, fall or die
+    animation, the archer no fight animation; the fall's frame 0 is the
+    in-air pose, frames 1-2 the splat.
+  - **Part records**: +0 flags (`& $1F` = 0 ends the frame; bit 1: palette
+    and priority from the object, `tile = (tile & $F1FF) | obj_attr`), +1
+    dx, +3 dy, +5 OAM tile, +7 size; in the end record bit 6 also draws the
+    object's own sprite, bit 7 loops (word at +1). Sprites are drawn at
+    `y + dy - camy - 1`.
+  - **The sky gradient** is drawn line by line by HDMA, so it isn't in
+    CGRAM: the renderer takes each line's colour from the captured picture
+    (the commonest colour where neither background draws).
+  - **Result**: level 2 drawn by `hero_gfx_render` is the game's picture on
+    74% of lines (`kaw-hero compare 2`); the rest is sprites not drawn yet
+    (the tent's body, the pointer) and the game's black border. The sheet
+    (`kaw-hero sheet 2`) shows every role's animations both ways and team B's
+    colours.
 - **Team colours.** Team B's palette is team A's with its hue shifted,
   computed at run time.
 - **Sound.** The music and effects are a program running on the SNES sound
@@ -195,6 +226,44 @@ Why:
   aim lines, role wheel, HUD), into a frame of any size the front end shows.
 - **The front end** starts hero mode from the main menu, feeds it inputs
   each frame and shows its frame instead of the SNES picture.
+
+### Built so far (phase 2, the shell)
+
+- **Code**: `src/hero/hero.h` is the whole API the front ends see (create
+  from the ROM, step with inputs, the state's hash, render a view of any
+  size, run and read the sound). `hero_sim.c` is the simulation's state and
+  step (plain data: copying it is a snapshot), `hero_game.c` joins it to
+  the graphics (`hero_gfx.c`) and the sound.
+- **The menu**: the main menu's "Hero mode" (beside Start, so the other
+  buttons stay where they were; greyed where the front end has no hero
+  mode, as in `kaw-headless`) opens a set-up screen: players a team (1-8,
+  4 at first), your tent (left or right), the computer players' level,
+  Start, Back. Start calls the front end (`KawFrontend.start_hero`), which
+  runs hero mode until Esc (or a gamepad's Start or Back), then the game's
+  menu goes on where it was. The game's machine isn't stepped meanwhile.
+- **Starting** takes about 0.9 s on the web, 0.7 s natively: the capture
+  boots our core into level 2 with the translated code. The capture's
+  machine drops the hooks that keep the playing machine's level in
+  `src/game`'s own state (custom levels, troops sent home, saves), so it
+  can't disturb the game waiting at its menu.
+- **Sound**: that machine is kept, and only its sound chip goes on, on real
+  time (the core's decoupled audio, as for "music at normal speed"): level
+  2's music plays. Effects will be sent to it as the game sends them
+  (port 2 a volume and pan entry from the tables at `00:8FC1` / `00:90C1`,
+  port 1 the sound plus a toggle; `0E:BFDC`), from phase 4.
+- **The view**: a game pixel is square; 224 lines at zoom 1, as wide as
+  the window; the zoom keys and the mouse wheel zoom it. The camera keeps
+  the hero a bit below the middle.
+- **Movement for now**: run (1.5 px a step, 90 px a second, five times the
+  original's walk), gravity, landing, a jump of about 60 px. Phase 3 does
+  ladders, slopes, edges and the feel.
+- **Controls for now**: the arrows or A / D run, Space (or the joypad's B,
+  Z on the keyboard) jumps, Esc leaves.
+- **Tests**: `kaw-hero play STEPS OUT.png [-i STEP:KEYS]...` runs a match
+  headless and prints the state's hash and the sound's loudness;
+  `tests/regress.sh` checks two runs give the same hash and that the music
+  plays; `tests/web/hero.cjs` goes through the menu in the browser, checks
+  60 steps a second, the picture, and that Esc gives the game back.
 
 
 ## Rules
@@ -371,6 +440,15 @@ plans change when the physics are tuned.
 - **The first map** is a flat field the width of a level (2048 px) in the
   Real World 2 style. Each team's tent and king sit about 160 px from
   either end. A few low platforms can be added to make jumping matter.
+- **Built (phase 2)**: the map is made at the start from level 2's own
+  tiles (`hero_map_build`): its flat ground at the right end repeats every
+  6 columns (from column 240, row 44 down), and its tent is background
+  tiles (columns 247-251, rows 36-43: the cone in palette 6, the pole, the
+  flag in front). The right team gets that tent, the left team a mirrored
+  copy (columns reversed, each tile flipped), 1944 px apart. The right
+  team's cone uses background palette 5, which level 2's map never uses,
+  filled with palette 6's blues turned red. Each king stands 18 px out
+  from his tent's middle, as on level 2.
 - **Later maps** come from the level editor (`docs/EDITOR.md`), which gets
   a "Hero mode" setting: the two tents (team A, team B) and the base level
   for the look. The level file keeps only what the author made (rule 6).
@@ -407,7 +485,9 @@ rewrite:
 - **The web build** gets a Playwright test: mode start, the role wheel,
   aiming with the mouse and with touch.
 - **Faithful mode and the existing tests are untouched.** Verify mode and
-  the frame hashes don't run hero mode.
+  the faithful frames don't run hero mode. `tests/regress.sh` checks hero
+  mode's graphics separately: the sheet's hash (line `hero` in
+  `tests/regress_hashes.txt`) and level 2 against the game's frame.
 
 ## Build plan
 

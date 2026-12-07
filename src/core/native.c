@@ -140,6 +140,14 @@ void snes_set_exec_hook(Snes *s, uint32_t addr, SnesExecHook fn, void *user) {
   setbit(t, addr & 0xFFFFFF);
 }
 
+void snes_remove_exec_hooks(Snes *s, uint32_t addr) {
+  struct NativeTable *t = table(s);
+  int n = 0;
+  for (int i = 0; i < t->nhooks; i++)
+    if (t->hooks[i].addr != (addr & 0xFFFFFF)) t->hooks[n++] = t->hooks[i];
+  t->nhooks = n;                     /* (the address's bit stays: a lookup then finds nothing) */
+}
+
 void snes_set_native_mode(Snes *s, SnesNativeMode mode) { s->native_mode = mode; }
 SnesNativeMode snes_native_mode(const Snes *s) { return s->native_mode; }
 void snes_set_native_report(Snes *s, SnesReportFn fn, void *user) {

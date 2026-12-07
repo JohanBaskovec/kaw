@@ -23,7 +23,9 @@ every translated call along the recorded playthroughs, frame for frame against t
 **widescreen and zoom done** (`docs/WIDESCREEN.md`);
 SNES Mouse support and mouse & keyboard (RTS-style) controls done (`docs/MOUSE.md`);
 in-game Options / Keys / pause menus done, with saves (6 slots and an autosave; `docs/MENUS.md`);
-level editor done, first version (main menu > Editor; `docs/EDITOR.md`).
+level editor done, first version (main menu > Editor; `docs/EDITOR.md`);
+hero mode (a new engine, `src/hero/`, reusing only the game's graphics and sound) being built: phases 1-2 of 8 done
+(main menu > Hero mode; `docs/MODES.md`).
 The whole game runs natively on desktop and web on our own SNES core. Translated C functions (`src/game/`)
 replace the original routines; the interpreter stays for faithful mode, as verify mode's
 reference, and for paths no test reaches.
@@ -107,8 +109,10 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/game/info.c` | Unit info: the minimap, health bars, troop sizes (overlays the front end draws; `docs/ARCHITECTURE.md`) |
 | `src/game/blood.c` | Blood when units (both sides, creatures) are hit and die: drops, stains on the map and units (an overlay the front end draws; `docs/ARCHITECTURE.md`) |
 | `src/game/glue.c` | The calls, jumps and returns left between translated pieces (a table) and the small tests around them |
+| `src/hero/` | Hero mode's new engine (`docs/MODES.md`): `hero.h` (the API front ends use), `hero_game.c` (a match: assets, simulation, view, sound), `hero_sim.c` (the simulation as plain data, the flat map), `hero_capture.c` (the base level's decoded graphics and its sound machine, from a headless run), `hero_gfx.c` (sprite pages, part lists, renderer of any size) |
+| `src/tools/hero_tool.c` | `kaw-hero`: capture a level, draw the sheet of every role's animations, compare our renderer with the game's frame, play a match headless (hash, sound, picture) |
 | `src/game/sandbox.c` | Debugging sandbox: commands that change a running level (`kaw-headless -e`, `docs/SANDBOX.md`) |
-| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus, recordings in `recordings/`, forced rare paths in `forced.txt`), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/faithful_mouse.cjs`, `web/menus.cjs`, `web/rts.cjs`, `web/touch.cjs`, `web/editor.cjs`, `web/saves.cjs`, `web/record.cjs` (Playwright) |
+| `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus, recordings in `recordings/`, forced rare paths in `forced.txt`), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/faithful_mouse.cjs`, `web/menus.cjs`, `web/rts.cjs`, `web/touch.cjs`, `web/editor.cjs`, `web/saves.cjs`, `web/record.cjs`, `web/hero.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |
 | `wrangler.jsonc`, `tools/cloudflare-build.sh` | Web deploy to Cloudflare (Workers static assets); `main` = production |
 
@@ -148,6 +152,7 @@ node tests/web/touch.cjs build-web rom/kaw.sfc work/web
 node tests/web/editor.cjs build-web rom/kaw.sfc work/web
 node tests/web/saves.cjs build-web rom/kaw.sfc work/web
 node tests/web/record.cjs build-web rom/kaw.sfc work/web build   # faithful-mode recording, replayed by kaw-headless
+node tests/web/hero.cjs build-web rom/kaw.sfc work/web           # hero mode: the menu, steps, the view, back to the game
 ```
 
 In a fresh cloud container: SDL3 isn't packaged on Ubuntu 24.04, so either let

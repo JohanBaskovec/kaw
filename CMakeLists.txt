@@ -73,10 +73,25 @@ add_library(kaw_game STATIC
 target_include_directories(kaw_game PUBLIC src/game)
 target_link_libraries(kaw_game PUBLIC kaw_core)
 
+# ---- hero mode's engine (docs/MODES.md): its own code, the game's assets ----
+add_library(kaw_hero STATIC
+  src/hero/hero_capture.c
+  src/hero/hero_gfx.c
+  src/hero/hero_sim.c
+  src/hero/hero_game.c
+)
+target_include_directories(kaw_hero PUBLIC src/hero)
+target_link_libraries(kaw_hero PUBLIC kaw_game kaw_core)
+if(NOT MSVC)
+  target_link_libraries(kaw_hero PUBLIC m)
+endif()
+
 # ---- headless runner: screenshots, traces, tests (no SDL needed) ----
 if(NOT EMSCRIPTEN)
   add_executable(kaw-headless src/tools/headless.c src/tools/png.c)
   target_link_libraries(kaw-headless PRIVATE kaw_game kaw_core)
+  add_executable(kaw-hero src/tools/hero_tool.c src/tools/png.c)
+  target_link_libraries(kaw-hero PRIVATE kaw_hero kaw_game kaw_core)
   # coverage-guided explorer (docs/EXPLORE.md): needs zlib for its saved states
   find_package(ZLIB QUIET)
   if(ZLIB_FOUND)
@@ -106,12 +121,12 @@ if(KAW_SDL)
   endif()
   if(SDL3_FOUND)
     add_executable(kaw src/platform/sdl/main.c)
-    target_link_libraries(kaw PRIVATE kaw_game kaw_core SDL3::SDL3)
+    target_link_libraries(kaw PRIVATE kaw_hero kaw_game kaw_core SDL3::SDL3)
     if(EMSCRIPTEN)
       set_target_properties(kaw PROPERTIES SUFFIX ".js")
       target_link_options(kaw PRIVATE
         -sALLOW_MEMORY_GROWTH=1
-        -sEXPORTED_FUNCTIONS=_main,_kaw_web_load_rom,_kaw_web_set_buttons,_kaw_web_set_speed,_kaw_web_set_fast_forward,_kaw_web_set_music_normal,_kaw_web_set_wide,_kaw_web_zoom,_kaw_web_zoom_scale,_kaw_web_zoom_level,_kaw_web_view_top,_kaw_web_set_mouse,_kaw_web_mouse,_kaw_web_mouse_sent,_kaw_web_mouse_events,_kaw_web_test_mouse,_kaw_web_mouse_input,_kaw_web_game_px,_kaw_web_frame_count,_kaw_web_set_faithful,_kaw_web_menu_screen,_kaw_web_capturing_key,_kaw_web_in_level,_kaw_web_menu_pointer_y,_malloc,_free
+        -sEXPORTED_FUNCTIONS=_main,_kaw_web_load_rom,_kaw_web_set_buttons,_kaw_web_set_speed,_kaw_web_set_fast_forward,_kaw_web_set_music_normal,_kaw_web_set_wide,_kaw_web_zoom,_kaw_web_zoom_scale,_kaw_web_zoom_level,_kaw_web_view_top,_kaw_web_set_mouse,_kaw_web_mouse,_kaw_web_mouse_sent,_kaw_web_mouse_events,_kaw_web_test_mouse,_kaw_web_mouse_input,_kaw_web_game_px,_kaw_web_frame_count,_kaw_web_set_faithful,_kaw_web_menu_screen,_kaw_web_capturing_key,_kaw_web_in_level,_kaw_web_menu_pointer_y,_kaw_web_hero_steps,_malloc,_free
         -sEXPORTED_RUNTIME_METHODS=ccall,HEAPU8
         -sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$UTF8ToString,$stringToUTF8
         -sENVIRONMENT=web)

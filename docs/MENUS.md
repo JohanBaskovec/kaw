@@ -7,7 +7,10 @@ pointer, background and fades):
 - **Main menu**: Start, **Load** (greyed until there's a save), Password, Army,
   Sounds, **Options**, **Editor** (the level editor, `docs/EDITOR.md`: its
   screen and **My levels** are ours too; the rows start higher to fit seven
-  above line 170).
+  above line 170), and **Hero mode** beside Start (its set-up screen is
+  ours: players a team, your tent, the computer players' level; Start hands
+  over to the front end, `docs/MODES.md`; greyed where the front end has no
+  hero mode).
 - **Options**: Widescreen (on / off), Zoom (bigger / smaller arrows: 0.5× to
   4×), Full screen (on / off), Input (Joypad / SNES Mouse / mouse & keyboard, shown "Mouse&KB"), Music speeds up
   (on: music follows the game speed; off: normal tempo when sped up), Keys.

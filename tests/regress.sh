@@ -1,7 +1,11 @@
 #!/bin/bash
 # Regression tests (need the ROM, so they run locally / in cloud sessions, not CI):
 #  1. frame hashes of the faithful interpreter (-N off) at fixed points, against
-#     tests/regress_hashes.txt (recorded from a run verified against MAME)
+#     tests/regress_hashes.txt (recorded from a run verified against MAME); also
+#     hero mode's sheet of animations (kaw-hero, line "hero"), its renderer
+#     against the game's frame (at least 84% of the play area the same, 85%
+#     with the sprites), and a scripted match run twice (the same hash; the
+#     music plays)
 #  2. translated code: verify mode on every level and through the menus (joypad
 #     and mouse; the Password and Army screens' buttons), no differences allowed
 #  3. translated code in normal play (-N on) with random input on every level:
@@ -108,6 +112,16 @@ frames="60 150 300 600 900 1100 1500 2400"
 shots=""
 for f in $frames; do shots="$shots -s $f:$out/f$f.png"; done
 run frames 300 -N off -n 2400 $start $shots
+# hero mode's graphics (docs/MODES.md): every role's animations, and level 2
+# drawn by our renderer next to the game's frame
+hero="$build/kaw-hero"
+if [ -x "$hero" ]; then
+  hp="-i 0:R -i 200:RJ -i 205:R -i 400:L -i 520:LJ -i 524:- -i 600:R"   # (runs, jumps, turns, stops)
+  ( rc=0; "$hero" "$rom" sheet 2 "$out/hero_sheet.png" > "$out/hero_sheet.out" 2>&1 &&
+    "$hero" "$rom" compare 2 "$out/hero_cmp.png" > "$out/hero_cmp.out" 2>&1 &&
+    "$hero" "$rom" play 900 "$out/hero_play1.png" $hp > "$out/hero_play1.out" 2>&1 &&
+    "$hero" "$rom" play 900 "$out/hero_play2.png" $hp > "$out/hero_play2.out" 2>&1 || rc=$?; echo $rc > "$out/hero.rc" ) &
+fi
 
 # the runs, longest first
 if [ "$mode" != "--quick" ]; then
@@ -456,10 +470,25 @@ fail=0
 ( cd "$out" && for f in $frames; do python3 -I -c "
 import hashlib
 from PIL import Image
-im=Image.open('f$f.png').convert('RGB'); print('$f', hashlib.sha256(im.tobytes()).hexdigest()[:16])"; done ) > "$out/hashes.txt"
+im=Image.open('f$f.png').convert('RGB'); print('$f', hashlib.sha256(im.tobytes()).hexdigest()[:16])"; done
+  [ -f hero_sheet.png ] && python3 -I -c "
+import hashlib
+from PIL import Image
+im=Image.open('hero_sheet.png').convert('RGB'); print('hero', hashlib.sha256(im.tobytes()).hexdigest()[:16])" ) > "$out/hashes.txt"
 if [ "$mode" = "--update" ]; then cp "$out/hashes.txt" "$root/tests/regress_hashes.txt"; echo "updated"; exit 0; fi
 if diff -u "$root/tests/regress_hashes.txt" "$out/hashes.txt"; then echo "frame hashes: OK"
 else echo "frame hashes changed"; fail=1; fi
+if [ -x "$hero" ]; then
+  pct=$(sed -n 's/^best offset .*: \([0-9]*\)\.[0-9]*% .*/\1/p' "$out/hero_cmp.out")
+  spr=$(sed -n 's/^with the captured sprites: \([0-9]*\)\.[0-9]*%.*/\1/p' "$out/hero_cmp.out")
+  if [ "$(rc_of hero)" = 0 ] && [ "${pct:-0}" -ge 84 ] && [ "${spr:-0}" -ge 85 ]; then
+    echo "hero mode graphics: OK (level 2 the same as the game's picture on $pct% of the play area, $spr% with its sprites)"
+  else echo "hero mode graphics: kaw-hero failed, or level 2 drawn differently from the game (see $out/hero_cmp.out)"; fail=1; fi
+  h1=$(sed -n 's/^end .* hash //p' "$out/hero_play1.out"); h2=$(sed -n 's/^end .* hash //p' "$out/hero_play2.out")
+  rms=$(sed -n 's/^sound .* rms \([0-9]*\)/\1/p' "$out/hero_play1.out")
+  if [ -n "$h1" ] && [ "$h1" = "$h2" ] && [ "${rms:-0}" -ge 100 ]; then echo "hero mode match: OK (the same inputs give the same game, $h1; the music plays, rms $rms)"
+  else echo "hero mode match: two runs differ ($h1 / $h2) or no sound (rms $rms; see $out/hero_play1.out)"; fail=1; fi
+fi
 # 2.
 for n in 1 2 3 4 5 6; do
   [ "$(rc_of verify_menus_$n)" = 0 ] || { echo "menus run $n: translated code differs from the original (see $out/verify_menus_$n.out)"; fail=1; }

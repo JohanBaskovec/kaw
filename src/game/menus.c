@@ -67,6 +67,7 @@ enum {
   ACT_EDITOR, ACT_ED_NEW_REAL, ACT_ED_NEW_GOBLIN, ACT_ED_NEW_CLOUD, ACT_ED_PREV, ACT_ED_NEXT, ACT_ED_COPY,
   ACT_ED_SLOTS, ACT_ED_UPLOAD, ACT_ED_BACK, ACT_ED_SLOTS_BACK, ACT_EDIT_LEVEL,
   ACT_SAVE, ACT_LOAD, ACT_SAVE_BACK, ACT_LOAD_BACK, ACT_CONFIRM_YES, ACT_CONFIRM_NO,
+  ACT_HERO, ACT_HERO_START, ACT_HERO_BACK, ACT_HERO_SIZE_UP, ACT_HERO_SIZE_DOWN, ACT_HERO_SIDE, ACT_HERO_AI_UP, ACT_HERO_AI_DOWN,
   ACT_ED_SLOT0 = 0x30,
   ACT_KEY0 = 0x40,
   ACT_SAVE_SLOT0 = 0x50,       /* + 1..6 */
@@ -97,6 +98,8 @@ static struct {
   int saved_slot;              /* just saved in it (the Save screen says so), else 0 */
   uint16_t load_return;        /* the screen Load's Back goes to */
   bool load_pending;           /* a save was read: load it (pause_done, or the main menu's next frame) */
+  /* hero mode's set-up (docs/MODES.md) */
+  int hero_size, hero_side, hero_ai, shown_hero;
 } M;
 
 /* the levels the editor can start from (the game's order) */
@@ -211,6 +214,44 @@ static void build_main(Snes *s) {
     put_text(s, 12, row, text[i], greyed ? ATTR_GREY : ATTR_TEXT, 0);
     button(s, MENU_X, ROW_Y(row), 3, action[i], i == 1 ? ACT_LOAD : i == 5 ? ACT_OPTIONS : i == 6 ? ACT_EDITOR : 0, greyed);
   }
+  /* hero mode, beside Start (the column's buttons stay where they were) */
+  bool hero = M.fe.start_hero != NULL;
+  put_text(s, 22, 2, "Hero mode", hero ? ATTR_TEXT : ATTR_GREY, 0);
+  button(s, 158, ROW_Y(2), 3, (uint16_t)ACTION, ACT_HERO, !hero);
+}
+
+/* hero mode's set-up: team size, which tent is yours, the computer
+ * players' level */
+#define HERO_TEAM_DEFAULT 4
+static const char *const HERO_AI[3] = { "Easy", "Normal", "Hard" };
+static void hero_values(Snes *s, bool force) {
+  int v = M.hero_size | M.hero_side << 4 | M.hero_ai << 5;
+  if (!force && M.shown_hero == v) return;
+  M.shown_hero = v;
+  char t[24];
+  snprintf(t, sizeof t, "%d against %d", M.hero_size, M.hero_size);
+  put_text(s, 8, 6, t, ATTR_TEXT, 14);
+  put_text(s, 8, 10, M.hero_side ? "Right" : "Left", ATTR_TEXT, 14);
+  put_text(s, 8, 14, HERO_AI[M.hero_ai], ATTR_TEXT, 14);
+  upload_text(s);
+}
+static void build_hero(Snes *s) {
+  put_text(s, 11, 1, "Hero mode", ATTR_TEXT, 0);
+  put_text(s, 8, 5, "Players a team", ATTR_TEXT, 0);
+  button(s, 200, ROW_Y(6), 0x07, (uint16_t)ACTION, ACT_HERO_SIZE_UP, false);
+  button(s, 217, ROW_Y(6), 0x0B, (uint16_t)ACTION, ACT_HERO_SIZE_DOWN, false);
+  put_text(s, 8, 9, "Your tent", ATTR_TEXT, 0);
+  button(s, 200, ROW_Y(10), 0x07, (uint16_t)ACTION, ACT_HERO_SIDE, false);
+  button(s, 217, ROW_Y(10), 0x0B, (uint16_t)ACTION, ACT_HERO_SIDE, false);
+  put_text(s, 8, 13, "Computer players", ATTR_TEXT, 0);
+  button(s, 200, ROW_Y(14), 0x07, (uint16_t)ACTION, ACT_HERO_AI_UP, false);
+  button(s, 217, ROW_Y(14), 0x0B, (uint16_t)ACTION, ACT_HERO_AI_DOWN, false);
+  M.shown_hero = -1;
+  hero_values(s, true);
+  put_text(s, 8, 17, "Start", ATTR_TEXT, 0);
+  button(s, 38, ROW_Y(17), 3, (uint16_t)ACTION, ACT_HERO_START, false);
+  put_text(s, 8, 20, "Back", ATTR_TEXT, 0);
+  button(s, 38, ROW_Y(20), 3, (uint16_t)ACTION, ACT_HERO_BACK, false);
 }
 
 /* the level editor (docs/EDITOR.md): a new level in a world, a copy of one
@@ -430,6 +471,7 @@ static void menu_build(Snes *s) {
   case KAW_SCREEN_SAVE: build_save(s); break;
   case KAW_SCREEN_LOAD: build_load(s); break;
   case KAW_SCREEN_CONFIRM: build_confirm(s); break;
+  case KAW_SCREEN_HERO: build_hero(s); break;
   default: break;
   }
   nat_rts(s);
@@ -470,6 +512,7 @@ static void menu_frame(Snes *s, void *user) {
   }
   grey_palettes(s);
   if (scr == KAW_SCREEN_EDITOR) editor_copy_value(s, false);
+  if (scr == KAW_SCREEN_HERO) hero_values(s, false);
   if (scr == KAW_SCREEN_OPTIONS) options_values(s, false);
   if (scr == KAW_SCREEN_KEYS) keys_values(s, false);
 }
@@ -533,6 +576,14 @@ static void menu_action(Snes *s) {
   case ACT_ED_SLOTS_BACK: show(s, KAW_SCREEN_EDITOR); break;
   case ACT_ED_UPLOAD: kaw_editor_upload(s); break;   /* (the front end asks for a file; it starts when opened) */
   case ACT_ED_BACK: show(s, 0); break;
+  case ACT_HERO: show(s, KAW_SCREEN_HERO); break;
+  case ACT_HERO_BACK: show(s, 0); break;
+  case ACT_HERO_SIZE_UP: M.hero_size = M.hero_size % 8 + 1; hero_values(s, false); break;
+  case ACT_HERO_SIZE_DOWN: M.hero_size = (M.hero_size + 6) % 8 + 1; hero_values(s, false); break;
+  case ACT_HERO_SIDE: M.hero_side = !M.hero_side; hero_values(s, false); break;
+  case ACT_HERO_AI_UP: M.hero_ai = (M.hero_ai + 1) % 3; hero_values(s, false); break;
+  case ACT_HERO_AI_DOWN: M.hero_ai = (M.hero_ai + 2) % 3; hero_values(s, false); break;
+  case ACT_HERO_START: if (M.fe.start_hero) M.fe.start_hero(M.fe.user, M.hero_size, M.hero_side, M.hero_ai); break;
   case ACT_SAVE: M.saved_slot = 0; show(s, KAW_SCREEN_SAVE); break;
   case ACT_SAVE_BACK: show(s, KAW_SCREEN_PAUSE); break;
   case ACT_LOAD: M.load_return = wram_get(s, W_MENU_SCREEN); show(s, KAW_SCREEN_LOAD); break;
@@ -735,6 +786,7 @@ void kaw_menu_pointer(Snes *s, int *x, int *y) {
 
 void kaw_menus_install(Snes *s, const KawFrontend *fe) {
   if (fe) M.fe = *fe;
+  if (!M.hero_size) { M.hero_size = HERO_TEAM_DEFAULT; M.hero_ai = 1; }
   for (int i = 0; i < KAW_OPT_COUNT; i++) M.shown[i] = -12345;
   if (M.installed) return;
   M.installed = true;

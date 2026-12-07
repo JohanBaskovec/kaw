@@ -214,6 +214,7 @@ int snes_native_stats(Snes *s, SnesNativeStat *out, int max);   /* out NULL: how
 /* Debug: call fn just before the instruction at addr executes (doesn't replace it). */
 typedef void (*SnesExecHook)(Snes *s, void *user);
 void snes_set_exec_hook(Snes *s, uint32_t addr, SnesExecHook fn, void *user);
+void snes_remove_exec_hooks(Snes *s, uint32_t addr);   /* every hook at addr */
 
 /* ---- Machine state (snapshots) ----
  * The whole emulated machine: CPU, memory, video, sound chip and its state,
@@ -240,6 +241,19 @@ uint8_t *snes_wram(Snes *s);                        /* 128 KB */
 const uint16_t *snes_vram(const Snes *s);           /* 32K words, read only */
 const uint16_t *snes_cgram(const Snes *s);          /* 256 colours (BGR555), read only */
 const uint8_t *snes_oam(const Snes *s);             /* 544 bytes, read only */
+/* The PPU's layer and sprite setup (for tools and the hero engine's asset
+ * capture): $2101 OBSEL, $2105 BGMODE, $2107-$210A BGnSC, $210B-$210C
+ * BGnNBA, the four layers' scrolls, $212C TM. */
+typedef struct {
+  uint8_t obsel, bgmode, bgsc[4], bgnba[2], tm;
+  uint16_t hofs[4], vofs[4];
+} SnesPpuSetup;
+void snes_ppu_setup(const Snes *s, SnesPpuSetup *out);
+/* The same, and VRAM and CGRAM, as they were when the view capture line
+ * (snes_set_view_capture_line) was drawn in the last frame: a level's play
+ * area, not the status bar's settings at the frame's end. False before a
+ * capture exists. */
+bool snes_view_setup(const Snes *s, SnesPpuSetup *out, const uint16_t **vram, const uint16_t **cgram);
 uint64_t snes_frame_count(const Snes *s);
 /* Joypad 1 reads, for replays that stay in step whatever the timing
  * (natives can make loading take fewer frames): the count of latches the

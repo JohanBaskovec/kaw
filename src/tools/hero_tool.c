@@ -1,0 +1,257 @@
+/*
+ * kaw-hero: hero mode's engine from the command line (docs/MODES.md).
+ *
+ *   kaw-hero ROM capture LEVEL OUTDIR   the base level's capture as raw
+ *                                       files in OUTDIR (vram.bin, cgram.bin,
+ *                                       oam.bin, wram.bin, ppu.txt); they
+ *                                       hold ROM data: keep them in work/
+ *   kaw-hero ROM sheet LEVEL OUT.png    every role's animations (both teams,
+ *                                       both facings) under a view of the
+ *                                       base level at its tent
+ */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "hero_assets.h"
+#include "hero.h"
+#include "hero_gfx.h"
+#include "png.h"
+#include "kaw_game.h"
+#include "sha256.h"
+
+static uint8_t *read_file(const char *path, size_t *n) {
+  FILE *f = fopen(path, "rb");
+  if (!f) return NULL;
+  fseek(f, 0, SEEK_END);
+  long len = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  uint8_t *b = malloc((size_t)len);
+  if (b && fread(b, 1, (size_t)len, f) != (size_t)len) { free(b); b = NULL; }
+  fclose(f);
+  *n = (size_t)len;
+  return b;
+}
+
+static void write_file(const char *dir, const char *name, const void *d, size_t n) {
+  char path[1024];
+  snprintf(path, sizeof path, "%s/%s", dir, name);
+  FILE *f = fopen(path, "wb");
+  if (!f) { perror(path); exit(1); }
+  fwrite(d, 1, n, f);
+  fclose(f);
+}
+
+/* the share of equal pixels (5 bits a channel), leaving out the game's
+ * black border: rows and columns that are black all along in its picture */
+static double same_share(const uint32_t *ours, const uint32_t *game, int w, int h) {
+  static bool row_on[256], col_on[256];
+  for (int y = 0; y < h; y++) { row_on[y] = false; for (int x = 0; x < w; x++) if (game[y * w + x] & 0xF8F8F8) { row_on[y] = true; break; } }
+  for (int x = 0; x < w; x++) { col_on[x] = false; for (int y = 0; y < h; y++) if (game[y * w + x] & 0xF8F8F8) { col_on[x] = true; break; } }
+  long same = 0, all = 0;
+  for (int y = 0; y < h; y++)
+    for (int x = 0; x < w; x++)
+      if (row_on[y] && col_on[x]) { all++; same += (ours[y * w + x] & 0xF8F8F8) == (game[y * w + x] & 0xF8F8F8); }
+  return all ? 100.0 * (double)same / (double)all : 0;
+}
+
+int main(int argc, char **argv) {
+  if (argc < 3) { fprintf(stderr, "usage: kaw-hero ROM capture LEVEL OUTDIR\n"); return 2; }
+  size_t size;
+  uint8_t *rom = read_file(argv[1], &size);
+  if (!rom) { perror(argv[1]); return 1; }
+  if (kaw_check_rom(rom, size) != KAW_ROM_OK) fprintf(stderr, "warning: %s\n", kaw_rom_message(kaw_check_rom(rom, size)));
+  if (!strcmp(argv[2], "capture") && argc >= 5) {
+    static HeroCapture cap;
+    const char *why;
+    if (!hero_capture(rom, size, atoi(argv[3]), 60, &cap, NULL, &why)) { fprintf(stderr, "capture: %s\n", why); return 1; }
+    const char *dir = argv[4];
+    write_file(dir, "vram.bin", cap.vram, sizeof cap.vram);
+    write_file(dir, "cgram.bin", cap.cgram, sizeof cap.cgram);
+    write_file(dir, "oam.bin", cap.oam, sizeof cap.oam);
+    write_file(dir, "wram.bin", cap.wram, sizeof cap.wram);
+    char txt[512];
+    const SnesPpuSetup *p = &cap.ppu;
+    int n = snprintf(txt, sizeof txt, "level %d frame %d\nobsel %02X bgmode %02X tm %02X\nbgsc %02X %02X %02X %02X\nbgnba %02X %02X\nhofs %d %d %d %d\nvofs %d %d %d %d\n",
+                     cap.level, cap.at_frame, p->obsel, p->bgmode, p->tm, p->bgsc[0], p->bgsc[1], p->bgsc[2], p->bgsc[3],
+                     p->bgnba[0], p->bgnba[1], p->hofs[0], p->hofs[1], p->hofs[2], p->hofs[3], p->vofs[0], p->vofs[1], p->vofs[2], p->vofs[3]);
+    write_file(dir, "ppu.txt", txt, (size_t)n);
+    printf("%s", txt);
+    return 0;
+  }
+  if (!strcmp(argv[2], "sheet") && argc >= 5) {
+    static HeroCapture cap;
+    const char *why;
+    if (!hero_capture(rom, size, atoi(argv[3]), 60, &cap, NULL, &why)) { fprintf(stderr, "capture: %s\n", why); return 1; }
+    HeroGfx *g = hero_gfx_create(rom, size, &cap);
+    if (!g) { fprintf(stderr, "sheet: the ROM doesn't fit\n"); return 1; }
+    enum { CELL = 40, VIEW_H = 224 };
+    static const char *names[HERO_ANIMS] = { "fight", "climb", "fall", "die", "hurt", "walk" };
+    int cols = 0;
+    for (int p = 0; p < HERO_PAGES; p++)
+      for (int a = 0; a < HERO_ANIMS; a++) { int n = hero_gfx_anim(g, p, a)->frames; if (n > cols) cols = n; }
+    int w = (cols * 2 + 1) * CELL, rows = HERO_PAGES * HERO_ANIMS;
+    if (w < 512) w = 512;
+    int h = VIEW_H + rows * CELL;
+    uint32_t *fb = calloc((size_t)w * (size_t)h, 4);
+    /* the level at the tent (the camera where the game had it) */
+    int camx = cap.wram[0x9E] | cap.wram[0x9F] << 8, camy = cap.wram[0xA2] | cap.wram[0xA3] << 8;
+    hero_gfx_render(g, fb, w, VIEW_H, w, camx - (w - 256) / 2, camy, NULL, NULL, 0);
+    for (int i = (size_t)VIEW_H * w; i < w * h; i++) fb[i] = 0x202830;
+    static HeroDraw d[4096];
+    int n = 0;
+    for (int p = 0; p < HERO_PAGES; p++)
+      for (int a = 0; a < HERO_ANIMS; a++) {
+        const HeroAnim *an = hero_gfx_anim(g, p, a);
+        int row = p * HERO_ANIMS + a;
+        for (int f = 0; f < an->frames && n < 4096; f++)
+          for (int side = 0; side < 2; side++) {
+            HeroDraw *e = &d[n++];
+            memset(e, 0, sizeof *e);
+            e->x = CELL / 2 + (side * cols + f) * CELL + (side ? CELL : 0) - 8;
+            e->y = VIEW_H + row * CELL + 12;
+            e->page = (uint8_t)p; e->anim = (uint8_t)a; e->frame = (uint16_t)f;
+            e->facing_right = (uint8_t)side;
+            e->team = (uint8_t)(f & 1 ? 1 : 0) & (uint8_t)side;   /* team 1 on some, to see its colours */
+            e->obj_attr = 0x2600;
+          }
+        printf("page %d %-5s %2d frames%s\n", p, names[a], an->frames, an->loops ? " (loops)" : "");
+      }
+    hero_gfx_render_sprites(g, fb, w, h, w, 0, 0, d, n);
+    for (int p = 0; p < HERO_PAGES; p++) printf("page %d: health %d, strength %d\n", p, hero_gfx_class_health(g, p), hero_gfx_class_strength(g, p));
+    if (png_write_xrgb(argv[4], fb, w, h)) { fprintf(stderr, "can't write %s\n", argv[4]); return 1; }
+    hero_gfx_destroy(g);
+    return 0;
+  }
+  if (!strcmp(argv[2], "compare") && argc >= 5) {
+    /* our renderer against the game's own picture of the captured frame:
+     * the share of equal pixels for small offsets of the view (the game's
+     * screen pixel (x, line) is map pixel ($A0 - 4 + x, $A4 + line)) */
+    static HeroCapture cap;
+    const char *why;
+    if (!hero_capture(rom, size, atoi(argv[3]), 60, &cap, NULL, &why)) { fprintf(stderr, "capture: %s\n", why); return 1; }
+    HeroGfx *g = hero_gfx_create(rom, size, &cap);
+    int a0 = (int16_t)(cap.wram[0xA0] | cap.wram[0xA1] << 8), a4 = (int16_t)(cap.wram[0xA4] | cap.wram[0xA5] << 8);
+    static uint32_t fb[256 * 239];
+    double best = -1;
+    int bx = 0, by = 0, h = 168;
+    for (int dy = -3; dy <= 3; dy++)
+      for (int dx = -6; dx <= 6; dx++) {
+        hero_gfx_render(g, fb, 256, h, 256, a0 - 4 + dx, a4 + dy, NULL, NULL, 0);
+        double same = same_share(fb, cap.frame, 256, h);
+        if (same > best) { best = same; bx = dx; by = dy; }
+      }
+    printf("best offset (%d, %d): %.1f%% of the play area's pixels equal (level only)\n", bx, by, best);
+    /* then the level's objects too, drawn by our renderer from the captured
+     * pool (the active list at 7E:0665, count at dp $??: every pool object
+     * that has a handler), the way 0F:F400 does (src/game/sprites.c), with
+     * the captured VRAM (the king's page) */
+    static HeroDraw d[128];
+    static HeroAnim lists[128];
+    int n = 0;
+    for (uint16_t o = 0x07E7; o + 0x3E <= 0x1C7D && n < 128; o += 0x3E) {
+      const uint8_t *f = cap.wram + o;
+      uint16_t handler = (uint16_t)(f[0x24] | f[0x25] << 8), parts = (uint16_t)(f[0x2E] | f[0x2F] << 8);
+      uint16_t attr = (uint16_t)(f[0x22] | f[0x23] << 8), draw = (uint16_t)(f[0x32] | f[0x33] << 8);
+      if (!handler || (draw & 0x0040)) continue;   /* (empty; fixed-position objects: left out) */
+      HeroDraw *e = &d[n];
+      memset(e, 0, sizeof *e);
+      e->x = (int16_t)(f[0] | f[1] << 8); e->y = (int16_t)(f[4] | f[5] << 8);
+      e->page = HERO_KING;
+      if (parts) {
+        if (!hero_gfx_load_list(g, parts, &lists[n])) break;
+        e->list = &lists[n];
+        e->facing_right = (attr & 0x4000) != 0;
+        e->obj_attr = attr & (uint16_t)~0x4000;
+      } else {
+        e->single = true;
+        e->sprite = (uint16_t)((f[0x10] | f[0x11] << 8) | attr);
+        e->single_large = f[0x3C] & 1;
+      }
+      n++;
+    }
+    for (int i = 0; i < n / 2; i++) { HeroDraw t = d[i]; d[i] = d[n - 1 - i]; d[n - 1 - i] = t; }   /* (the first object's sprites in front) */
+    hero_gfx_render(g, fb, 256, h, 256, a0 - 4 + bx, a4 + by, NULL, d, n);
+    printf("with the objects: %.1f%%\n", same_share(fb, cap.frame, 256, h));
+    /* and the captured OAM drawn as single sprites: our sprite drawing alone
+     * (the objects above can be a frame apart from the picture) */
+    static HeroDraw o[128];
+    int no = 0, cx = a0 - 4 + bx, cy = a4 + by;
+    for (int i = 127; i >= 0; i--) {   /* (the first sprite in front) */
+      const uint8_t *e = cap.oam + i * 4;
+      int hi = (cap.oam[512 + i / 4] >> ((i & 3) * 2)) & 3;
+      int x = e[0] | (hi & 1) << 8, y = e[1];
+      if (x >= 256) x -= 512;
+      if (y >= 224) continue;
+      HeroDraw *dd = &o[no++];
+      memset(dd, 0, sizeof *dd);
+      dd->page = HERO_KING; dd->single = true; dd->single_large = (hi >> 1) & 1;
+      dd->sprite = (uint16_t)(e[2] | e[3] << 8);
+      dd->x = cx + x; dd->y = cy + y + 1;
+    }
+    hero_gfx_render(g, fb, 256, h, 256, cx, cy, NULL, o, no);
+    printf("with the captured sprites: %.1f%%\n", same_share(fb, cap.frame, 256, h));
+    static uint32_t both[512 * 239];
+    for (int y = 0; y < h; y++) for (int x = 0; x < 256; x++) { both[y * 512 + x] = cap.frame[y * 256 + x]; both[y * 512 + 256 + x] = fb[y * 256 + x]; }
+    png_write_xrgb(argv[4], both, 512, h);
+    return 0;
+  }
+  if (!strcmp(argv[2], "play") && argc >= 5) {
+    /* play STEPS OUT.png [-w W] [-h H] [-t TEAM] [-n SIZE] [-i STEP:KEYS]...:
+     * a match run headless, the local player's buttons held from each STEP
+     * (letters L R U D J A S, - for none); prints the state's hash every 60
+     * steps and at the end, saves the last view */
+    int steps = atoi(argv[3]), w = 400, h = 224;
+    HeroSettings set = { 8, 0, 1, 1 };
+    struct { int at; uint16_t b; } script[256];
+    int ns = 0;
+    for (int i = 5; i + 1 < argc; i += 2) {
+      if (!strcmp(argv[i], "-w")) w = atoi(argv[i + 1]);
+      else if (!strcmp(argv[i], "-h")) h = atoi(argv[i + 1]);
+      else if (!strcmp(argv[i], "-t")) set.player_team = atoi(argv[i + 1]);
+      else if (!strcmp(argv[i], "-n")) set.team_size = atoi(argv[i + 1]);
+      else if (!strcmp(argv[i], "-i") && ns < 256) {
+        const char *c = strchr(argv[i + 1], ':');
+        if (!c) continue;
+        uint16_t b = 0;
+        for (const char *k = c + 1; *k; k++)
+          b |= *k == 'L' ? HERO_IN_LEFT : *k == 'R' ? HERO_IN_RIGHT : *k == 'U' ? HERO_IN_UP : *k == 'D' ? HERO_IN_DOWN :
+               *k == 'J' ? HERO_IN_JUMP : *k == 'A' ? HERO_IN_ATTACK : *k == 'S' ? HERO_IN_SPECIAL : 0;
+        script[ns].at = atoi(argv[i + 1]); script[ns].b = b; ns++;
+      }
+    }
+    const char *why;
+    HeroGame *g = hero_game_create(rom, size, &set, &why);
+    if (!g) { fprintf(stderr, "play: %s\n", why); return 1; }
+    HeroInput in[HERO_PLAYERS];
+    memset(in, 0, sizeof in);
+    for (int st = 0; st < steps; st++) {
+      for (int k = 0; k < ns; k++) if (script[k].at == st) in[0].buttons = script[k].b;
+      hero_game_step(g, in, HERO_PLAYERS);
+      if (hero_game_steps(g) % 60 == 0) printf("step %u hash %016llx\n", hero_game_steps(g), (unsigned long long)hero_game_hash(g));
+    }
+    printf("end %u hash %016llx\n", hero_game_steps(g), (unsigned long long)hero_game_hash(g));
+    /* the sound for as long as the steps took: its loudness (the level's
+     * music goes on playing on the kept sound chip) */
+    long samples = (long)steps * 32000 / HERO_STEP_RATE, got = 0;
+    double sum = 0;
+    int16_t abuf[1024 * 2];
+    for (long done = 0; done < samples; done += 512) {
+      hero_game_audio_run(g, 512);
+      int k;
+      while ((k = hero_game_audio_read(g, abuf, 1024)) > 0) {
+        for (int i = 0; i < k * 2; i++) sum += (double)abuf[i] * abuf[i];
+        got += k;
+      }
+    }
+    printf("sound %ld samples, rms %.0f\n", got, got ? sqrt(sum / (double)(got * 2)) : 0.0);
+    uint32_t *fb = calloc((size_t)w * (size_t)h, 4);
+    hero_game_render(g, fb, w, h, w);
+    if (png_write_xrgb(argv[4], fb, w, h)) { fprintf(stderr, "can't write %s\n", argv[4]); return 1; }
+    free(fb);
+    hero_game_destroy(g);
+    return 0;
+  }
+  fprintf(stderr, "unknown command\n");
+  return 2;
+}

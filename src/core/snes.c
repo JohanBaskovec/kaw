@@ -140,6 +140,20 @@ int snes_frame_height(const Snes *s) { return s->ppu.front_height ? s->ppu.front
 const uint16_t *snes_vram(const Snes *s) { return s->ppu.vram; }
 const uint16_t *snes_cgram(const Snes *s) { return s->ppu.cgram; }
 const uint8_t *snes_oam(const Snes *s) { return s->ppu.oam; }
+static void setup_of(const Ppu *p, SnesPpuSetup *out) {
+  out->obsel = p->obsel; out->bgmode = p->bgmode; out->tm = p->tm;
+  for (int i = 0; i < 4; i++) { out->bgsc[i] = p->bgsc[i]; out->hofs[i] = p->bghofs[i]; out->vofs[i] = p->bgvofs[i]; }
+  out->bgnba[0] = p->bgnba[0]; out->bgnba[1] = p->bgnba[1];
+}
+void snes_ppu_setup(const Snes *s, SnesPpuSetup *out) { setup_of(&s->ppu, out); }
+bool snes_view_setup(const Snes *s, SnesPpuSetup *out, const uint16_t **vram, const uint16_t **cgram) {
+  const PpuWide *w = s->ppu.w;
+  if (!w || !w->cap || !w->cap_valid) return false;
+  setup_of(w->cap, out);
+  if (vram) *vram = w->cap->vram;
+  if (cgram) *cgram = w->cap->cgram;
+  return true;
+}
 
 /* ---- widescreen ---- */
 static PpuWide *wide_state(Snes *s) {
