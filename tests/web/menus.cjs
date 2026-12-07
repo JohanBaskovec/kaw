@@ -173,7 +173,7 @@ async function open(browser, url, faithful) {
   await until(page, 1500, 0);
   await pressUntil(page, START, async () => false, 300);
   const faithful = await page.evaluate(() => [document.body.classList.contains('faithful'),
-    getComputedStyle(document.querySelector('.wide-opt')).display, localStorage.getItem('kaw.faithful')]);
+    getComputedStyle(document.querySelector('.wide-opt')).display, localStorage.getItem('kaw.mode')]);
   console.log('faithful: class', faithful[0], 'widescreen toggle display', faithful[1], 'stored', faithful[2], 'screen', await screen(page));
   if (!faithful[0] || faithful[1] !== 'none' || faithful[2] !== '1') fail('faithful mode not shown by the page');
   if (await screen(page) !== -1) fail('faithful mode has the new menus');
