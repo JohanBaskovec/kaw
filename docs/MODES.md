@@ -1,6 +1,6 @@
 # New game modes
 
-**Status: design approved (December 2026); phases 1 (graphics and renderer) and 2 (the mode's shell) built: hero mode starts from the main menu, a hero runs and jumps on the flat map between both teams' tents. Phase 3 (movement) next.**
+**Status: design approved (December 2026); phases 1 (graphics and renderer) and 2 (the mode's shell) built. Hero mode is a game of its own, chosen before starting (the web page's third choice, `--hero` on desktop), with its own set-up screen; a hero runs and jumps on the flat map between both teams' tents. Phase 3 (movement) next.**
 
 Three modes are planned. They are opt-in layers on top of the game, and
 faithful mode stays as it is (CLAUDE.md, rule 5):
@@ -224,28 +224,44 @@ Why:
 - **Renderer** (`hero_gfx`): the background layers from the captured
   tiles and map, sprites from the part lists, and the overlays (slash arcs,
   aim lines, role wheel, HUD), into a frame of any size the front end shows.
-- **The front end** starts hero mode from the main menu, feeds it inputs
-  each frame and shows its frame instead of the SNES picture.
+- **The front end** runs hero mode instead of the game when it's chosen
+  before starting: it feeds it inputs each step and shows its frame. The
+  game's machine never runs then.
 
 ### Built so far (phase 2, the shell)
 
-- **Code**: `src/hero/hero.h` is the whole API the front ends see (create
-  from the ROM, step with inputs, the state's hash, render a view of any
-  size, run and read the sound). `hero_sim.c` is the simulation's state and
-  step (plain data: copying it is a snapshot), `hero_game.c` joins it to
-  the graphics (`hero_gfx.c`) and the sound.
-- **The menu**: the main menu's "Hero mode" (beside Start, so the other
-  buttons stay where they were; greyed where the front end has no hero
-  mode, as in `kaw-headless`) opens a set-up screen: players a team (1-8,
-  4 at first), your tent (left or right), the computer players' level,
-  Start, Back. Start calls the front end (`KawFrontend.start_hero`), which
-  runs hero mode until Esc (or a gamepad's Start or Back), then the game's
-  menu goes on where it was. The game's machine isn't stepped meanwhile.
-- **Starting** takes about 0.9 s on the web, 0.7 s natively: the capture
-  boots our core into level 2 with the translated code. The capture's
-  machine drops the hooks that keep the playing machine's level in
-  `src/game`'s own state (custom levels, troops sent home, saves), so it
-  can't disturb the game waiting at its menu.
+- **A game of its own**, as the user asked: the web page's start screen
+  has three choices (King Arthur's World enhanced, faithful, hero mode;
+  remembered), the desktop program takes `--hero` before the ROM path. It
+  still needs the ROM: everything it shows and plays comes from it. The
+  game's main menu has no hero mode entry.
+- **Code**: `src/hero/hero.h` is the whole API the front ends see. Two
+  levels: `HeroApp` (`hero_app.c`) is the game as a front end runs it (its
+  set-up screen, matches, back), stepped with the menu keys, the pointer
+  and the local player's buttons; `HeroAssets` + `HeroGame`
+  (`hero_game.c`) are the assets, loaded once, and one match (create with
+  settings, step with inputs, the state's hash, render a view of any size),
+  for tools and tests. `hero_sim.c` is the simulation's state and step
+  (plain data: copying it is a snapshot); `hero_gfx.c` the graphics and
+  text.
+- **The set-up screen** is ours, drawn over the battlefield (the camera
+  panning from tent to tent) in the game's own font: players a team (1-8, 4
+  at first), your tent (left or right), the computer players' level,
+  Start, and Quit where the front end can quit (desktop). Up / down choose
+  a line, left / right change it, Enter starts; the mouse or a finger
+  selects the line it's over, a click on a value's left half lowers it, on
+  its right half raises it. Esc (or a gamepad's Back)
+  goes back from a match to the set-up screen; on it, Esc quits (desktop).
+- **The font** is copied while the assets load: the capture holds its
+  Start presses until the main menu is up and copies BG1's characters
+  through the game's character table (`00:91C1`, ASCII to tile) with the
+  menus' text palette (CGRAM 16-31). It's proportional (each glyph's width
+  measured); `<` and `>` aren't in it, so the value arrows are drawn.
+- **Starting** takes about 1.5 s on the web from the ROM chosen to the
+  set-up screen, 0.8 s natively: the capture boots our core into the main
+  menu and then level 2 with the translated code. The capture's machine
+  drops the hooks that keep a playing machine's level in `src/game`'s own
+  state (custom levels, troops sent home, saves).
 - **Sound**: that machine is kept, and only its sound chip goes on, on real
   time (the core's decoupled audio, as for "music at normal speed"): level
   2's music plays. Effects will be sent to it as the game sends them
@@ -258,12 +274,19 @@ Why:
   original's walk), gravity, landing, a jump of about 60 px. Phase 3 does
   ladders, slopes, edges and the feel.
 - **Controls for now**: the arrows or A / D run, Space (or the joypad's B,
-  Z on the keyboard) jumps, Esc leaves.
+  Z on the keyboard) jumps, Esc goes back to the set-up screen. Key taps
+  shorter than a step still count (the front end latches them).
 - **Tests**: `kaw-hero play STEPS OUT.png [-i STEP:KEYS]...` runs a match
-  headless and prints the state's hash and the sound's loudness;
-  `tests/regress.sh` checks two runs give the same hash and that the music
-  plays; `tests/web/hero.cjs` goes through the menu in the browser, checks
-  60 steps a second, the picture, and that Esc gives the game back.
+  headless and prints the state's hash and the sound's loudness; `kaw-hero
+  app OUT.png [-k STEP:KEYS]...` runs the whole game with scripted menu
+  keys; `kaw-hero font OUT.png` draws the captured font.
+  `tests/regress.sh` checks two runs of a match give the same hash and
+  that the music plays, the set-up screen's picture (line `hero_setup`),
+  and Start, Esc back, Start again, and Quit. `tests/web/hero.cjs` chooses
+  hero mode on the start screen and checks that the game's machine never
+  runs, the game-only toolbar options are hidden, the set-up screen is
+  drawn, Enter starts a match (60 steps a second, the picture), Esc goes
+  back, a click on Start starts one too, and the choice is remembered.
 
 
 ## Rules
@@ -499,7 +522,8 @@ phases 3, 4 and 5.
    - A renderer for the level and sprites.
    - A tool that draws a sheet of every role's animations and the level.
 2. **The mode's shell.**
-   - The menu entry and setup screen (team sizes, AI difficulty).
+   - Its own game: the start screen's choice, its set-up screen (team
+     sizes, your tent, AI difficulty).
    - The flat map, both tents and kings, team palettes.
    - The front end showing the engine's frame.
    - Sound through our sound chip.

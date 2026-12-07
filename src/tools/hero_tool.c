@@ -8,6 +8,10 @@
  *   kaw-hero ROM sheet LEVEL OUT.png    every role's animations (both teams,
  *                                       both facings) under a view of the
  *                                       base level at its tent
+ *   kaw-hero ROM app OUT.png [-w W -h H -s STEPS -k STEP:KEYS]
+ *                                       the game as a front end runs it (its
+ *                                       set-up screen, matches), menu keys
+ *                                       scripted (U D L R O B); the last frame
  */
 #include <math.h>
 #include <stdio.h>
@@ -213,6 +217,44 @@ int main(int argc, char **argv) {
     static uint32_t both[512 * 239];
     for (int y = 0; y < h; y++) for (int x = 0; x < 256; x++) { both[y * 512 + x] = cap.frame[y * 256 + x]; both[y * 512 + 256 + x] = fb[y * 256 + x]; }
     png_write_xrgb(argv[4], both, 512, h);
+    return 0;
+  }
+  if (!strcmp(argv[2], "app") && argc >= 4) {
+    /* app OUT.png [-w W -h H -s STEPS -k STEP:KEYS ...]: the game as a front
+     * end runs it, menu keys U D L R O(k) B(ack) scripted; the last frame */
+    int w = 256, h = 224, steps = 120;
+    struct { int at; uint8_t m; } script[256];
+    int ns = 0;
+    for (int i = 4; i + 1 < argc; i += 2) {
+      if (!strcmp(argv[i], "-w")) w = atoi(argv[i + 1]);
+      else if (!strcmp(argv[i], "-h")) h = atoi(argv[i + 1]);
+      else if (!strcmp(argv[i], "-s")) steps = atoi(argv[i + 1]);
+      else if (!strcmp(argv[i], "-k") && ns < 256) {
+        const char *c = strchr(argv[i + 1], ':');
+        if (!c) continue;
+        uint8_t m = 0;
+        for (const char *k = c + 1; *k; k++)
+          m |= *k == 'U' ? HERO_MENU_UP : *k == 'D' ? HERO_MENU_DOWN : *k == 'L' ? HERO_MENU_LEFT : *k == 'R' ? HERO_MENU_RIGHT :
+               *k == 'O' ? HERO_MENU_OK : *k == 'B' ? HERO_MENU_BACK : 0;
+        script[ns].at = atoi(argv[i + 1]); script[ns].m = m; ns++;
+      }
+    }
+    const char *why;
+    HeroApp *a = hero_app_create(rom, size, true, &why);
+    if (!a) { fprintf(stderr, "app: %s\n", why); return 1; }
+    HeroAppInput in;
+    memset(&in, 0, sizeof in);
+    for (int st = 0; st < steps && !hero_app_quit(a); st++) {
+      for (int k = 0; k < ns; k++) if (script[k].at == st) in.menu = script[k].m;
+      hero_app_step(a, &in);
+    }
+    printf("screen %s, match steps %u%s\n", hero_app_screen(a) == HERO_SCREEN_MATCH ? "match" : "setup",
+           hero_app_match_steps(a), hero_app_quit(a) ? ", quit" : "");
+    uint32_t *fb = calloc((size_t)w * (size_t)h, 4);
+    hero_app_render(a, fb, w, h, w);
+    if (png_write_xrgb(argv[3], fb, w, h)) { fprintf(stderr, "can't write %s\n", argv[3]); return 1; }
+    free(fb);
+    hero_app_destroy(a);
     return 0;
   }
   if (!strcmp(argv[2], "play") && argc >= 5) {

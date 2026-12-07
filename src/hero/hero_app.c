@@ -16,7 +16,7 @@
 #include "hero_internal.h"
 
 enum { ROW_TEAM, ROW_SIDE, ROW_AI, ROW_START, ROW_QUIT, ROWS };
-enum { ROW_H = 14, PANEL_W = 200, PAN_SPEED = 1 };
+enum { ROW_H = 14, PANEL_W = 208, PAN_SPEED = 1 };
 
 struct HeroApp {
   HeroAssets *as;
@@ -140,7 +140,7 @@ static void setup_step(HeroApp *a, const HeroAppInput *in, uint8_t press) {
         if (r == ROW_START || r == ROW_QUIT) activate(a, r);
         else {
           Rect q = row_rect(a, a->view_w, a->view_h, r);
-          int vx = q.x + q.w * 5 / 8;            /* the value's middle */
+          int vx = q.x + q.w * 7 / 10;            /* the value's middle */
           change(a, r, in->pointer_x < vx ? -1 : 1);
         }
       }
@@ -185,7 +185,7 @@ static void render_setup(HeroApp *a, uint32_t *fb, int w, int h, int stride) {
   int mapw = HERO_MAP_W * 8, span = mapw - w > 0 ? mapw - w : 1;
   int t = (int)(a->ticks * PAN_SPEED / 2 % (uint32_t)(2 * span));
   int camx = t < span ? t : 2 * span - t;
-  hero_game_render_at(a->backdrop, fb, w, h, stride, camx + w / 2, 44 * 8 - 16 - h / 8 + h * 5 / 8);
+  hero_game_render_at(a->backdrop, fb, w, h, stride, camx + w / 2, 44 * 8 - h / 8);   /* (the ground at 3/4 down) */
   int sc = scale_for(w, h);
   Rect p = panel_rect(a, w, h);
   /* the title */
@@ -208,9 +208,9 @@ static void render_setup(HeroApp *a, uint32_t *fb, int w, int h, int stride) {
     else if (r == ROW_SIDE) snprintf(val, sizeof val, "%s", a->set.player_team ? "Right" : "Left");
     else snprintf(val, sizeof val, "%s", AI_NAMES[a->set.ai_level]);
     hero_text_draw(g, fb, w, h, stride, q.x + 10 * sc, ty2, label, sc, st);
-    int vx = q.x + q.w * 5 / 8, half = 34 * sc;
-    hero_text_draw(g, fb, w, h, stride, vx - half, ty2, "<", sc, st);
-    hero_text_draw(g, fb, w, h, stride, vx + half - hero_text_width(g, ">", sc), ty2, ">", sc, st);
+    int vx = q.x + q.w * 7 / 10, half = 34 * sc;
+    hero_arrow(g, fb, w, h, stride, vx - half, ty2, -1, sc, st);
+    hero_arrow(g, fb, w, h, stride, vx + half - 6 * sc, ty2, 1, sc, st);
     text_center(g, fb, w, h, stride, vx, ty2, val, sc, st);
   }
 }

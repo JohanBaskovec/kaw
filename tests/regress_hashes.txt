@@ -7,3 +7,4 @@
 1500 93455acff0f4f28e
 2400 5ecdcd10dc22f416
 hero 044b49b061bde64d
+hero_setup 342953ad24ce960d

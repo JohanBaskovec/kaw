@@ -41,7 +41,7 @@ struct HeroGfx {
   int health[HERO_PAGES], strength[HERO_PAGES];
   HeroPart parts[HERO_MAX_PARTS];
   int nparts;
-  uint8_t glyph_w[128];                  /* the font's widths (proportional spacing) */
+  uint8_t glyph_w[128], glyph_l[128];    /* the font's widths and left edges (proportional spacing) */
   uint32_t font_color[3][16];            /* per HeroTextStyle */
   uint32_t sky[256];                     /* the backdrop's colour per screen line (the game changes it by HDMA) */
   int sky_lines;
@@ -204,17 +204,19 @@ static void font_setup(HeroGfx *g) {
     for (int y = 0; y < 8; y++)
       for (int x = 0; x < 8; x++)
         if (g->cap.font[ch][y * 8 + x]) { if (x > right) right = x; if (x < left) left = x; }
-    g->glyph_w[ch] = (uint8_t)(right < 0 ? 4 : right + 2);   /* (glyphs start at the cell's left) */
+    g->glyph_l[ch] = (uint8_t)(right < 0 ? 0 : left);
+    g->glyph_w[ch] = (uint8_t)(right < 0 ? 4 : right - left + 2);
   }
   for (int i = 0; i < 16; i++) {
     uint32_t c = rgb(g->cap.font_pal[i]);
     int r = c >> 16 & 255, gg = c >> 8 & 255, b = c & 255;
     int l = (r * 77 + gg * 151 + b * 28) >> 8;
     g->font_color[HERO_TEXT_NORMAL][i] = c;
-    int d = l * 5 / 8;
+    /* (the game's text is gold already: the plain style is a pale grey) */
+    int p = 60 + l * 3 / 4, d = l * 5 / 8;
+    g->font_color[HERO_TEXT_NORMAL][i] = (uint32_t)(p << 16 | p << 8 | p);
     g->font_color[HERO_TEXT_DIM][i] = (uint32_t)(d << 16 | d << 8 | d);
-    int gr = l + 40 > 255 ? 255 : l + 40, ggo = l * 7 / 8 + 20, gb = l / 4;
-    g->font_color[HERO_TEXT_GOLD][i] = (uint32_t)(gr << 16 | (ggo > 255 ? 255 : ggo) << 8 | gb);
+    g->font_color[HERO_TEXT_GOLD][i] = c;
   }
 }
 
@@ -233,6 +235,7 @@ int hero_text_draw(const HeroGfx *g, uint32_t *fb, int w, int h, int stride, int
     int ch = *s & 127;
     if (!g->cap.has_font) { x += 8 * scale; continue; }
     const uint8_t *gl = g->cap.font[ch];
+    x -= g->glyph_l[ch] * scale;
     for (int py = 0; py < 8 * scale; py++) {
       int yy = y + py;
       if (yy < 0 || yy >= h) continue;
@@ -244,9 +247,33 @@ int hero_text_draw(const HeroGfx *g, uint32_t *fb, int w, int h, int stride, int
         if (ci) row[xx] = col[ci];
       }
     }
-    x += g->glyph_w[ch] * scale;
+    x += (g->glyph_l[ch] + g->glyph_w[ch]) * scale;
   }
   return x;
+}
+
+void hero_arrow(const HeroGfx *g, uint32_t *fb, int w, int h, int stride, int x, int y, int dir, int scale, HeroTextStyle style) {
+  uint32_t c = g->font_color[style][g->cap.has_font ? 1 : 0], edge = g->font_color[style][g->cap.has_font ? 15 : 0];
+  if (g->cap.has_font) {  /* the font's brightest and darkest colours */
+    int best = -1, worst = 1 << 30;
+    for (int i = 1; i < 16; i++) {
+      uint32_t k = g->font_color[style][i];
+      int l = (int)((k >> 16 & 255) + (k >> 8 & 255) + (k & 255));
+      if (l > best) { best = l; c = k; }
+      if (l < worst) { worst = l; edge = k; }
+    }
+  }
+  /* a 5 x 7 triangle pointing left (dir < 0) or right, with a dark edge */
+  for (int py = 0; py < 7 * scale; py++)
+    for (int px = 0; px < 6 * scale; px++) {
+      int ry = py / scale, rx = px / scale;
+      int span = 3 - (ry < 3 ? 3 - ry : ry - 3);   /* 0..3 */
+      int col = dir < 0 ? 4 - rx : rx;
+      if (col > span + 1) continue;
+      int xx = x + px, yy = y + py;
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      fb[(size_t)yy * (size_t)stride + (size_t)xx] = col == span + 1 || ry == 0 || ry == 6 ? edge : c;
+    }
 }
 
 void hero_shade_rect(uint32_t *fb, int w, int h, int stride, int x, int y, int rw, int rh, int keep) {

@@ -400,7 +400,7 @@ int main(int argc, char **argv) {
   if (mouse) snes_set_device(s, 0, SNES_DEVICE_MOUSE);
   kaw_install_natives(s);
   if (menus && native != SNES_NATIVE_VERIFY) {  /* (additions: not with verify) */
-    static const KawFrontend fe = { NULL, opt_get, opt_set, opt_key, opt_capture, opt_capturing, opt_reset, NULL };   /* (no hero mode here: kaw-hero) */
+    static const KawFrontend fe = { NULL, opt_get, opt_set, opt_key, opt_capture, opt_capturing, opt_reset };
     kaw_menus_install(s, &fe);
     if (save_dir) {                                  /* -Y: saves as files there */
       static KawSaveHost host;

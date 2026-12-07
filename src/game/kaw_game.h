@@ -225,10 +225,6 @@ typedef struct KawFrontend {
   void (*capture_key)(void *user, int key);
   bool (*capturing)(void *user);
   void (*reset_keys)(void *user);
-  /* hero mode (docs/MODES.md, src/hero): the set-up screen's Start; the
-   * front end runs hero mode instead of the game until it ends, then the
-   * menu goes on where it was. NULL: hero mode isn't offered (greyed) */
-  void (*start_hero)(void *user, int team_size, int side, int ai_level);
 } KawFrontend;
 void kaw_menus_install(Snes *s, const KawFrontend *fe);
 /* Saves (src/game/save.c, docs/MENUS.md): slot 0 is the autosave (written as
@@ -900,8 +896,7 @@ extern const uint16_t KAW_SNES_BUTTON[KAW_KEY_COUNT];   /* SNES_PAD_* bit for ea
  * other = the game's own), or -1 outside the menus (or not installed) */
 enum { KAW_SCREEN_OPTIONS = 0xF000, KAW_SCREEN_KEYS = 0xF100, KAW_SCREEN_PAUSE = 0xF200,
        KAW_SCREEN_EDITOR = 0xF300, KAW_SCREEN_EDITOR_SLOTS = 0xF400,
-       KAW_SCREEN_SAVE = 0xF500, KAW_SCREEN_LOAD = 0xF600, KAW_SCREEN_CONFIRM = 0xF700,
-       KAW_SCREEN_HERO = 0xF800 };
+       KAW_SCREEN_SAVE = 0xF500, KAW_SCREEN_LOAD = 0xF600, KAW_SCREEN_CONFIRM = 0xF700 };
 /* out of a level to the main menu, now (at a hook in the gameplay loop) */
 bool kaw_menus_quit_now(Snes *s);
 int kaw_menu_screen(Snes *s);

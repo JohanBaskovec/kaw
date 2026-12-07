@@ -42,7 +42,11 @@
   button.secondary { background: transparent; color: #ece6da; border: 1px solid #6b655c; font-weight: 500; }
   .file input { display: none; }
   .msg { color: #f0a59c; min-height: 1.5em; }
-  .faithful-opt { display: inline-flex; gap: 8px; align-items: center; font-size: 0.9rem; color: #c9c1b3; cursor: pointer; max-width: 30rem; }
+  .modes { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; max-width: 32rem; }
+  .modes legend { padding: 0; margin-bottom: 4px; font-size: 0.9rem; color: #ece6da; font-weight: 600; }
+  .modes label { display: inline-flex; gap: 8px; align-items: baseline; font-size: 0.9rem; color: #c9c1b3; cursor: pointer; text-align: left; }
+  .modes[hidden] { display: none; }
+  body.hero .speed-opt, body.hero .music-opt, body.hero .wide-opt, body.hero .blood-opt, body.hero .info-opt, body.hero .mouse-opt, body.hero .rec-opt { display: none !important; }
   body.faithful .wide-opt, body.faithful .zoom-opt, body.faithful .rts-opt, body.faithful .blood-opt, body.faithful .info-opt, body.faithful .music-opt { display: none; }
   .rec-opt { display: none; }
   body.faithful .rec-opt { display: inline-block; }
@@ -162,14 +166,19 @@
         <label class="file"><input type="file" id="file" accept=".sfc,.smc">Choose ROM</label>
         <button class="secondary" id="forget" hidden>Use a different ROM</button>
       </div>
-      <label class="faithful-opt" id="faithful-opt" hidden title="The game exactly as it was: the original code and picture, without widescreen, zoom or the new menus. Chosen before the game starts. It records the joypad, too: Save recording (or F10) downloads it."><input type="checkbox" id="faithful"> Faithful mode: the original game, no extras</label>
+      <fieldset class="modes" id="modes" hidden>
+        <legend>Play</legend>
+        <label title="King Arthur's World rewritten in C, with widescreen, zoom, mouse and touch controls, saves, the level editor and the new menus."><input type="radio" name="mode" id="enhanced" value="0" checked> King Arthur's World, enhanced</label>
+        <label title="The game exactly as it was: the original code and picture, without widescreen, zoom or the new menus. It records the joypad, too: Save recording (or F10) downloads it."><input type="radio" name="mode" id="faithful" value="1"> Faithful: the original game, no extras</label>
+        <label title="A new game on a new engine, made from King Arthur's World's graphics and sound: one hero each, two teams, kill the other team's king."><input type="radio" name="mode" id="hero" value="2"> Hero mode: a new game, one hero each, kill the king</label>
+      </fieldset>
       <p class="msg" id="msg"></p>
     </div>
   </div>
 
   <div class="toolbar">
-    <span>Speed</span>
-    <span class="seg" id="speed" role="group" aria-label="Game speed">
+    <span class="speed-opt">Speed</span>
+    <span class="seg speed-opt" id="speed" role="group" aria-label="Game speed">
       <button data-speed="10" aria-pressed="true">×1</button>
       <button data-speed="15" aria-pressed="false">×1.5</button>
       <button data-speed="20" aria-pressed="false">×2</button>
@@ -240,6 +249,7 @@
           <kbd>Space</kbd> back to the selected unit · <kbd>Esc</kbd> pause · the status bar works as with the SNES Mouse</li>
         <li><b>Touch</b> (phones and tablets, Input in the toolbar): tap selects (units, the tent, the status bar) ·
           long press walks the selected unit there · drag (one or two fingers) scrolls · pinch zooms</li>
+        <li><b>Hero mode</b> (chosen before starting): arrows and <kbd>Enter</kbd> or the mouse on its set-up screen; in a match <kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd>/<kbd>D</kbd> run, <kbd>Space</kbd> jumps, <kbd>Esc</kbd> goes back to the set-up screen. An early version: the teams stand at their tents for now.</li>
         <li>Gamepads work too. On touchscreens, on-screen buttons appear.</li>
       </ul>
     </div>
@@ -293,10 +303,11 @@
 
   // ---- talking to the game ----
   function start(bytes) {
-    const faithfulOn = $("faithful").checked;
-    store.set("faithful", faithfulOn ? "1" : "0");
-    Module._kaw_web_set_faithful(faithfulOn ? 1 : 0);
-    document.body.classList.toggle("faithful", faithfulOn);
+    const mode = $("hero").checked ? 2 : $("faithful").checked ? 1 : 0;
+    store.set("mode", String(mode));
+    Module._kaw_web_set_mode(mode);
+    document.body.classList.toggle("faithful", mode === 1);
+    document.body.classList.toggle("hero", mode === 2);
     const ptr = Module._malloc(bytes.length);
     Module.HEAPU8.set(bytes, ptr);
     const r = Module._kaw_web_load_rom(ptr, bytes.length);
@@ -319,8 +330,9 @@
     applySettings();
     saved = await loadSavedRom();
     actions.hidden = false;
-    $("faithful").checked = store.get("faithful", "0") === "1";
-    $("faithful-opt").hidden = false;
+    const mode = store.get("mode", store.get("faithful", "0") === "1" ? "1" : "0");   /* ("faithful": before there were three) */
+    $(mode === "2" ? "hero" : mode === "1" ? "faithful" : "enhanced").checked = true;
+    $("modes").hidden = false;
     if (saved) {
       prompt.textContent = "Your ROM is ready.";
       playBtn.hidden = false;
@@ -372,7 +384,8 @@
   if (isTouch && input.value !== "2") input.value = "0";
   function applySettings() {
     speedButtons.forEach((b) => b.setAttribute("aria-pressed", String(parseInt(b.dataset.speed, 10) === speed)));
-    $("stage").classList.toggle("wide", wide.checked);   /* the game widens to the stage's shape */
+    const heroOn = document.body.classList.contains("hero");
+    $("stage").classList.toggle("wide", wide.checked || heroOn);   /* the game widens to the stage's shape */
     if (!gameReady) return;
     Module._kaw_web_set_speed(speed);
     Module._kaw_web_set_music_normal(music.checked ? 1 : 0);
@@ -380,7 +393,7 @@
     Module._kaw_web_set_blood(blood.checked ? 1 : 0);
     Module._kaw_web_set_info(minimap.checked ? 1 : 0, unitinfo.checked ? 1 : 0);
     if (document.body.classList.contains("faithful") && input.value === "2") input.value = isTouch ? "0" : "1";   /* (the original game only: no mouse & keyboard) */
-    document.body.classList.toggle("touch-rts", isTouch && input.value === "2");
+    document.body.classList.toggle("touch-rts", isTouch && input.value === "2" && !heroOn);
     Module._kaw_web_set_touch(isTouch ? 1 : 0);
     Module._kaw_web_set_input(parseInt(input.value, 10));
   }
@@ -395,10 +408,23 @@
   unitinfo.addEventListener("change", () => { store.set("unitinfo", unitinfo.checked ? "1" : "0"); applySettings(); canvas.focus(); });
   input.addEventListener("change", () => { store.set("input", input.value); applySettings(); canvas.focus(); });
 
+  // ---- hero mode: the mouse or a finger over the game (its set-up screen), in canvas pixels ----
+  function heroPointer(e, state) {
+    if (!gameReady || !heroOn() || !overlay.hidden) return;
+    const r = canvas.getBoundingClientRect();
+    Module._kaw_web_hero_pointer(Math.round((e.clientX - r.left) * canvas.width / Math.max(1, r.width)),
+                                 Math.round((e.clientY - r.top) * canvas.height / Math.max(1, r.height)), state);
+  }
+  canvas.addEventListener("pointerdown", (e) => { if (heroOn() && e.button === 0) { e.preventDefault(); canvas.focus(); heroPointer(e, 1); } });
+  window.addEventListener("pointermove", (e) => heroPointer(e, 0));
+  window.addEventListener("pointerup", (e) => { if (e.button === 0) heroPointer(e, 2); });
+  canvas.addEventListener("pointerleave", (e) => { if (e.pointerType === "touch") heroPointer(e, 3); });
+
   // ---- the SNES Mouse: a click on the game captures the pointer (pointer
   // lock must be asked for inside the click); while captured, motion and
   // buttons go to the game. Esc releases it (the browser's own key). ----
-  const mouseOn = () => gameReady && Module._kaw_web_mouse() === 1;
+  const heroOn = () => document.body.classList.contains("hero");
+  const mouseOn = () => gameReady && !heroOn() && Module._kaw_web_mouse() === 1;
   const locked = () => document.pointerLockElement === canvas;
   // The buttons held are kept from the presses and releases themselves
   // (e.button): under pointer lock some browsers report no buttons in
@@ -428,7 +454,7 @@
   // in canvas pixels, and its three buttons ----
   // (the level editor takes the pointer the same way, whatever the input)
   const editing = () => gameReady && Module._kaw_web_editing() === 1;
-  const rtsOn = () => gameReady && (Module._kaw_web_input() === 2 || Module._kaw_web_editing() === 1);
+  const rtsOn = () => gameReady && !heroOn() && (Module._kaw_web_input() === 2 || Module._kaw_web_editing() === 1);
   setInterval(() => { document.body.classList.toggle("editing", editing()); }, 250);
   // the level editor: "Open a level file" (the game asks), and downloads (tests watch them)
   const levelInput = document.createElement("input");

@@ -7,10 +7,7 @@ pointer, background and fades):
 - **Main menu**: Start, **Load** (greyed until there's a save), Password, Army,
   Sounds, **Options**, **Editor** (the level editor, `docs/EDITOR.md`: its
   screen and **My levels** are ours too; the rows start higher to fit seven
-  above line 170), and **Hero mode** beside Start (its set-up screen is
-  ours: players a team, your tent, the computer players' level; Start hands
-  over to the front end, `docs/MODES.md`; greyed where the front end has no
-  hero mode).
+  above line 170).
 - **Options**: Widescreen (on / off), Zoom (bigger / smaller arrows: 0.5× to
   4×), Full screen (on / off), Input (Joypad / SNES Mouse / mouse & keyboard, shown "Mouse&KB"), Music speeds up
   (on: music follows the game speed; off: normal tempo when sped up), Keys.
@@ -84,8 +81,9 @@ How (`src/game/save.c`, `src/core/state.c`):
 ## Faithful mode
 
 Chosen before the game starts, as it can't be switched on in the middle of
-a game: `kaw --faithful rom.sfc` on desktop, the **Faithful mode** checkbox
-on the web start screen (remembered). It runs the original game only: no
+a game: `kaw --faithful rom.sfc` on desktop, the **Faithful** choice
+on the web start screen (remembered; the third choice there is hero mode,
+a game of its own: `docs/MODES.md`). It runs the original game only: no
 translated code, no widescreen or zoom, no new menus (the original main menu
 and pause). The toolbar's widescreen and zoom controls are hidden.
 

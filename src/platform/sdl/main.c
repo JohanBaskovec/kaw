@@ -33,6 +33,10 @@
  * power-on; F10 saves the recording as a kaw-headless input file (in the
  * preferences folder; web: a download), which `kaw-headless ROM -N off -I
  * FILE` replays exactly (docs/EXPLORE.md).
+ * --hero (before the ROM path) runs hero mode instead (docs/MODES.md): a game
+ * of its own on a new engine, made from the game's graphics and sound; its
+ * set-up screen first (arrows, Enter, the mouse), then a match (arrows or
+ * A / D run, Space jumps, Esc back to the set-up screen; Esc there quits).
  */
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
@@ -127,13 +131,19 @@ typedef struct {
   bool faithful;           /* original game only (chosen before it starts) */
   SDL_Scancode keys[KAW_KEY_COUNT];
   int capture_key;         /* -1, or the key row waiting for a key press */
-  /* hero mode (src/hero, docs/MODES.md): while it runs, the game waits at its menu */
-  uint8_t *rom; size_t rom_size;   /* (a copy: hero mode loads its assets from it) */
-  HeroGame *hero;
+  /* hero mode (src/hero, docs/MODES.md): a game of its own, chosen before starting */
+  bool hero_mode;
+  uint8_t *rom; size_t rom_size;   /* (a copy: hero mode's assets come from it) */
+  HeroApp *hero;
   SDL_Texture *hero_tex;
   int hero_tw, hero_th;
   uint32_t *hero_px;
   double hero_acc;
+  SDL_FRect hero_dst;              /* where the view is in the window (output pixels) */
+  int hero_ptr_x, hero_ptr_y;      /* the pointer in the view's pixels */
+  bool hero_ptr_on, hero_ptr_down, hero_ptr_clicked;
+  uint8_t hero_menu_latch;         /* menu keys pressed since the last step (a tap shorter than a step) */
+  uint16_t hero_btn_latch;         /* the same for the hero's buttons */
 } App;
 
 static App app;
@@ -169,6 +179,7 @@ static void set_mouse_mode(bool on);
 static void set_input(int v);
 static void install_menus(void);
 static void rec_reset(void);
+static bool hero_start(const uint8_t *data, size_t size);
 static bool start_rom(const uint8_t *data, size_t size) {
   KawRomCheck c = kaw_check_rom(data, size);
   if (c != KAW_ROM_OK) {
@@ -178,6 +189,7 @@ static bool start_rom(const uint8_t *data, size_t size) {
 #endif
     return false;
   }
+  if (app.hero_mode) return hero_start(data, size);   /* (the game's machine stays off) */
   if (snes_load_rom(app.snes, data, size) != SNES_ROM_OK) {
     snprintf(app.status, sizeof app.status, "Couldn't load this ROM.");
     return false;
@@ -190,8 +202,6 @@ static bool start_rom(const uint8_t *data, size_t size) {
   } else if (snes_native_mode(app.snes) != SNES_NATIVE_VERIFY) {
     install_menus();
   }
-  uint8_t *copy = malloc(size);
-  if (copy) { memcpy(copy, data, size); free(app.rom); app.rom = copy; app.rom_size = size; }
   app.running = true;
   app.frames_run = 0;
   rec_reset();
@@ -260,7 +270,7 @@ EMSCRIPTEN_KEEPALIVE int kaw_web_build_ghosts(void) {   /* tests: ghosts shown x
 EMSCRIPTEN_KEEPALIVE void kaw_web_test_blood(int obj) { if (app.running) kaw_blood_test_spray(app.snes, (uint16_t)obj); }   /* tests */
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_wide(int on) { if (!app.faithful) app.wide = on ? WIDE_FIT : WIDE_OFF; }
 /* before the game starts: the original game only (no extras) */
-EMSCRIPTEN_KEEPALIVE void kaw_web_set_faithful(int on) { if (!app.running) app.faithful = on != 0; }
+EMSCRIPTEN_KEEPALIVE void kaw_web_set_faithful(int on) { if (!app.running && !app.hero) { app.faithful = on != 0; if (on) app.hero_mode = false; } }
 static void rec_save(void);
 EMSCRIPTEN_KEEPALIVE void kaw_web_save_recording(void) { rec_save(); }
 EMSCRIPTEN_KEEPALIVE int kaw_web_menu_screen(void) { return app.running ? kaw_menu_screen(app.snes) : -1; }   /* tests */
@@ -468,7 +478,7 @@ static void rec_save(void) {
   if (!app.running) return;
   if (!app.faithful) {
 #ifdef __EMSCRIPTEN__
-    show_message("To record, tick Faithful mode before starting the game", 4);
+    show_message("To record, choose Faithful on the start screen", 4);
 #else
     show_message("To record, start the game with --faithful", 4);
 #endif
@@ -1010,33 +1020,48 @@ static size_t save_fetch(void *u, int slot, uint8_t *d, size_t max) {
 #endif
 
 /* ---- hero mode (src/hero/hero.h, docs/MODES.md) ----
- * The game's menu starts it; it then has the window, the input and the sound
- * until Esc (or Start / Back on a gamepad), when the menu goes on. A game
- * pixel is square and the view fills the window; the zoom keys and the wheel
+ * A game of its own, chosen before starting (--hero; the web page's third
+ * choice): the game's machine never runs, the HeroApp has the window, the
+ * input and the sound. A game pixel is square and the view fills the
+ * window's height (224 game lines at zoom 1); the zoom keys and the wheel
  * zoom it. */
 static void zoom_by(float f);
 static bool zoom_step(double dt);
-static void fe_start_hero(void *u, int team_size, int side, int ai) {
-  (void)u;
-  if (app.hero || !app.rom) return;
-  HeroSettings set = { team_size, side, ai, (uint32_t)SDL_GetTicks() };
-  const char *why = NULL;
-  app.hero = hero_game_create(app.rom, app.rom_size, &set, &why);
-  if (!app.hero) { show_message(why ? why : "Hero mode couldn't start", 4); return; }
-  if (app.mouse_mode && SDL_GetWindowRelativeMouseMode(app.window)) capture_mouse(false);
-  app.hero_acc = 0;
+static bool hero_start(const uint8_t *data, size_t size) {
+  const char *why = "Hero mode couldn't start";
+#ifdef __EMSCRIPTEN__
+  bool can_quit = false;                         /* (the page has its own way back) */
+#else
+  bool can_quit = true;
+#endif
+  uint8_t *copy = malloc(size);
+  if (!copy) return false;
+  memcpy(copy, data, size);                      /* (the assets read the ROM while they load) */
+  free(app.rom); app.rom = copy; app.rom_size = size;
+  hero_app_destroy(app.hero);
+  app.hero = hero_app_create(app.rom, app.rom_size, can_quit, &why);
+  if (!app.hero) {
+    snprintf(app.status, sizeof app.status, "%s", why);
+    return false;
+  }
+  app.status[0] = 0;
+  app.hero_acc = app.sample_acc = 0;
   app.last_ticks = SDL_GetTicksNS();
   if (app.audio) SDL_SetAudioStreamFrequencyRatio(app.audio, 1.0f);
-  show_message("Arrows run, Space jumps, Esc leaves", 5);
+  return true;
 }
 
-static void hero_stop(void) {
-  hero_game_destroy(app.hero);
-  app.hero = NULL;
-  app.applied_speed = 0;                         /* (the game's speed and audio settings again) */
-  app.last_ticks = SDL_GetTicksNS();
-  app.frame_acc = 0;
-  if (app.audio) SDL_ClearAudioStream(app.audio);
+/* a key's menu bit / hero button (for the taps between two steps) */
+static uint8_t hero_key_menu(SDL_Scancode sc) {
+  switch (sc) {
+  case SDL_SCANCODE_UP: case SDL_SCANCODE_W: return HERO_MENU_UP;
+  case SDL_SCANCODE_DOWN: case SDL_SCANCODE_S: return HERO_MENU_DOWN;
+  case SDL_SCANCODE_LEFT: case SDL_SCANCODE_A: return HERO_MENU_LEFT;
+  case SDL_SCANCODE_RIGHT: case SDL_SCANCODE_D: return HERO_MENU_RIGHT;
+  case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE: return HERO_MENU_OK;
+  case SDL_SCANCODE_ESCAPE: return HERO_MENU_BACK;
+  default: return 0;
+  }
 }
 
 static HeroInput hero_input(void) {
@@ -1050,43 +1075,92 @@ static HeroInput hero_input(void) {
   if ((p & SNES_PAD_B) || k[SDL_SCANCODE_SPACE]) in.buttons |= HERO_IN_JUMP;
   if (p & SNES_PAD_Y) in.buttons |= HERO_IN_ATTACK;
   if (p & SNES_PAD_A) in.buttons |= HERO_IN_SPECIAL;
+  in.buttons |= app.hero_btn_latch;
   return in;
 }
 
-/* steps at 60 a second, and the sound on real time */
-static void hero_iterate(void) {
+/* the menu keys, held: arrows / WASD / the d-pad; Enter, Space, the pad's
+ * south button or Start = OK; Esc or the pad's Back (and, on the set-up
+ * screen, its east button) = back. In a match only back counts (not Start:
+ * held from starting the match, it would end it at once). */
+static uint8_t hero_menu_keys(void) {
+  const bool *k = SDL_GetKeyboardState(NULL);
+  uint16_t p = gamepad_buttons() | app.touch_buttons;
+  bool match = hero_app_screen(app.hero) == HERO_SCREEN_MATCH;
+  bool pad_back = app.pad && SDL_GetGamepadButton(app.pad, SDL_GAMEPAD_BUTTON_BACK);
+  uint8_t m = app.hero_menu_latch;
+  if (k[SDL_SCANCODE_ESCAPE] || pad_back || (!match && (p & SNES_PAD_A))) m |= HERO_MENU_BACK;
+  if (match) return m & HERO_MENU_BACK;
+  if (k[SDL_SCANCODE_UP] || k[SDL_SCANCODE_W] || (p & SNES_PAD_UP)) m |= HERO_MENU_UP;
+  if (k[SDL_SCANCODE_DOWN] || k[SDL_SCANCODE_S] || (p & SNES_PAD_DOWN)) m |= HERO_MENU_DOWN;
+  if (k[SDL_SCANCODE_LEFT] || k[SDL_SCANCODE_A] || (p & SNES_PAD_LEFT)) m |= HERO_MENU_LEFT;
+  if (k[SDL_SCANCODE_RIGHT] || k[SDL_SCANCODE_D] || (p & SNES_PAD_RIGHT)) m |= HERO_MENU_RIGHT;
+  if ((k[SDL_SCANCODE_RETURN] && !(SDL_GetModState() & SDL_KMOD_ALT)) || k[SDL_SCANCODE_KP_ENTER] || k[SDL_SCANCODE_SPACE] ||
+      (p & (SNES_PAD_B | SNES_PAD_START)))
+    m |= HERO_MENU_OK;
+  return m;
+}
+
+/* steps at 60 a second, and the sound on real time; false: Quit was chosen */
+static bool hero_iterate(void) {
   uint64_t now = SDL_GetTicksNS();
   double dt = (now - app.last_ticks) / 1e9;
   app.last_ticks = now;
   if (dt > 0.1) dt = 0.1;
-  if (app.pad && (SDL_GetGamepadButton(app.pad, SDL_GAMEPAD_BUTTON_START) || SDL_GetGamepadButton(app.pad, SDL_GAMEPAD_BUTTON_BACK))) {
-    hero_stop();
-    return;
-  }
   app.hero_acc += dt * HERO_STEP_RATE;
   int steps = (int)app.hero_acc;
   app.hero_acc -= steps;
   if (steps > 6) steps = 6;
-  HeroInput in[HERO_PLAYERS];
-  memset(in, 0, sizeof in);
-  in[0] = hero_input();
-  for (int i = 0; i < steps; i++) hero_game_step(app.hero, in, HERO_PLAYERS);
-  app.sample_acc += dt * SNES_AUDIO_RATE;
+  for (int i = 0; i < steps; i++) {
+    HeroAppInput in;
+    memset(&in, 0, sizeof in);
+    in.player = hero_input();
+    in.menu = hero_menu_keys();
+    in.pointer_on = app.hero_ptr_on;
+    in.pointer_x = (int16_t)app.hero_ptr_x;
+    in.pointer_y = (int16_t)app.hero_ptr_y;
+    in.pointer_down = app.hero_ptr_down || app.hero_ptr_clicked;
+    app.hero_ptr_clicked = false;               /* (a click shorter than a step still counts) */
+    app.hero_menu_latch = 0;
+    app.hero_btn_latch = 0;
+    hero_app_step(app.hero, &in);
+    if (hero_app_quit(app.hero)) return false;
+  }
+  app.sample_acc += dt * HERO_AUDIO_RATE;
   int n = (int)app.sample_acc;
   app.sample_acc -= n;
-  hero_game_audio_run(app.hero, n);
+  hero_app_audio_run(app.hero, n);
   int16_t buf[2048 * 2];
   int got;
-  while ((got = hero_game_audio_read(app.hero, buf, 2048)) > 0)
-    if (app.audio && SDL_GetAudioStreamQueued(app.audio) < SNES_AUDIO_RATE * 4 / 10) SDL_PutAudioStreamData(app.audio, buf, got * 4);
+  while ((got = hero_app_audio_read(app.hero, buf, 2048)) > 0)
+    if (app.audio && SDL_GetAudioStreamQueued(app.audio) < HERO_AUDIO_RATE * 4 / 10) SDL_PutAudioStreamData(app.audio, buf, got * 4);
+  return true;
 }
+
+/* the pointer at output pixels (the canvas's on the web) -> the view's */
+static void hero_pointer_at(float px, float py) {
+  const SDL_FRect *d = &app.hero_dst;
+  if (d->w <= 0 || d->h <= 0) return;
+  app.hero_ptr_x = (int)SDL_floorf((px - d->x) * (float)app.hero_tw / d->w);
+  app.hero_ptr_y = (int)SDL_floorf((py - d->y) * (float)app.hero_th / d->h);
+  app.hero_ptr_on = app.hero_ptr_x >= 0 && app.hero_ptr_y >= 0 && app.hero_ptr_x < app.hero_tw && app.hero_ptr_y < app.hero_th;
+}
+
+#ifndef __EMSCRIPTEN__
+/* window pixels (events) -> output pixels */
+static void hero_pointer(float wx, float wy) {
+  int ww = 0, wh = 0, ow = 0, oh = 0;
+  SDL_GetWindowSize(app.window, &ww, &wh);
+  SDL_GetRenderOutputSize(app.renderer, &ow, &oh);
+  hero_pointer_at(ww > 0 ? wx * (float)ow / (float)ww : wx, wh > 0 ? wy * (float)oh / (float)wh : wy);
+}
+#endif
 
 static void hero_draw(void) {
   int w, h;
   SDL_GetRenderOutputSize(app.renderer, &w, &h);
   if (w <= 0 || h <= 0) return;
   zoom_step(0.016);
-  /* the view: 224 game lines at zoom 1, as wide as the window's shape */
   int vh = (int)SDL_lroundf(224.0f / (app.zoom > 0.1f ? app.zoom : 1.0f));
   if (vh < 64) vh = 64;
   if (vh > 512) vh = 512;
@@ -1101,19 +1175,69 @@ static void hero_draw(void) {
     SDL_SetTextureScaleMode(app.hero_tex, SDL_SCALEMODE_NEAREST);
     app.hero_tw = vw; app.hero_th = vh;
   }
-  hero_game_render(app.hero, app.hero_px, vw, vh, vw);
+  hero_app_render(app.hero, app.hero_px, vw, vh, vw);
   SDL_UpdateTexture(app.hero_tex, NULL, app.hero_px, vw * 4);
   float sc = (float)h / (float)vh;
-  SDL_FRect dst = { ((float)w - (float)vw * sc) / 2, 0, (float)vw * sc, (float)h };
-  SDL_RenderTexture(app.renderer, app.hero_tex, NULL, &dst);
+  app.hero_dst = (SDL_FRect){ ((float)w - (float)vw * sc) / 2, 0, (float)vw * sc, (float)h };
+  SDL_RenderTexture(app.renderer, app.hero_tex, NULL, &app.hero_dst);
+}
+
+/* hero mode's events (the window's own, quitting, below) */
+static void hero_event(const SDL_Event *e) {
+  switch (e->type) {
+  case SDL_EVENT_KEY_DOWN:
+    if (e->key.repeat) break;
+    if (e->key.scancode == SDL_SCANCODE_F11 || (e->key.scancode == SDL_SCANCODE_RETURN && (e->key.mod & SDL_KMOD_ALT))) {
+      SDL_SetWindowFullscreen(app.window, !(SDL_GetWindowFlags(app.window) & SDL_WINDOW_FULLSCREEN));
+      settings_save();
+      break;
+    }
+    app.hero_menu_latch |= hero_key_menu(e->key.scancode);
+    if (e->key.scancode == SDL_SCANCODE_SPACE) app.hero_btn_latch |= HERO_IN_JUMP;
+    if (e->key.scancode == SDL_SCANCODE_EQUALS || e->key.scancode == SDL_SCANCODE_KP_PLUS) zoom_by(1.25f);
+    if (e->key.scancode == SDL_SCANCODE_MINUS || e->key.scancode == SDL_SCANCODE_KP_MINUS) zoom_by(0.8f);
+    if (e->key.scancode == SDL_SCANCODE_0 || e->key.scancode == SDL_SCANCODE_KP_0) app.zoom_target = 1.0f;
+    break;
+  case SDL_EVENT_MOUSE_WHEEL:
+    if (e->wheel.y != 0) zoom_by(SDL_powf(1.15f, e->wheel.y));
+    break;
+#ifndef __EMSCRIPTEN__                           /* (the page sends the pointer: kaw_web_hero_pointer) */
+  case SDL_EVENT_MOUSE_MOTION:
+    hero_pointer(e->motion.x, e->motion.y);
+    break;
+  case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    hero_pointer(e->button.x, e->button.y);
+    if (e->button.button == SDL_BUTTON_LEFT) app.hero_ptr_down = app.hero_ptr_clicked = true;
+    break;
+  case SDL_EVENT_MOUSE_BUTTON_UP:
+    hero_pointer(e->button.x, e->button.y);
+    if (e->button.button == SDL_BUTTON_LEFT) app.hero_ptr_down = false;
+    break;
+  case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+    app.hero_ptr_on = app.hero_ptr_down = false;
+    break;
+#endif
+  default: break;
+  }
 }
 
 #ifdef __EMSCRIPTEN__
-EMSCRIPTEN_KEEPALIVE int kaw_web_hero_steps(void) { return app.hero ? (int)hero_game_steps(app.hero) : -1; }   /* tests */
+EMSCRIPTEN_KEEPALIVE int kaw_web_hero_screen(void) { return app.hero ? (int)hero_app_screen(app.hero) : -1; }   /* tests */
+EMSCRIPTEN_KEEPALIVE int kaw_web_hero_steps(void) { return app.hero && hero_app_screen(app.hero) == HERO_SCREEN_MATCH ? (int)hero_app_match_steps(app.hero) : -1; }
+/* the pointer over the canvas (canvas pixels): state 0 moved, 1 pressed, 2 released, 3 gone (a finger lifted off) */
+EMSCRIPTEN_KEEPALIVE void kaw_web_hero_pointer(int x, int y, int state) {
+  if (!app.hero) return;
+  hero_pointer_at((float)x, (float)y);
+  if (state == 1) app.hero_ptr_down = app.hero_ptr_clicked = true;
+  if (state >= 2) app.hero_ptr_down = false;
+  if (state == 3) app.hero_ptr_on = false;
+}
+/* the game to run, before starting: 0 the enhanced game, 1 faithful, 2 hero mode */
+EMSCRIPTEN_KEEPALIVE void kaw_web_set_mode(int m) { if (!app.running && !app.hero) { app.faithful = m == 1; app.hero_mode = m == 2; } }
 #endif
 
 static void install_menus(void) {
-  static const KawFrontend fe = { NULL, fe_get, fe_set, fe_key_name, fe_capture, fe_capturing, fe_reset_keys, fe_start_hero };
+  static const KawFrontend fe = { NULL, fe_get, fe_set, fe_key_name, fe_capture, fe_capturing, fe_reset_keys };
   static const KawSaveHost saves = { NULL, save_store, save_fetch, NULL };
   kaw_save_set_host(&saves);
   kaw_menus_install(app.snes, &fe);
@@ -1198,6 +1322,7 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   const char *rom_arg = NULL;
   for (int i = 1; i < argc; i++) {
     if (!SDL_strcmp(argv[i], "--faithful")) app.faithful = true;
+    else if (!SDL_strcmp(argv[i], "--hero")) app.hero_mode = true;
     else rom_arg = argv[i];
   }
   if (start_fullscreen && !app.faithful) SDL_SetWindowFullscreen(app.window, true);
@@ -1785,7 +1910,7 @@ static void pump_audio(void) {
 
 SDL_AppResult SDL_AppIterate(void *appstate) {
   (void)appstate;
-  if (app.hero) hero_iterate();
+  if (app.hero) { if (!hero_iterate()) return SDL_APP_SUCCESS; }
   else if (app.running) {
     apply_speed();
     uint64_t now = SDL_GetTicksNS();
@@ -1807,7 +1932,6 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
       rec_frame(pad);
       app.frames_run++;
       pump_audio();
-      if (app.hero) break;                         /* (its menu started hero mode: that runs now) */
     }
     update_cursor();
 #ifndef __EMSCRIPTEN__
@@ -1831,26 +1955,10 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
 
 SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
   (void)appstate;
-  if (app.hero) {                                /* hero mode: its keys; the window's and the gamepads' below */
-    switch (e->type) {
-    case SDL_EVENT_KEY_DOWN:
-      if (e->key.repeat) return SDL_APP_CONTINUE;
-      if (e->key.scancode == SDL_SCANCODE_ESCAPE) { hero_stop(); return SDL_APP_CONTINUE; }
-      if (e->key.scancode == SDL_SCANCODE_F11 || (e->key.scancode == SDL_SCANCODE_RETURN && (e->key.mod & SDL_KMOD_ALT))) {
-        SDL_SetWindowFullscreen(app.window, !(SDL_GetWindowFlags(app.window) & SDL_WINDOW_FULLSCREEN));
-        settings_save();
-      }
-      if (e->key.scancode == SDL_SCANCODE_EQUALS || e->key.scancode == SDL_SCANCODE_KP_PLUS) zoom_by(1.25f);
-      if (e->key.scancode == SDL_SCANCODE_MINUS || e->key.scancode == SDL_SCANCODE_KP_MINUS) zoom_by(0.8f);
-      if (e->key.scancode == SDL_SCANCODE_0 || e->key.scancode == SDL_SCANCODE_KP_0) app.zoom_target = 1.0f;
-      return SDL_APP_CONTINUE;
-    case SDL_EVENT_MOUSE_WHEEL:
-      if (e->wheel.y != 0) zoom_by(SDL_powf(1.15f, e->wheel.y));
-      return SDL_APP_CONTINUE;
-    case SDL_EVENT_KEY_UP: case SDL_EVENT_MOUSE_MOTION: case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP:
-      return SDL_APP_CONTINUE;
-    default: break;
-    }
+  if (app.hero) {                                /* hero mode: its own input (the app reads keys and pads each step) */
+    if (e->type == SDL_EVENT_QUIT) return SDL_APP_SUCCESS;
+    hero_event(e);
+    return SDL_APP_CONTINUE;
   }
   if ((app.rts && app.running) || editing()) {
     if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat) {
@@ -1982,6 +2090,6 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *e) {
 
 void SDL_AppQuit(void *appstate, SDL_AppResult result) {
   (void)appstate; (void)result;
-  if (app.hero) hero_game_destroy(app.hero);
+  hero_app_destroy(app.hero);
   snes_destroy(app.snes);
 }

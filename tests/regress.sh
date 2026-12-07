@@ -4,8 +4,9 @@
 #     tests/regress_hashes.txt (recorded from a run verified against MAME); also
 #     hero mode's sheet of animations (kaw-hero, line "hero"), its renderer
 #     against the game's frame (at least 84% of the play area the same, 85%
-#     with the sprites), and a scripted match run twice (the same hash; the
-#     music plays)
+#     with the sprites), a scripted match run twice (the same hash; the
+#     music plays), and the game as a front end runs it (its set-up screen,
+#     line "hero_setup"; Start, Esc back, Quit)
 #  2. translated code: verify mode on every level and through the menus (joypad
 #     and mouse; the Password and Army screens' buttons), no differences allowed
 #  3. translated code in normal play (-N on) with random input on every level:
@@ -120,7 +121,10 @@ if [ -x "$hero" ]; then
   ( rc=0; "$hero" "$rom" sheet 2 "$out/hero_sheet.png" > "$out/hero_sheet.out" 2>&1 &&
     "$hero" "$rom" compare 2 "$out/hero_cmp.png" > "$out/hero_cmp.out" 2>&1 &&
     "$hero" "$rom" play 900 "$out/hero_play1.png" $hp > "$out/hero_play1.out" 2>&1 &&
-    "$hero" "$rom" play 900 "$out/hero_play2.png" $hp > "$out/hero_play2.out" 2>&1 || rc=$?; echo $rc > "$out/hero.rc" ) &
+    "$hero" "$rom" play 900 "$out/hero_play2.png" $hp > "$out/hero_play2.out" 2>&1 &&
+    "$hero" "$rom" app "$out/hero_setup.png" -s 200 -k 3:U -k 5:- -k 7:U -k 9:- -k 11:U -k 13:- -k 15:R -k 17:- > "$out/hero_app1.out" 2>&1 &&
+    "$hero" "$rom" app "$out/hero_app2.png" -s 300 -k 5:O -k 7:- -k 200:B -k 202:- -k 250:O -k 252:- > "$out/hero_app2.out" 2>&1 &&
+    "$hero" "$rom" app "$out/hero_app3.png" -s 300 -k 5:B > "$out/hero_app3.out" 2>&1 || rc=$?; echo $rc > "$out/hero.rc" ) &
 fi
 
 # the runs, longest first
@@ -474,7 +478,8 @@ im=Image.open('f$f.png').convert('RGB'); print('$f', hashlib.sha256(im.tobytes()
   [ -f hero_sheet.png ] && python3 -I -c "
 import hashlib
 from PIL import Image
-im=Image.open('hero_sheet.png').convert('RGB'); print('hero', hashlib.sha256(im.tobytes()).hexdigest()[:16])" ) > "$out/hashes.txt"
+im=Image.open('hero_sheet.png').convert('RGB'); print('hero', hashlib.sha256(im.tobytes()).hexdigest()[:16])
+im=Image.open('hero_setup.png').convert('RGB'); print('hero_setup', hashlib.sha256(im.tobytes()).hexdigest()[:16])" ) > "$out/hashes.txt"
 if [ "$mode" = "--update" ]; then cp "$out/hashes.txt" "$root/tests/regress_hashes.txt"; echo "updated"; exit 0; fi
 if diff -u "$root/tests/regress_hashes.txt" "$out/hashes.txt"; then echo "frame hashes: OK"
 else echo "frame hashes changed"; fail=1; fi
@@ -488,6 +493,10 @@ if [ -x "$hero" ]; then
   rms=$(sed -n 's/^sound .* rms \([0-9]*\)/\1/p' "$out/hero_play1.out")
   if [ -n "$h1" ] && [ "$h1" = "$h2" ] && [ "${rms:-0}" -ge 100 ]; then echo "hero mode match: OK (the same inputs give the same game, $h1; the music plays, rms $rms)"
   else echo "hero mode match: two runs differ ($h1 / $h2) or no sound (rms $rms; see $out/hero_play1.out)"; fail=1; fi
+  # Start, 193 steps of a match, Esc back to the set-up screen, Start again (49 steps); Esc on it quits
+  a2=$(cat "$out/hero_app2.out" 2>/dev/null); a3=$(cat "$out/hero_app3.out" 2>/dev/null)
+  if [ "$a2" = "screen match, match steps 49" ] && [ "$a3" = "screen setup, match steps 0, quit" ]; then echo "hero mode set-up screen: OK (Start, Esc back, Start again, Quit)"
+  else echo "hero mode set-up screen: '$a2' / '$a3' (see $out/hero_app*.out)"; fail=1; fi
 fi
 # 2.
 for n in 1 2 3 4 5 6; do

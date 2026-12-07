@@ -34,7 +34,8 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
 - **Widescreen** at any aspect ratio, from 16:9 monitors to ultra-wide phones
 - **Smooth zoom** in and out over the battlefield
 - **Level editor** with instant playtesting; custom levels can be shared as small files
-- **Faithful mode** that matches the original game exactly, pixel for pixel *(available now: `--faithful`, or the checkbox on the web start screen)*
+- **Faithful mode** that matches the original game exactly, pixel for pixel *(available now: `--faithful`, or the choice on the web start screen)*
+- **Hero mode**, a new game made from King Arthur's World's graphics and sound: one hero each, two teams, kill the other team's king *(being built: `--hero`, or the web start screen's third choice)*
 - **Options and pause menus** inside the game, in its own style, with key mapping *(available now)*
 - **Speed-up** (×1.5, ×2, ×3, hold to fast-forward) with the music kept at normal speed *(available now)*
 - **On-screen buttons** when playing the web version on a phone or tablet *(available now)*

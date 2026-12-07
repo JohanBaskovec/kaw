@@ -116,6 +116,8 @@ int hero_text_width(const HeroGfx *g, const char *s, int scale);
  * returns the x after it */
 int hero_text_draw(const HeroGfx *g, uint32_t *fb, int w, int h, int stride, int x, int y,
                    const char *s, int scale, HeroTextStyle style);
+/* a small triangle the font lacks (< and >): pointing left if dir < 0 */
+void hero_arrow(const HeroGfx *g, uint32_t *fb, int w, int h, int stride, int x, int y, int dir, int scale, HeroTextStyle style);
 /* darken a rectangle (panels behind text); `keep` 0-256 of the colour kept */
 void hero_shade_rect(uint32_t *fb, int w, int h, int stride, int x, int y, int rw, int rh, int keep);
 

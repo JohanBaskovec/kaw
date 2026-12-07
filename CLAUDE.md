@@ -24,8 +24,8 @@ every translated call along the recorded playthroughs, frame for frame against t
 SNES Mouse support and mouse & keyboard (RTS-style) controls done (`docs/MOUSE.md`);
 in-game Options / Keys / pause menus done, with saves (6 slots and an autosave; `docs/MENUS.md`);
 level editor done, first version (main menu > Editor; `docs/EDITOR.md`);
-hero mode (a new engine, `src/hero/`, reusing only the game's graphics and sound) being built: phases 1-2 of 8 done
-(main menu > Hero mode; `docs/MODES.md`).
+hero mode (a game of its own on a new engine, `src/hero/`, reusing only the game's graphics and sound) being built: phases 1-2 of 8 done
+(the web start screen's third choice, `--hero` on desktop; `docs/MODES.md`).
 The whole game runs natively on desktop and web on our own SNES core. Translated C functions (`src/game/`)
 replace the original routines; the interpreter stays for faithful mode, as verify mode's
 reference, and for paths no test reaches.
@@ -89,8 +89,8 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/core/native.c`, `snes_native.h` | Native-function dispatch, verify mode, API for translated code |
 | `src/game/` | Translated game code (`kaw_game.c` registry, one file per subsystem) |
 | `src/game/kaw_mem.h` | Names for the game's memory (object fields, variables, code addresses) and accessors |
-| `src/platform/sdl/main.c` | SDL3 front end (desktop + web), SDL callback model; faithful mode records the joypad (F10 saves, `docs/EXPLORE.md`) |
-| `src/platform/web/index.html` | Web page: ROM picker, IndexedDB, canvas |
+| `src/platform/sdl/main.c` | SDL3 front end (desktop + web), SDL callback model; three games: enhanced, `--faithful` (records the joypad, F10 saves, `docs/EXPLORE.md`), `--hero` |
+| `src/platform/web/index.html` | Web page: ROM picker, the choice of game (enhanced, faithful, hero mode), IndexedDB, canvas |
 | `src/tools/headless.c` | `kaw-headless`: screenshots, CPU traces, audio dumps, input-file replays (`-I`) |
 | `src/tools/explore.c`, `tools/explore/` | `kaw-explore`: coverage-guided explorer that finds code no test runs, with cheats, and checks the translated code on what it finds (`docs/EXPLORE.md`) |
 | `src/game/wide.c` | Widescreen and zoom: the game-specific half (core half in `ppu.c`, `snes.h`) |
@@ -109,8 +109,8 @@ Never commit to, or change the visibility of, `kaw-rom`.
 | `src/game/info.c` | Unit info: the minimap, health bars, troop sizes (overlays the front end draws; `docs/ARCHITECTURE.md`) |
 | `src/game/blood.c` | Blood when units (both sides, creatures) are hit and die: drops, stains on the map and units (an overlay the front end draws; `docs/ARCHITECTURE.md`) |
 | `src/game/glue.c` | The calls, jumps and returns left between translated pieces (a table) and the small tests around them |
-| `src/hero/` | Hero mode's new engine (`docs/MODES.md`): `hero.h` (the API front ends use), `hero_game.c` (a match: assets, simulation, view, sound), `hero_sim.c` (the simulation as plain data, the flat map), `hero_capture.c` (the base level's decoded graphics and its sound machine, from a headless run), `hero_gfx.c` (sprite pages, part lists, renderer of any size) |
-| `src/tools/hero_tool.c` | `kaw-hero`: capture a level, draw the sheet of every role's animations, compare our renderer with the game's frame, play a match headless (hash, sound, picture) |
+| `src/hero/` | Hero mode's new engine (`docs/MODES.md`): `hero.h` (the API front ends use), `hero_app.c` (the game as a front end runs it: its set-up screen, matches), `hero_game.c` (the assets, loaded once; a match: simulation, view, sound), `hero_sim.c` (the simulation as plain data, the flat map), `hero_capture.c` (the base level's decoded graphics and its sound machine, from a headless run), `hero_gfx.c` (sprite pages, part lists, renderer of any size, text in the game's font) |
+| `src/tools/hero_tool.c` | `kaw-hero`: capture a level, draw the sheet of every role's animations, compare our renderer with the game's frame, play a match headless (hash, sound, picture), run the whole game with scripted menu keys, draw the captured font |
 | `src/game/sandbox.c` | Debugging sandbox: commands that change a running level (`kaw-headless -e`, `docs/SANDBOX.md`) |
 | `tests/` | `regress.sh` (frame hashes, verify, busy runs, widescreen, menus, recordings in `recordings/`, forced rare paths in `forced.txt`), `web/smoke.cjs`, `web/mobile.cjs`, `web/wide.cjs`, `web/zoom.cjs`, `web/mouse.cjs`, `web/faithful_mouse.cjs`, `web/menus.cjs`, `web/rts.cjs`, `web/touch.cjs`, `web/editor.cjs`, `web/saves.cjs`, `web/record.cjs`, `web/hero.cjs` (Playwright) |
 | `tools/` | Milestone 1 analysis tools, MAME comparisons (`tools/compare/`) |
@@ -152,7 +152,7 @@ node tests/web/touch.cjs build-web rom/kaw.sfc work/web
 node tests/web/editor.cjs build-web rom/kaw.sfc work/web
 node tests/web/saves.cjs build-web rom/kaw.sfc work/web
 node tests/web/record.cjs build-web rom/kaw.sfc work/web build   # faithful-mode recording, replayed by kaw-headless
-node tests/web/hero.cjs build-web rom/kaw.sfc work/web           # hero mode: the menu, steps, the view, back to the game
+node tests/web/hero.cjs build-web rom/kaw.sfc work/web           # hero mode: start screen choice, set-up screen, a match, back
 ```
 
 In a fresh cloud container: SDL3 isn't packaged on Ubuntu 24.04, so either let
