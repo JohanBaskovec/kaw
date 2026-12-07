@@ -15,6 +15,8 @@
  *   shows where: pushed farther, farther away, to his reach), letting go
  *   builds there (puts a barrel, or picks one up); a circle is the hammer
  *   (the keg, thrown as hard as it goes) toward where it ends;
+ * - the mages: the same, to his reach: letting go casts his primary (the
+ *   heal, the fireball) there, a circle his power chosen there;
  * - with the role wheel open the stick picks a role, letting go takes it.
  *
  * It turns the stick into the buttons and aim of a HeroInput, so the
@@ -64,8 +66,9 @@ void hero_stick_step(HeroStick *st, int x, int y, const HeroActor *me, HeroInput
   bool archer = me && me->role == HERO_ROLE_ARCHER && !me->wheel;
   bool wheel = me && me->wheel;
   bool shield = me && me->role == HERO_ROLE_SHIELD && !me->wheel;
-  bool maker = me && (me->role == HERO_ROLE_BUILDER || me->role == HERO_ROLE_BARREL) && !me->wheel;
-  float reach = me && me->role == HERO_ROLE_BARREL ? HERO_PUT_REACH : HERO_BUILD_REACH;
+  bool mage = me && (me->role == HERO_ROLE_WHITE || me->role == HERO_ROLE_DARK) && !me->wheel;
+  bool maker = (me && (me->role == HERO_ROLE_BUILDER || me->role == HERO_ROLE_BARREL) && !me->wheel) || mage;
+  float reach = !me ? HERO_BUILD_REACH : me->role == HERO_ROLE_BARREL ? HERO_PUT_REACH : mage ? HERO_MAGE_REACH : HERO_BUILD_REACH;
   st->pulling = false;
   /* a slash asked for: its button held a few steps, until it starts */
   if (st->slash_left) {
@@ -96,10 +99,11 @@ void hero_stick_step(HeroStick *st, int x, int y, const HeroActor *me, HeroInput
     }
     if (wheel) {
       aim(in, ux, uy);                 /* (picks the role under it) */
-    } else if (maker && fabsf(sum) >= CIRCLE) {   /* the hammer, the keg */
+    } else if (maker && fabsf(sum) >= CIRCLE) {   /* the hammer, the keg; a mage's power */
       memset(st->turn, 0, sizeof st->turn);
       st->circled = true;
-      in->buttons |= HERO_IN_SPECIAL; aim(in, ux, uy);
+      in->buttons |= HERO_IN_SPECIAL;
+      if (mage) aim_far(in, ux, uy, st->len); else aim(in, ux, uy);
     } else if (maker) {                /* aiming: the ghost shows where */
       if (!st->circled) aim_far(in, ux, uy, st->len);
     } else if (shield && fabsf(sum) >= CIRCLE) {   /* the shield man's bash (from behind his shield too) */

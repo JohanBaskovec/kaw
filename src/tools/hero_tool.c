@@ -60,6 +60,18 @@ static double same_share(const uint32_t *ours, const uint32_t *game, int w, int 
   return all ? 100.0 * (double)same / (double)all : 0;
 }
 
+/* a play script's keys: L R U D J, A attack, S secondary, E role wheel, P
+ * drop through a plank, Q switch (the builder's piece, a mage's power), 1 2
+ * 3 a mage's powers, W up and jump */
+static uint16_t keys_of(const char *k) {
+  uint16_t b = 0;
+  for (; *k; k++)
+    b |= *k == 'W' ? HERO_IN_UP | HERO_IN_JUMP : *k == 'L' ? HERO_IN_LEFT : *k == 'R' ? HERO_IN_RIGHT : *k == 'U' ? HERO_IN_UP : *k == 'D' ? HERO_IN_DOWN :
+         *k == 'J' ? HERO_IN_JUMP : *k == 'A' ? HERO_IN_ATTACK : *k == 'S' ? HERO_IN_SPECIAL : *k == 'E' ? HERO_IN_WHEEL :
+         *k == 'P' ? HERO_IN_DROP : *k == 'Q' ? HERO_IN_SWITCH : *k == '1' ? HERO_IN_POWER1 : *k == '2' ? HERO_IN_POWER2 : *k == '3' ? HERO_IN_POWER3 : 0;
+  return b;
+}
+
 int main(int argc, char **argv) {
   if (argc < 3) { fprintf(stderr, "usage: kaw-hero ROM capture LEVEL OUTDIR\n"); return 2; }
   size_t size;
@@ -341,8 +353,8 @@ int main(int argc, char **argv) {
      * [-i STEP:KEYS]... [-a STEP:X,Y]... [-r STEP:X,Y]...: a match run
      * headless, the local player's buttons held from each STEP (letters L R
      * U D J, A attack, S secondary, E role wheel, P drop through a plank, Q
-     * the builder's other piece, W
-     * = up and jump, - for none), aiming from each STEP at X,Y from his
+     * switch (the builder's other piece, a mage's next power), 1 2 3 a
+     * mage's powers, W = up and jump, - for none), aiming from each STEP at X,Y from his
      * middle (-a STEP:- for no aim: his facing side), the right stick at
      * X,Y (-127..127) from each STEP, read as gestures (hero_stick.c; -r
      * STEP:o a quick circle: a turn in 20 steps from the right, clockwise,
@@ -374,10 +386,7 @@ int main(int argc, char **argv) {
           const char *comma = strchr(c, ',');
           other[nx].y = (int16_t)(comma ? atoi(comma + 1) : 0);
         } else
-          for (const char *k = c + 1; *k; k++)
-            other[nx].b |= *k == 'W' ? HERO_IN_UP | HERO_IN_JUMP : *k == 'L' ? HERO_IN_LEFT : *k == 'R' ? HERO_IN_RIGHT : *k == 'U' ? HERO_IN_UP : *k == 'D' ? HERO_IN_DOWN :
-                           *k == 'J' ? HERO_IN_JUMP : *k == 'A' ? HERO_IN_ATTACK : *k == 'S' ? HERO_IN_SPECIAL : *k == 'E' ? HERO_IN_WHEEL :
-                           *k == 'P' ? HERO_IN_DROP : *k == 'Q' ? HERO_IN_PIECE : 0;
+          other[nx].b = keys_of(c + 1);
         if (!other[nx].place) set.humans |= 1u << other[nx].who;
         nx++;
         continue;
@@ -391,11 +400,7 @@ int main(int argc, char **argv) {
       else if (!strcmp(argv[i], "-i") && ns < 256) {
         const char *c = strchr(argv[i + 1], ':');
         if (!c) continue;
-        uint16_t b = 0;
-        for (const char *k = c + 1; *k; k++)
-          b |= *k == 'W' ? HERO_IN_UP | HERO_IN_JUMP : *k == 'L' ? HERO_IN_LEFT : *k == 'R' ? HERO_IN_RIGHT : *k == 'U' ? HERO_IN_UP : *k == 'D' ? HERO_IN_DOWN :
-               *k == 'J' ? HERO_IN_JUMP : *k == 'A' ? HERO_IN_ATTACK : *k == 'S' ? HERO_IN_SPECIAL : *k == 'E' ? HERO_IN_WHEEL :
-               *k == 'P' ? HERO_IN_DROP : *k == 'Q' ? HERO_IN_PIECE : 0;
+        uint16_t b = keys_of(c + 1);
         script[ns].at = atoi(argv[i + 1]); script[ns].b = b; ns++;
       } else if (!strcmp(argv[i], "-a") && na < 64) {
         const char *c = strchr(argv[i + 1], ':');
@@ -431,6 +436,7 @@ int main(int argc, char **argv) {
     uint16_t keys = 0;
     int16_t kx = 0, ky = 0;
     uint8_t last_action = 0;
+    static const char *const fx_name[9] = { "", " built", " break", " burst", " sparkle", " blink", " bolt", " blast", " hex" };
     for (int st = 0; st < steps; st++) {
       for (int k = 0; k < ns; k++) if (script[k].at == st) keys = script[k].b;
       for (int k = 0; k < na; k++) if (aims[k].at == st) { aim_on = aims[k].on; kx = aims[k].x; ky = aims[k].y; }
@@ -463,17 +469,17 @@ int main(int argc, char **argv) {
       if (verbose)
         for (int e = 0; e < sim->events; e++)
           printf("  %4u sound %02x at %d,%d%s\n", sim->step, sim->event[e].sound, sim->event[e].x, sim->event[e].y,
-                 sim->event[e].fx == HERO_FX_BUILT ? " built" : sim->event[e].fx == HERO_FX_BREAK ? " break" : sim->event[e].fx == HERO_FX_BURST ? " burst" : "");
+                 fx_name[sim->event[e].fx < 9 ? sim->event[e].fx : 0]);
       if (hero_game_steps(g) % 60 == 0) printf("step %u hash %016llx\n", hero_game_steps(g), (unsigned long long)hero_game_hash(g));
       if (verbose && hero_game_steps(g) % verbose == 0) {   /* -v N: the local hero every N steps */
         const HeroActor *me = &hero_game_sim(g)->actor[0];
-        printf("  %4u x %4d.%02d feet %3d.%02d vx %5d vy %5d%s%s hp %d%s\n", hero_game_steps(g), me->x >> 8, (me->x & 255) * 100 / 256,
+        printf("  %4u x %4d.%02d feet %3d.%02d vx %5d vy %5d%s%s hp %d%s%s%s%s\n", hero_game_steps(g), me->x >> 8, (me->x & 255) * 100 / 256,
                (me->y >> 8) + 16, (me->y & 255) * 100 / 256, me->vx, me->vy, me->on_ground ? " ground" : "", me->climbing ? " climbing" : "",
-               me->health, me->dead ? " dead" : "");
+               me->health, me->dead ? " dead" : "", me->ward ? " ward" : "", me->rally ? " rally" : "", me->hex ? " hex" : "");
         if (watch > 0) {
           const HeroActor *o = &hero_game_sim(g)->actor[watch];
-          printf("  %4u actor %d x %4d feet %3d hp %d%s%s\n", hero_game_steps(g), watch, o->x >> 8, (o->y >> 8) + 16, o->health,
-                 o->on_ground ? " ground" : "", o->dead ? " dead" : "");
+          printf("  %4u actor %d x %4d feet %3d hp %d%s%s%s%s%s\n", hero_game_steps(g), watch, o->x >> 8, (o->y >> 8) + 16, o->health,
+                 o->on_ground ? " ground" : "", o->dead ? " dead" : "", o->ward ? " ward" : "", o->rally ? " rally" : "", o->hex ? " hex" : "");
         }
       }
     }
@@ -485,6 +491,9 @@ int main(int argc, char **argv) {
         if (sim->piece[i].kind)
           printf("piece %d at %d,%d team %d owner %d hp %d\n", sim->piece[i].kind - 1, sim->piece[i].col, sim->piece[i].row,
                  sim->piece[i].team, sim->piece[i].owner, sim->piece[i].hp);
+      int fires = 0;
+      for (int i = 0; i < HERO_FIRES; i++) fires += sim->fire[i].on;
+      if (fires) printf("fires %d\n", fires);
     }
     /* the sound for as long as the steps took: its loudness (the level's
      * music goes on playing on the kept sound chip) */

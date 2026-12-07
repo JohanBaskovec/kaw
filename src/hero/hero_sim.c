@@ -132,6 +132,9 @@ static void place_at_tent(HeroSim *s, HeroActor *a, int k) {
   a->calm = 0;
   a->hit_mask = 0;
   a->barrels = HERO_BARRELS;
+  a->spell = 0;
+  memset(a->pcool, 0, sizeof a->pcool);
+  a->ward = a->rally = a->hex = 0;
 }
 
 static uint32_t rnd(HeroSim *s) {
@@ -149,6 +152,7 @@ void hero_sim_start(HeroSim *s, const HeroWorld *w, const HeroSettings *set) {
   memset(s->piece, 0, sizeof s->piece);
   s->piece_seq = 0;
   s->pad3 = 0;
+  memset(s->fire, 0, sizeof s->fire);
   int size = set->team_size < 1 ? 1 : set->team_size > HERO_TEAM_MAX ? HERO_TEAM_MAX : set->team_size;
   int mine = set->player_team & 1;
   int32_t foot = (s->ground_y - 16) * HERO_FIX;
@@ -523,11 +527,13 @@ static void kill(HeroSim *s, HeroActor *a) {
   a->hurt = 0;
   a->climbing = 0;
   a->vx = 0;
+  a->ward = a->rally = a->hex = 0;
   event(s, HERO_SOUND_DEATH, a);
   if (a->kind == HERO_ACTOR_KING && !s->winner) s->winner = (uint8_t)(2 - a->team);   /* the other team + 1 */
 }
 
 static void damage(HeroSim *s, HeroActor *t, int amount, int dir) {
+  if (t->ward) amount = (amount + 1) / 2;   /* (the white mage's ward) */
   t->health = (int16_t)(t->health - amount);
   t->calm = 0;
   event(s, HERO_SOUND_CLASH, t);
@@ -570,7 +576,7 @@ static bool strike(HeroSim *s, HeroActor *a, HeroActor *t, int amount, int dir) 
     t->calm = 0;
     return false;
   }
-  damage(s, t, amount, dir);
+  damage(s, t, a->rally ? amount * 3 / 2 : amount, dir);   /* (rallied: half as much again) */
   return true;
 }
 
@@ -650,6 +656,7 @@ static void shoot(HeroSim *s, HeroActor *a, int ax, int ay, int power) {
   sh->kind = HERO_SHOT_ARROW;
   sh->team = a->team;
   sh->damage = (int16_t)(ARROW_WEAK + (ARROW_STRONG - ARROW_WEAK) * power / 256);
+  if (a->rally) sh->damage = (int16_t)(sh->damage * 3 / 2);
   sh->life = ARROW_LIFE;
   sh->x = hero_mid_x(a) * HERO_FIX + ax * 8;
   sh->y = (hero_mid_y(a) - 2) * HERO_FIX + ay * 8;
@@ -658,12 +665,20 @@ static void shoot(HeroSim *s, HeroActor *a, int ax, int ay, int power) {
 }
 
 static void keg_step(HeroSim *s, const HeroWorld *w, HeroShot *k);
+static void fireball_step(HeroSim *s, const HeroWorld *w, HeroShot *sh);
+static void bolt_step(HeroSim *s, const HeroWorld *w, HeroShot *sh);
+static void cloud_step(HeroSim *s, HeroShot *sh);
+static void ember_step(HeroSim *s, const HeroWorld *w, HeroShot *sh);
 
 static void shots_step(HeroSim *s, const HeroWorld *w) {
   for (int i = 0; i < HERO_SHOTS; i++) {
     HeroShot *sh = &s->shot[i];
     if (!sh->kind) continue;
     if (sh->kind == HERO_SHOT_KEG) { keg_step(s, w, sh); continue; }
+    if (sh->kind == HERO_SHOT_FIREBALL) { fireball_step(s, w, sh); continue; }
+    if (sh->kind == HERO_SHOT_BOLT) { bolt_step(s, w, sh); continue; }
+    if (sh->kind == HERO_SHOT_CLOUD) { cloud_step(s, sh); continue; }
+    if (sh->kind == HERO_SHOT_FIRE) { ember_step(s, w, sh); continue; }
     if (!sh->life || !--sh->life) { sh->kind = 0; continue; }
     if (sh->stuck) continue;
     sh->vy += ARROW_GRAVITY;
@@ -945,7 +960,7 @@ static void throw_keg(HeroSim *s, HeroActor *a) {
   memset(sh, 0, sizeof *sh);
   sh->kind = HERO_SHOT_KEG;
   sh->team = a->team;
-  sh->damage = BURST_DAMAGE;
+  sh->damage = (int16_t)(a->rally ? BURST_DAMAGE * 3 / 2 : BURST_DAMAGE);
   sh->life = KEG_FUSE;
   sh->x = hero_mid_x(a) * HERO_FIX;
   sh->y = (hero_mid_y(a) - 4) * HERO_FIX;
@@ -968,7 +983,7 @@ static void burst(HeroSim *s, HeroShot *k) {
     int dx = hero_mid_x(t) - x, dy = hero_mid_y(t) - y;
     int d = (int)isqrt((uint32_t)(dx * dx + dy * dy));
     if (d > BURST_REACH) continue;
-    damage(s, t, BURST_DAMAGE * (BURST_REACH * 2 - d) / (BURST_REACH * 2), dx >= 0 ? 1 : -1);
+    damage(s, t, k->damage * (BURST_REACH * 2 - d) / (BURST_REACH * 2), dx >= 0 ? 1 : -1);
   }
   for (int i = 0; i < HERO_PIECES; i++) {
     HeroPiece *p = &s->piece[i];
@@ -1006,6 +1021,324 @@ static void keg_step(HeroSim *s, const HeroWorld *w, HeroShot *k) {
   if (k->vy < 0 && (attr_at(s, w, nx, ny - 3) & A_WALL)) { k->vy = 0; ny = oy; }
   k->x = nx * HERO_FIX + ((k->x + k->vx) & 255);
   k->y = ny * HERO_FIX + ((k->y + k->vy) & 255);
+}
+
+/* ---- the mages ----
+ * A mage casts for 16 steps (he stands; the spell happens at the 8th), at
+ * the aimed point within 96 px (40 px ahead without an aim). His primary,
+ * the attack button, and three powers: the special button casts the one
+ * chosen (the switch button or the stick's circle goes to the next), or
+ * the power keys cast each at once. Each power has its own wait.
+ * The white mage heals (allies within 48 px of him, himself too: 25, every
+ * 1.5 s); blinks (to the ground under the point, if he fits there; 6 s);
+ * wards (the ally nearest the point within 24 px, else himself: half the
+ * damage for 5 s; 10 s); rallies (allies within 48 px deal half as much
+ * again for 5 s; 15 s).
+ * The dark mage throws a fireball (straight, 4 px a step: 18 to the one it
+ * hits, 8 to the others within 16 px; every second); calls lightning (half
+ * a second after, on the ground under the point: 45 to the other team in
+ * the column above it; 8 s); an ember cloud (56 px over the ground there,
+ * dropping five embers in 3 s: 8 each; 12 s); and hexes (the enemy hero
+ * nearest the point within 24 px: slowed to half, no actions, 3 s; 10 s).
+ * Fire (his spells, all of them) sets wooden tiles alight: the map's ladders
+ * (attribute $0800), the builders' ladders and barrels. A tile burns for
+ * 1.5 s, sets its neighbours alight at half that, and burns away. */
+enum {
+  A_BURNS = 0x0800,
+  CAST_EFFECT = 8, CAST_COOL = 6, SPELL_AHEAD = 40,
+  HEAL_REACH = 48, HEAL_AMOUNT = 25, HEAL_COOL = 90,
+  TARGET_REACH = 24, MAGIC_TIME = 5 * HERO_STEP_RATE, RALLY_REACH = 48, HEX_TIME = 3 * HERO_STEP_RATE,
+  FIREBALL_SPEED = 4 * HERO_FIX, FIREBALL_LIFE = 50, FIREBALL_DAMAGE = 18, FIREBALL_SPLASH = 8, FIREBALL_REACH = 16, FIREBALL_COOL = 60,
+  BOLT_WAIT = 30, BOLT_DAMAGE = 45, BOLT_HALF = 10, BOLT_HIGH = 160,
+  CLOUD_HIGH = 56, CLOUD_LIFE = 180, CLOUD_EVERY = 36, EMBER_DAMAGE = 8, EMBER_REACH = 8, EMBER_GRAVITY = 48,
+  FIRE_SPREAD = 45, FIRE_OUT = 90,
+};
+static const uint16_t POWER_COOL[2][HERO_POWERS] = {
+  { 6 * HERO_STEP_RATE, 10 * HERO_STEP_RATE, 15 * HERO_STEP_RATE },   /* blink, ward, rally */
+  { 8 * HERO_STEP_RATE, 12 * HERO_STEP_RATE, 10 * HERO_STEP_RATE },   /* lightning, ember cloud, hex */
+};
+static const int8_t EMBER_AT[5] = { -20, 12, -6, 22, 0 };
+
+static bool is_mage(const HeroActor *a) { return a->role == HERO_ROLE_WHITE || a->role == HERO_ROLE_DARK; }
+
+int hero_power_cool(int role, int power) {
+  if ((role != HERO_ROLE_WHITE && role != HERO_ROLE_DARK) || power < 0 || power >= HERO_POWERS) return 0;
+  return POWER_COOL[role == HERO_ROLE_DARK][power];
+}
+
+void hero_spell_target(const HeroActor *a, int *x, int *y) { aim_point(a, HERO_MAGE_REACH, SPELL_AHEAD, x, y); }
+
+/* half as much again while rallied */
+static int boosted(const HeroActor *a, int amount) { return a->rally ? amount * 3 / 2 : amount; }
+
+static HeroShot *shot_new(HeroSim *s) {
+  for (int i = 0; i < HERO_SHOTS; i++) if (!s->shot[i].kind) return &s->shot[i];
+  for (int i = 0; i < HERO_SHOTS; i++) if (s->shot[i].stuck) return &s->shot[i];   /* (full: an arrow stuck in a wall goes) */
+  return NULL;
+}
+
+/* the first ground at or under (px, py), within `depth` px: its surface, or -1 */
+static int ground_under(const HeroSim *s, const HeroWorld *w, int px, int py, int depth) {
+  for (int r = (py < 8 ? 0 : (py - 8) >> 3); r * 8 <= py + depth && r < HERO_MAP_H; r++) {
+    int surf = surface(s, w, px, r);
+    if (surf >= py - 8 && !(attr_at(s, w, px, surf - 1) & A_WALL)) return surf;
+  }
+  return -1;
+}
+
+/* where a blink to (px, py) lands: the ground there with room for the body, or -1 */
+static int blink_spot(const HeroSim *s, const HeroWorld *w, int px, int py) {
+  int surf = ground_under(s, w, px, py, 48);
+  if (surf < 0 || surf >= HERO_MAP_H * 8) return -1;
+  if (wall_in(s, w, px - BODY_HALF + 1, surf - BODY_H, surf - 1) || wall_in(s, w, px + BODY_HALF - 1, surf - BODY_H, surf - 1)) return -1;
+  return surf;
+}
+
+/* the hero nearest (px, py) within `reach` (allies or enemies of `a`), or NULL */
+static HeroActor *hero_near(HeroSim *s, const HeroActor *a, int px, int py, int reach, bool ally) {
+  HeroActor *best = NULL;
+  int32_t bd = reach * reach + 1;
+  for (int j = 0; j < HERO_PLAYERS; j++) {
+    HeroActor *t = &s->actor[j];
+    if (t->kind != HERO_ACTOR_HERO || t->dead || (t->team == a->team) != ally) continue;
+    int dx = hero_mid_x(t) - px, dy = hero_mid_y(t) - py;
+    int32_t d = dx * dx + dy * dy;
+    if (d < bd) { bd = d; best = t; }
+  }
+  return best;
+}
+
+/* a tile catches fire, if it burns (the map's wood, a builder's ladder or barrel) */
+static void ignite(HeroSim *s, const HeroWorld *w, int col, int row) {
+  if (col < 0 || col >= HERO_MAP_W || row < 0 || row >= HERO_MAP_H) return;
+  int i = piece_at(s, col * 8, row * 8);
+  if (!(w->attr[s->map[row][col] & 0x3FF] & A_BURNS) && !(i >= 0 && s->piece[i].kind - 1 != HERO_PIECE_WALL)) return;
+  int slot = -1;
+  for (int f = 0; f < HERO_FIRES; f++) {
+    if (s->fire[f].on && s->fire[f].col == col && s->fire[f].row == row) return;
+    if (!s->fire[f].on && slot < 0) slot = f;
+  }
+  if (slot < 0) return;
+  HeroFire *f = &s->fire[slot];
+  f->col = (int16_t)col;
+  f->row = (int16_t)row;
+  f->time = 0;
+  f->on = 1;
+  f->pad = 0;
+}
+static void ignite_around(HeroSim *s, const HeroWorld *w, int px, int py) {
+  for (int dr = -1; dr <= 1; dr++)
+    for (int dc = -1; dc <= 1; dc++) ignite(s, w, (px >> 3) + dc, (py >> 3) + dr);
+}
+
+static void fire_step(HeroSim *s, const HeroWorld *w) {
+  for (int k = 0; k < HERO_FIRES; k++) {
+    HeroFire *f = &s->fire[k];
+    if (!f->on) continue;
+    int i = piece_at(s, f->col * 8, f->row * 8);
+    bool piece = i >= 0 && s->piece[i].kind - 1 != HERO_PIECE_WALL;
+    if (!piece && !(w->attr[s->map[f->row][f->col] & 0x3FF] & A_BURNS)) { f->on = 0; continue; }   /* (gone already) */
+    f->time++;
+    if (f->time == FIRE_SPREAD) {
+      ignite(s, w, f->col - 1, f->row); ignite(s, w, f->col + 1, f->row);
+      ignite(s, w, f->col, f->row - 1); ignite(s, w, f->col, f->row + 1);
+    }
+    if (f->time >= FIRE_OUT) {
+      if (piece) piece_remove(s, i, true);
+      else s->map[f->row][f->col] = 0;
+      f->on = 0;
+    }
+  }
+}
+
+static void blast(HeroSim *s, const HeroWorld *w, HeroShot *sh, const HeroActor *hit) {
+  int x = sh->x >> 8, y = sh->y >> 8;
+  event_at(s, HERO_SOUND_FIRE, HERO_FX_BLAST, x, y);
+  for (int j = 0; j < HERO_ACTORS; j++) {
+    HeroActor *t = &s->actor[j];
+    if (t == hit || !alive(t) || t->team == sh->team) continue;
+    int dx = hero_mid_x(t) - x, dy = hero_mid_y(t) - y;
+    if (dx * dx + dy * dy <= FIREBALL_REACH * FIREBALL_REACH) damage(s, t, sh->damage * FIREBALL_SPLASH / FIREBALL_DAMAGE, dx >= 0 ? 1 : -1);
+  }
+  ignite_around(s, w, x, y);
+  sh->kind = 0;
+}
+
+/* the body of `t` at map point (px, py)? (a little wider: `half`) */
+static bool body_at(const HeroActor *t, int px, int py, int half) {
+  int feet = (t->y >> 8) + FOOT, mx = hero_mid_x(t);
+  return px >= mx - half && px <= mx + half && py >= feet - BODY_H && py <= feet;
+}
+
+static void fireball_step(HeroSim *s, const HeroWorld *w, HeroShot *sh) {
+  if (!--sh->life) { blast(s, w, sh, NULL); return; }
+  for (int k = 0; k < 2; k++) {
+    sh->x += sh->vx / 2;
+    sh->y += sh->vy / 2;
+    int px = sh->x >> 8, py = sh->y >> 8;
+    if (px < 0 || px >= HERO_MAP_W * 8 || py >= HERO_MAP_H * 8) { sh->kind = 0; return; }
+    uint16_t at = py >= 0 ? attr_at(s, w, px, py) : 0;
+    if (at & A_BURNS) ignite(s, w, px >> 3, py >> 3);
+    if ((at & A_WALL) || ((at & A_SLOPE) && py >= surface(s, w, px, py >> 3))) { blast(s, w, sh, NULL); return; }
+    for (int j = 0; j < HERO_ACTORS; j++) {
+      HeroActor *t = &s->actor[j];
+      if (!alive(t) || t->team == sh->team || !body_at(t, px, py, 6)) continue;
+      if (shielded(t, sh->vx > 0 ? hero_mid_x(t) - 1 : hero_mid_x(t) + 1)) {
+        event(s, HERO_SOUND_CLASH, t);
+        sh->kind = 0;
+        return;
+      }
+      damage(s, t, sh->damage, sh->vx >= 0 ? 1 : -1);
+      blast(s, w, sh, t);
+      return;
+    }
+  }
+}
+
+/* lightning: the glow on the ground, then the strike */
+static void bolt_step(HeroSim *s, const HeroWorld *w, HeroShot *sh) {
+  if (--sh->life) return;
+  int x = sh->x >> 8, ground = sh->y >> 8;
+  event_at(s, HERO_SOUND_BOLT, HERO_FX_BOLT, x, ground);
+  for (int j = 0; j < HERO_ACTORS; j++) {
+    HeroActor *t = &s->actor[j];
+    if (!alive(t) || t->team == sh->team) continue;
+    int feet = (t->y >> 8) + FOOT, dx = hero_mid_x(t) - x;
+    if (dx < -BOLT_HALF || dx > BOLT_HALF || feet > ground + 2 || feet < ground - BOLT_HIGH) continue;
+    damage(s, t, sh->damage, dx >= 0 ? 1 : -1);
+  }
+  ignite(s, w, x >> 3, ground >> 3);
+  ignite(s, w, x >> 3, (ground >> 3) - 1);
+  sh->kind = 0;
+}
+
+static void cloud_step(HeroSim *s, HeroShot *sh) {
+  --sh->life;
+  if (sh->life % CLOUD_EVERY == 0) {
+    int n = (CLOUD_LIFE - sh->life) / CLOUD_EVERY - 1;
+    HeroShot *e = shot_new(s);
+    if (e && e != sh) {
+      memset(e, 0, sizeof *e);
+      e->kind = HERO_SHOT_FIRE;
+      e->team = sh->team;
+      e->damage = sh->damage;
+      e->life = 2 * HERO_STEP_RATE;
+      e->x = sh->x + EMBER_AT[n % 5] * HERO_FIX;
+      e->y = sh->y + 4 * HERO_FIX;
+    }
+  }
+  if (!sh->life) sh->kind = 0;
+}
+
+/* an ember falling from the cloud */
+static void ember_step(HeroSim *s, const HeroWorld *w, HeroShot *sh) {
+  if (!--sh->life) { sh->kind = 0; return; }
+  sh->vy += EMBER_GRAVITY;
+  if (sh->vy > FALL_MAX / 2) sh->vy = FALL_MAX / 2;
+  sh->y += sh->vy;
+  int px = sh->x >> 8, py = sh->y >> 8;
+  if (py >= HERO_MAP_H * 8) { sh->kind = 0; return; }
+  for (int j = 0; j < HERO_ACTORS; j++) {
+    HeroActor *t = &s->actor[j];
+    if (!alive(t) || t->team == sh->team || !body_at(t, px, py, EMBER_REACH)) continue;
+    damage(s, t, sh->damage, 0);
+    sh->kind = 0;
+    return;
+  }
+  uint16_t at = py >= 0 ? attr_at(s, w, px, py) : 0;
+  if ((at & A_BURNS) || ((at & (A_GROUND | A_WALL | A_SLOPE)) && !(at & A_LADDER) && py >= surface(s, w, px, py >> 3)) || piece_at(s, px, py) >= 0) {
+    ignite(s, w, px >> 3, py >> 3);
+    event_at(s, 0, HERO_FX_BLAST, px, py);
+    sh->kind = 0;
+  }
+}
+
+/* a spell begins (false: nothing to cast it at) */
+static bool start_cast(HeroSim *s, const HeroWorld *w, HeroActor *a, int spell) {
+  int x, y;
+  hero_spell_target(a, &x, &y);
+  bool dark = a->role == HERO_ROLE_DARK;
+  if (!dark && spell == 1 && blink_spot(s, w, x, y) < 0) return false;
+  if (dark && spell == 3 && !hero_near(s, a, x, y, TARGET_REACH, false)) return false;
+  a->action = HERO_ACT_CAST;
+  a->action_time = 0;
+  a->spell = (uint8_t)spell;
+  a->cast_x = (int16_t)x;
+  a->cast_y = (int16_t)y;
+  if (spell) a->pcool[spell - 1] = POWER_COOL[dark][spell - 1];
+  else a->cool2 = dark ? FIREBALL_COOL : HEAL_COOL;
+  if (x != hero_mid_x(a)) a->facing_right = x > hero_mid_x(a);
+  return true;
+}
+
+static void cast_effect(HeroSim *s, const HeroWorld *w, HeroActor *a) {
+  int x = a->cast_x, y = a->cast_y;
+  if (a->role == HERO_ROLE_WHITE) {
+    if (a->spell == 0 || a->spell == 3) {          /* heal, rally: the allies around him */
+      for (int j = 0; j < HERO_ACTORS; j++) {
+        HeroActor *t = &s->actor[j];
+        if (!alive(t) || t->team != a->team) continue;
+        int dx = hero_mid_x(t) - hero_mid_x(a), dy = hero_mid_y(t) - hero_mid_y(a);
+        int reach = a->spell ? RALLY_REACH : HEAL_REACH;
+        if (dx * dx + dy * dy > reach * reach) continue;
+        if (a->spell) { if (t->kind != HERO_ACTOR_HERO) continue; t->rally = MAGIC_TIME; }
+        else { t->health = (int16_t)(t->health + HEAL_AMOUNT > t->max_health ? t->max_health : t->health + HEAL_AMOUNT); }
+        event_at(s, 0, HERO_FX_SPARKLE, hero_mid_x(t), hero_mid_y(t));
+      }
+    } else if (a->spell == 1) {                     /* blink */
+      int surf = blink_spot(s, w, x, y);
+      if (surf < 0) return;
+      event_at(s, 0, HERO_FX_BLINK, hero_mid_x(a), hero_mid_y(a));
+      a->x = (x - 8) * HERO_FIX;
+      a->vx = a->vy = 0;
+      land(a, surf);
+      a->climbing = 0;
+      event_at(s, 0, HERO_FX_BLINK, hero_mid_x(a), hero_mid_y(a));
+    } else {                                        /* ward */
+      HeroActor *t = hero_near(s, a, x, y, TARGET_REACH, true);
+      if (!t) t = a;
+      t->ward = MAGIC_TIME;
+      event_at(s, 0, HERO_FX_SPARKLE, hero_mid_x(t), hero_mid_y(t));
+    }
+    return;
+  }
+  if (a->spell == 3) {                              /* hex */
+    HeroActor *t = hero_near(s, a, x, y, TARGET_REACH, false);
+    if (!t) return;
+    t->hex = HEX_TIME;
+    t->action = 0;
+    event_at(s, 0, HERO_FX_HEX, hero_mid_x(t), hero_mid_y(t));
+    return;
+  }
+  HeroShot *sh = shot_new(s);
+  if (!sh) return;
+  memset(sh, 0, sizeof *sh);
+  sh->team = a->team;
+  if (a->spell != 1) event(s, HERO_SOUND_FIRE, a);   /* (lightning: its own, as it strikes) */
+  if (a->spell == 0) {                              /* the fireball */
+    sh->kind = HERO_SHOT_FIREBALL;
+    sh->damage = (int16_t)boosted(a, FIREBALL_DAMAGE);
+    sh->life = FIREBALL_LIFE;
+    sh->x = hero_mid_x(a) * HERO_FIX + a->aim_x * 8;
+    sh->y = (hero_mid_y(a) - 2) * HERO_FIX + a->aim_y * 8;
+    sh->vx = a->aim_x * FIREBALL_SPEED / 256;
+    sh->vy = a->aim_y * FIREBALL_SPEED / 256;
+    return;
+  }
+  int ground = ground_under(s, w, x, y, 128);
+  if (ground < 0) ground = y;
+  sh->x = x * HERO_FIX;
+  if (a->spell == 1) {                              /* lightning */
+    sh->kind = HERO_SHOT_BOLT;
+    sh->damage = (int16_t)boosted(a, BOLT_DAMAGE);
+    sh->life = BOLT_WAIT;
+    sh->y = ground * HERO_FIX;
+  } else {                                          /* the ember cloud */
+    sh->kind = HERO_SHOT_CLOUD;
+    sh->damage = (int16_t)boosted(a, EMBER_DAMAGE);
+    sh->life = CLOUD_LIFE;
+    sh->y = (ground - CLOUD_HIGH < 0 ? 0 : ground - CLOUD_HIGH) * HERO_FIX;
+  }
 }
 
 /* a slash's blade at its strike breaks a little of a piece in front */
@@ -1086,6 +1419,11 @@ static void action_step(HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t i
       a->cool2 = BASH_COOL;
     }
     break;
+  case HERO_ACT_CAST:
+    a->action_time++;
+    if (a->action_time == CAST_EFFECT) cast_effect(s, w, a);
+    if (a->action_time >= HERO_CAST_STEPS) { a->action = 0; a->cool = CAST_COOL; }
+    break;
   default: a->action = 0; break;
   }
 }
@@ -1161,6 +1499,8 @@ static void set_role(HeroActor *a, int role) {
   a->health = a->max_health;
   a->action = 0;
   a->cool = a->cool2 = 0;
+  a->power = 0;
+  memset(a->pcool, 0, sizeof a->pcool);
 }
 
 /* true while the wheel is open (the hero does nothing else) */
@@ -1217,8 +1557,12 @@ static void hero_step(HeroSim *s, const HeroWorld *w, HeroActor *a, int k, const
   if (s->winner) { b &= (uint16_t)~(HERO_IN_ATTACK | HERO_IN_SPECIAL); press &= b; }
   if (a->cool) a->cool--;
   if (a->cool2) a->cool2--;
+  for (int p = 0; p < HERO_POWERS; p++) if (a->pcool[p]) a->pcool[p]--;
+  if (a->ward) a->ward--;
+  if (a->rally) a->rally--;
+  if (a->hex) { a->hex--; b &= (uint16_t)~(HERO_IN_ATTACK | HERO_IN_SPECIAL | HERO_IN_SWITCH | HERO_IN_POWER1 | HERO_IN_POWER2 | HERO_IN_POWER3); press &= b; }
   if (wheel_step(s, a, in, b, press)) { move_actor(s, w, a, 0, 0); return; }
-  if (a->role == HERO_ROLE_BUILDER && (press & HERO_IN_PIECE) && a->action != HERO_ACT_BUILD) a->piece = (uint8_t)(a->piece == HERO_PIECE_WALL ? HERO_PIECE_LADDER : HERO_PIECE_WALL);
+  if (a->role == HERO_ROLE_BUILDER && (press & HERO_IN_SWITCH) && a->action != HERO_ACT_BUILD) a->piece = (uint8_t)(a->piece == HERO_PIECE_WALL ? HERO_PIECE_LADDER : HERO_PIECE_WALL);
   if (a->role == HERO_ROLE_BARREL && a->barrels < HERO_BARRELS && a->on_ground && s->step % REFILL_EVERY == 0 &&
       hero_mid_x(a) >= s->tent_x[a->team] - HERO_TENT_REACH && hero_mid_x(a) <= s->tent_x[a->team] + HERO_TENT_REACH)
     a->barrels++;                      /* (back at his tent) */
@@ -1226,7 +1570,14 @@ static void hero_step(HeroSim *s, const HeroWorld *w, HeroActor *a, int k, const
   if (!a->action || held) set_aim(a, in);
   if (held && a->aim_x) a->facing_right = a->aim_x > 0;
   bool ready = !a->action && !a->cool && !a->climbing;
-  if (ready && (press & HERO_IN_SPECIAL) && !a->cool2) secondary(s, a);
+  if (is_mage(a)) {
+    if (press & HERO_IN_SWITCH) a->power = (uint8_t)((a->power + 1) % HERO_POWERS);
+    int want = press & HERO_IN_POWER1 ? 0 : press & HERO_IN_POWER2 ? 1 : press & HERO_IN_POWER3 ? 2 : -1;
+    if (want >= 0) a->power = (uint8_t)want;
+    else if (press & HERO_IN_SPECIAL) want = a->power;
+    if (ready && want >= 0) { if (!a->pcool[want]) start_cast(s, w, a, want + 1); }
+    else if (ready && (b & HERO_IN_ATTACK) && !a->cool2) start_cast(s, w, a, 0);
+  } else if (ready && (press & HERO_IN_SPECIAL) && !a->cool2) secondary(s, a);
   else if (ready && (b & HERO_IN_ATTACK)) primary(s, w, a, press);
   else if (a->action == HERO_ACT_SHIELD && (press & HERO_IN_SPECIAL) && !a->cool2) start_bash(a);   /* (the bash from behind the shield) */
   bool facing = a->facing_right;
@@ -1236,12 +1587,16 @@ static void hero_step(HeroSim *s, const HeroWorld *w, HeroActor *a, int k, const
     a->vx = 0;
   }
   if (a->action == HERO_ACT_BASH) b &= (uint16_t)~(HERO_IN_LEFT | HERO_IN_RIGHT), press &= b;
-  if (a->action == HERO_ACT_BUILD && a->on_ground) {   /* hammering: he stands */
+  if ((a->action == HERO_ACT_BUILD || a->action == HERO_ACT_CAST) && a->on_ground) {   /* hammering, casting: he stands */
     b &= (uint16_t)~(HERO_IN_LEFT | HERO_IN_RIGHT | HERO_IN_UP | HERO_IN_DOWN | HERO_IN_JUMP | HERO_IN_DROP);
     press &= b;
     a->vx = 0;
   }
   move_actor(s, w, a, b, press);
+  if (a->hex) {                        /* hexed: half as fast */
+    if (a->vx > RUN / 2) a->vx = RUN / 2;
+    if (a->vx < -RUN / 2) a->vx = -RUN / 2;
+  }
   if (a->action) {
     a->facing_right = facing;
     if (a->on_ground && a->action != HERO_ACT_LUNGE && a->action != HERO_ACT_BASH) {   /* slower while swinging or drawing */
@@ -1288,6 +1643,7 @@ void hero_sim_step(HeroSim *s, const HeroWorld *w, const HeroInput *in, int n) {
     else if (a->kind == HERO_ACTOR_KING) king_step(s, a);
   }
   shots_step(s, w);
+  fire_step(s, w);
 }
 
 uint64_t hero_sim_hash(const HeroSim *s) {

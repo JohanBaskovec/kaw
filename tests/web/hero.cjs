@@ -12,7 +12,8 @@
 //   a tap on Start starts a match,
 //   and two sticks take the thumbs in a match: the left one runs the hero,
 //   a quick circle of the right one slashes, pulling it left and letting go
-//   lunges right; the builder gets a Piece button and his own stick label
+//   lunges right; the builder gets a Piece button and his own stick label,
+//   the dark mage a Power button and his
 // - the choice is remembered; the enhanced game still starts as before
 const { chromium } = require('playwright');
 const http = require('http');
@@ -234,6 +235,20 @@ async function litShare(page) {
     if (!/build/.test(lbl)) fail('touch: the right stick should be labelled for the builder');
     await tp.tap('#heroTouch .piece');
     await sleep(100);
+    // the dark mage (the wheel again, two to the left): the button is Power, the label his
+    await tp.tap('#heroTouch .role');
+    await sleep(200);
+    for (let k = 0; k < 2; k++) {
+      await tp.keyboard.down('ArrowLeft');
+      await sleep(100);
+      await tp.keyboard.up('ArrowLeft');
+      await sleep(100);
+    }
+    await tp.keyboard.press('Space');
+    if (!await waitUntil(async () => await local(5) === 6, 2000)) fail('touch: the role wheel did not make him the dark mage');
+    if (!await waitUntil(async () => (await tp.textContent('#heroTouch .piece')) === 'Power' && /fireball/.test(await tp.textContent('#hstick1 .lbl')), 1000))
+      fail('touch: the dark mage should have a Power button and his stick label');
+    console.log('touch dark mage: "' + await tp.textContent('#heroTouch .piece') + '" button, stick label "' + await tp.textContent('#hstick1 .lbl') + '"');
     await tp.tap('#heroTouch .back');
     if (!await waitUntil(async () => await heroScreen(tp) === 0, 3000)) fail('touch: Back did not go back to the set-up screen');
     if (!await waitUntil(async () => !await tp.isVisible('#heroTouch .piece'), 1000)) fail('touch: the Piece button should be gone out of a match');

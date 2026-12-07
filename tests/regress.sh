@@ -138,6 +138,12 @@ if [ -x "$hero" ]; then
   bd2="$bb -i 20:R -i 143:- -r 160:-90,0 -r 190:- -r 250:o"   # (the right stick: held left and let go builds there; a circle, the hammer)
   bk1="-q 8 $bm -i 20:R -i 140:- -i 150:A -i 152:- -i 170:A -i 172:- -i 190:A -i 192:- -i 200:L -i 210:- -i 230:S -a 229:30,0 -i 232:- -z 8/300:345,352"   # (two barrels stacked, the top one picked up; a short keg: it breaks the barrel and hurts a red hero near)
   bk2="$bm -i 20:R -i 140:- -r 160:100,0 -r 180:- -r 250:o"   # (the right stick: let go puts a barrel; a circle throws a keg)
+  wm="-i 5:E -i 7:- -i 9:R -i 11:- -i 13:R -i 15:- -i 17:R -i 19:- -i 21:J -i 23:-"   # (the white mage from the wheel)
+  dm="-i 5:E -i 7:- -i 9:L -i 11:- -i 13:L -i 15:- -i 17:L -i 19:- -i 21:J -i 23:-"   # (the dark mage)
+  wm1="-n 8 -q 8 $wm -z 0/40:880,376 -z 7/40:840,376 -z 8/40:900,376 -x 8/50:A -y 8/50:-30,0 -x 8/52:- -i 70:A -a 70:- -i 72:- -i 100:2 -i 102:- -z 0/115:880,376 -z 8/115:900,376 -x 8/120:A -x 8/122:- -i 160:3 -i 162:- -z 7/170:885,376 -z 8/170:900,376 -x 7/180:A -y 7/180:30,0 -x 7/182:- -i 200:1 -a 200:60,0 -i 202:-"   # (a red knight hits him: he heals; warded, half the blow; a rallied teammate hits harder; a blink)
+  dk1="-n 2 -q 8 $dm -z 0/40:880,376 -z 8/40:940,376 -i 60:A -a 60:60,0 -i 62:- -z 8/110:940,376 -i 120:1 -i 122:- -z 8/170:940,376 -i 180:3 -i 182:- -x 8/200:R -x 8/240:- -z 8/290:940,376 -i 300:2 -i 302:-"   # (a fireball, lightning, a hex (the red knight runs slowly), an ember cloud, at a red knight)
+  dk2="$dm -z 0/40:880,376 -i 60:A -a 60:40,-50 -i 62:- -a 63:- -z 0/600:920,376 -i 610:W -i 700:-"   # (a fireball sets the ladder alight: burnt, it can't be climbed)
+  dk3="$dm -z 0/40:880,376 -r 60:100,-20 -r 80:- -r 150:o"   # (the right stick: let go throws a fireball; a circle casts lightning)
   ( rc=0; "$hero" "$rom" sheet 2 "$out/hero_sheet.png" > "$out/hero_sheet.out" 2>&1 &&
     "$hero" "$rom" compare 2 "$out/hero_cmp.png" > "$out/hero_cmp.out" 2>&1 &&
     "$hero" "$rom" play 900 "$out/hero_play1.png" $hp > "$out/hero_play1.out" 2>&1 &&
@@ -156,6 +162,11 @@ if [ -x "$hero" ]; then
     "$hero" "$rom" play 300 "$out/hero_build2.png" -v 1 $bd2 > "$out/hero_build2.out" 2>&1 &&
     "$hero" "$rom" play 360 "$out/hero_barrel1.png" -v 10 $bk1 > "$out/hero_barrel1.out" 2>&1 &&
     "$hero" "$rom" play 420 "$out/hero_barrel2.png" -v 1 $bk2 > "$out/hero_barrel2.out" 2>&1 &&
+    "$hero" "$rom" play 260 "$out/hero_white.png" -v 10 $wm1 > "$out/hero_white.out" 2>&1 &&
+    "$hero" "$rom" play 500 "$out/hero_dark1.png" -v 10 $dk1 > "$out/hero_dark1.out" 2>&1 &&
+    "$hero" "$rom" play 720 "$out/hero_dark2.png" -v 20 $dk2 > "$out/hero_dark2.out" 2>&1 &&
+    "$hero" "$rom" play 720 "$out/hero_dark2c.png" -v 20 $(echo "$dk2" | sed 's/-i 60:A/-i 60:-/') > "$out/hero_dark2c.out" 2>&1 &&
+    "$hero" "$rom" play 260 "$out/hero_dark3.png" -v 1000 $dk3 > "$out/hero_dark3.out" 2>&1 &&
     "$hero" "$rom" app "$out/hero_setup.png" -s 200 -k 3:U -k 5:- -k 7:U -k 9:- -k 11:U -k 13:- -k 15:R -k 17:- > "$out/hero_app1.out" 2>&1 &&
     "$hero" "$rom" app "$out/hero_app2.png" -s 300 -k 5:O -k 7:- -k 200:B -k 202:- -k 250:O -k 252:- > "$out/hero_app2.out" 2>&1 &&
     "$hero" "$rom" app "$out/hero_app3.png" -s 300 -k 5:B > "$out/hero_app3.out" 2>&1 || rc=$?; echo $rc > "$out/hero.rc" ) &
@@ -571,6 +582,17 @@ if [ -x "$hero" ]; then
     END { print a + (p == 0 ? 1 : 0) }' "$out/hero_barrel1.out" "$out/hero_barrel2.out")
   if [ "$bk" = 10 ]; then echo "hero mode barrel man: OK (barrels put, stacked and picked up; a keg's burst breaks a barrel and hurts the other team; the stick puts and throws)"
   else echo "hero mode barrel man: $bk of 10 checks (see $out/hero_barrel*.out)"; fail=1; fi
+  wh=$(awk '/^ +78 sound 00 .* sparkle$/ { s++ } /^ +80 x .* hp 60$/ { a++ } /^ +130 x .* hp 50 ward$/ { a++ } /^ +190 actor 8 .* hp 70$/ { a++ }
+    /^ +210 x +917\.00 / { a++ } / blink$/ { b++ } END { print a + (s >= 1 ? 1 : 0) + (b == 2 ? 1 : 0) }' "$out/hero_white.out")
+  if [ "$wh" = 6 ]; then echo "hero mode white mage: OK (he heals, a ward halves a blow, a rallied teammate hits harder, he blinks)"
+  else echo "hero mode white mage: $wh of 6 checks (see $out/hero_white.out)"; fail=1; fi
+  dk=$(awk 'FILENAME ~ /dark1/ && /^ +80 actor 8 .* hp 82$/ { a++ } FILENAME ~ /dark1/ && /^ +160 actor 8 .* hp 37$/ { a++ }
+    FILENAME ~ /dark1/ && /^ +240 actor 8 x +985 .* hex$/ { a++ } FILENAME ~ /dark1/ && /^ +440 actor 8 .* hp 29 ground$/ { a++ } FILENAME ~ /dark1/ && / bolt$/ { b++ }
+    FILENAME ~ /dark2\.out/ && /^ +700 x .* feet 376\.00 / { a++ } FILENAME ~ /dark2c/ && /^ +700 x .* feet 304\.00 / { a++ }
+    FILENAME ~ /dark3/ && /^ +81 action 10 / { a++ } FILENAME ~ /dark3/ && / blast$/ { a++ } FILENAME ~ /dark3/ && /^ +166 action 10 / { a++ } FILENAME ~ /dark3/ && / bolt$/ { a++ }
+    END { print a + (b == 1 ? 1 : 0) }' "$out/hero_dark1.out" "$out/hero_dark2.out" "$out/hero_dark2c.out" "$out/hero_dark3.out")
+  if [ "$dk" = 11 ]; then echo "hero mode dark mage: OK (a fireball, lightning, a hex, embers hit; a ladder burnt can't be climbed; the stick casts)"
+  else echo "hero mode dark mage: $dk of 11 checks (see $out/hero_dark*.out)"; fail=1; fi
   a2=$(cat "$out/hero_app2.out" 2>/dev/null); a3=$(cat "$out/hero_app3.out" 2>/dev/null)
   if [ "$a2" = "screen match, match steps 49" ] && [ "$a3" = "screen setup, match steps 0, quit" ]; then echo "hero mode set-up screen: OK (Start, Esc back, Start again, Quit)"
   else echo "hero mode set-up screen: '$a2' / '$a3' (see $out/hero_app*.out)"; fail=1; fi

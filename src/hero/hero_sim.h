@@ -18,6 +18,7 @@ enum {
   HERO_FIX = 256,                      /* 1 px */
   HERO_ROLES = 7,                      /* the original's classes 0-6 (hero_gfx.h) */
   HERO_ROLE_KNIGHT = 2,
+  HERO_POWERS = 3,                     /* a mage's powers */
   HERO_TENT_PAL = 6,                   /* the tent's cone: background palette 6 ... */
   HERO_TENT_RED_PAL = 5,               /* ... the right team's, 5 (level 2's map never uses it: hero_gfx_bg_team_palette) */
 };
@@ -34,6 +35,7 @@ typedef enum {
   HERO_ACT_HAMMER,                     /* the builder knocking something down */
   HERO_ACT_PUT,                        /* the barrel man putting a barrel down or picking one up */
   HERO_ACT_THROW,                      /* the barrel man throwing a lit keg */
+  HERO_ACT_CAST,                       /* a mage casting (spell: 0 his primary, 1-3 a power) */
 } HeroAction;
 
 typedef struct {
@@ -56,9 +58,22 @@ typedef struct {
   uint8_t wheel, wheel_sel;            /* open; the role under the aim */
   uint8_t next_role, barrels;          /* the role he comes back as; the barrel man's barrels (0-3) */
   int16_t build_col, build_row;        /* what the builder is building: its top-left tile */
+  /* the mages */
+  uint8_t power, spell;                /* the power chosen (0-2); the spell being cast (0: the primary, 1-3: a power) */
+  uint16_t pcool[HERO_POWERS];         /* steps before each power again */
+  int16_t cast_x, cast_y;              /* where the spell goes (map px) */
+  uint16_t ward, rally, hex;           /* steps left: half damage taken; half as much again dealt; slowed, no actions */
+  uint16_t pad_mage;
 } HeroActor;
 
-/* arrows in flight or stuck in a wall */
+/* a tile on fire (a wooden tile of the map, or a builder's ladder or barrel) */
+typedef struct {
+  int16_t col, row;
+  uint16_t time;                       /* steps it has burnt */
+  uint8_t on, pad;
+} HeroFire;
+
+/* arrows in flight or stuck in a wall; kegs, fireballs, the mages' bolts, clouds and fire drops */
 typedef struct {
   uint8_t kind, team, stuck, pad;      /* kind: HERO_SHOT_* (0: free) */
   int16_t damage;
@@ -85,20 +100,28 @@ enum {
   HERO_EVENTS = 8,
   HERO_SHOTS = 48,
   HERO_SHOT_NONE = 0, HERO_SHOT_ARROW = 1, HERO_SHOT_KEG = 2,   /* (a keg: life is its fuse) */
+  HERO_SHOT_FIREBALL = 3, HERO_SHOT_BOLT = 4, HERO_SHOT_CLOUD = 5, HERO_SHOT_FIRE = 6,   /* (a bolt: life is the wait before it strikes; a cloud's: how long it rains) */
+  HERO_FIRES = 64,
   HERO_PIECES = 96,
   HERO_PIECE_WALL = 0, HERO_PIECE_LADDER = 1, HERO_PIECE_BARREL = 2, HERO_PIECE_KINDS = 3,
   HERO_FX_NONE = 0, HERO_FX_BUILT = 1, HERO_FX_BREAK = 2, HERO_FX_BURST = 3,   /* (puffs; puffs and embers) */
+  HERO_FX_SPARKLE = 4, HERO_FX_BLINK = 5, HERO_FX_BOLT = 6, HERO_FX_BLAST = 7, HERO_FX_HEX = 8,   /* (sparkles; puffs; the bolt; a fireball's embers; dark puffs) */
   HERO_SOUND_CLASH = 0x04,             /* two units fight (0E:C93A) */
   HERO_SOUND_DEATH = 0x86,             /* a unit dies (0E:9DF6) */
   HERO_SOUND_ARROW = 0x98,             /* an archer shoots (0E:8E43) */
   HERO_SOUND_KNOCK = 0x20,             /* the ram knocking at a door (0E:DB9F): the builder's hammer */
   HERO_SOUND_BREAK = 0x9E,             /* something breaking into pieces (0E:9DE6): a piece knocked down */
   HERO_SOUND_BURST = 0x9C,             /* a keg bursting (0E:8797) */
+  HERO_SOUND_FIRE = 0x1C,              /* the dark mage's shot and fire rain (the original's spells 10, 14) */
+  HERO_SOUND_BOLT = 0x08,              /* his lightning (spell 16) */
   HERO_RESPAWN_STEPS = 5 * HERO_STEP_RATE,
   HERO_ROLE_ARCHER = 3,
   HERO_ROLE_SHIELD = 4,
   HERO_ROLE_BARREL = 0, HERO_ROLE_BUILDER = 1,
   HERO_BARRELS = 3,                    /* the barrel man carries so many */
+  HERO_ROLE_WHITE = 5, HERO_ROLE_DARK = 6,
+  HERO_MAGE_REACH = 96,                /* px from his middle a mage's powers reach */
+  HERO_CAST_STEPS = 16,
   HERO_BUILD_MAX = 12,                 /* pieces a builder has up at once (more: his oldest crumbles) */
   HERO_BUILD_STEPS = 20,               /* hammering a piece together */
   HERO_BUILD_REACH = 40,               /* px from his middle a builder builds at, at most */
@@ -121,6 +144,7 @@ typedef struct {
   HeroShot shot[HERO_SHOTS];
   HeroPiece piece[HERO_PIECES];
   uint16_t piece_seq, pad3;
+  HeroFire fire[HERO_FIRES];
   uint16_t map[HERO_MAP_H][HERO_MAP_W];   /* tile words, as the original's map at 7E:2000 */
 } HeroSim;
 
@@ -139,6 +163,12 @@ uint16_t hero_piece_tile(const HeroWorld *w, int kind, int col, int row, int i);
 /* where the builder's piece (or the barrel man's barrel) would go for his
  * aim: its top-left tile, and whether it can go there */
 bool hero_piece_target(const HeroSim *s, const HeroWorld *w, const HeroActor *a, int kind, int *col, int *row);
+
+/* a mage's powers: how long each takes to come back (steps); for the HUD */
+int hero_power_cool(int role, int power);
+
+/* where a mage's spell would go for his aim (map px) */
+void hero_spell_target(const HeroActor *a, int *x, int *y);
 
 /* the map's features, for tests and the AI later: tile rows of the ground
  * (high, in the valley) and of the planks */

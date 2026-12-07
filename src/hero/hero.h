@@ -41,7 +41,10 @@ enum {
   HERO_IN_AIM = 1 << 7,         /* aim_x / aim_y are set (mouse, touch, right stick) */
   HERO_IN_WHEEL = 1 << 8,       /* the role wheel (at the tent, or while dead) */
   HERO_IN_DROP = 1 << 9,        /* drop through the plank he stands on (a stick pushed down; the keys: down + jump) */
-  HERO_IN_PIECE = 1 << 10,      /* the builder: the other piece (wall block, ladder) */
+  HERO_IN_SWITCH = 1 << 10,     /* the builder: the other piece (wall block, ladder); a mage: his next power */
+  HERO_IN_POWER1 = 1 << 11,     /* a mage: cast his first power (and choose it) */
+  HERO_IN_POWER2 = 1 << 12,
+  HERO_IN_POWER3 = 1 << 13,
 };
 typedef struct {
   uint16_t buttons;

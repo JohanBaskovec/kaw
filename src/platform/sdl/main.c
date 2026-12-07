@@ -1094,7 +1094,10 @@ static HeroInput hero_input(void) {
   if ((pad & SNES_PAD_Y) || k[SDL_SCANCODE_J]) in.buttons |= HERO_IN_ATTACK;
   if ((pad & SNES_PAD_A) || k[SDL_SCANCODE_K]) in.buttons |= HERO_IN_SPECIAL;
   if ((pad & SNES_PAD_X) || k[SDL_SCANCODE_E] || (app.hero_touch_btn & 1)) in.buttons |= HERO_IN_WHEEL;
-  if ((pad & (SNES_PAD_L | SNES_PAD_R)) || k[SDL_SCANCODE_Q] || (app.hero_touch_btn & 4)) in.buttons |= HERO_IN_PIECE;   /* (the builder's other piece) */
+  if ((pad & (SNES_PAD_L | SNES_PAD_R)) || k[SDL_SCANCODE_Q] || (app.hero_touch_btn & 4)) in.buttons |= HERO_IN_SWITCH;   /* (the builder's other piece, a mage's next power) */
+  if (k[SDL_SCANCODE_1]) in.buttons |= HERO_IN_POWER1;   /* (a mage's powers) */
+  if (k[SDL_SCANCODE_2]) in.buttons |= HERO_IN_POWER2;
+  if (k[SDL_SCANCODE_3]) in.buttons |= HERO_IN_POWER3;
   if (app.pad) {
     if (SDL_GetGamepadAxis(app.pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 12000) in.buttons |= HERO_IN_ATTACK;
     if (SDL_GetGamepadAxis(app.pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 12000) in.buttons |= HERO_IN_SPECIAL;
@@ -1249,7 +1252,10 @@ static void hero_event(const SDL_Event *e) {
     if (e->key.scancode == SDL_SCANCODE_J) app.hero_btn_latch |= HERO_IN_ATTACK;
     if (e->key.scancode == SDL_SCANCODE_K) app.hero_btn_latch |= HERO_IN_SPECIAL;
     if (e->key.scancode == SDL_SCANCODE_E) app.hero_btn_latch |= HERO_IN_WHEEL;
-    if (e->key.scancode == SDL_SCANCODE_Q) app.hero_btn_latch |= HERO_IN_PIECE;
+    if (e->key.scancode == SDL_SCANCODE_Q) app.hero_btn_latch |= HERO_IN_SWITCH;
+    if (e->key.scancode == SDL_SCANCODE_1) app.hero_btn_latch |= HERO_IN_POWER1;
+    if (e->key.scancode == SDL_SCANCODE_2) app.hero_btn_latch |= HERO_IN_POWER2;
+    if (e->key.scancode == SDL_SCANCODE_3) app.hero_btn_latch |= HERO_IN_POWER3;
     if (e->key.scancode == SDL_SCANCODE_EQUALS || e->key.scancode == SDL_SCANCODE_KP_PLUS) zoom_by(1.25f);
     if (e->key.scancode == SDL_SCANCODE_MINUS || e->key.scancode == SDL_SCANCODE_KP_MINUS) zoom_by(0.8f);
     if (e->key.scancode == SDL_SCANCODE_0 || e->key.scancode == SDL_SCANCODE_KP_0) app.zoom_target = 1.0f;
@@ -1265,7 +1271,7 @@ static void hero_event(const SDL_Event *e) {
     hero_pointer(e->button.x, e->button.y);
     if (e->button.button == SDL_BUTTON_LEFT) app.hero_ptr_down = app.hero_ptr_clicked = true;
     if (e->button.button == SDL_BUTTON_RIGHT) app.hero_ptr_right = app.hero_ptr_rclicked = true;
-    if (e->button.button == SDL_BUTTON_MIDDLE) app.hero_btn_latch |= HERO_IN_PIECE;
+    if (e->button.button == SDL_BUTTON_MIDDLE) app.hero_btn_latch |= HERO_IN_SWITCH;
     break;
   case SDL_EVENT_MOUSE_BUTTON_UP:
     hero_pointer(e->button.x, e->button.y);
@@ -1298,7 +1304,7 @@ EMSCRIPTEN_KEEPALIVE void kaw_web_hero_stick(int which, int x, int y) {
     uint8_t press = (uint8_t)(x & ~app.hero_touch_btn);
     if (press & 1) app.hero_btn_latch |= HERO_IN_WHEEL;     /* (a tap shorter than a step) */
     if (press & 2) app.hero_menu_latch |= HERO_MENU_BACK;
-    if (press & 4) app.hero_btn_latch |= HERO_IN_PIECE;
+    if (press & 4) app.hero_btn_latch |= HERO_IN_SWITCH;
     app.hero_touch_btn = (uint8_t)(x & 7);
     return;
   }
@@ -1317,7 +1323,7 @@ EMSCRIPTEN_KEEPALIVE void kaw_web_hero_pointer(int x, int y, int state) {
   if (state == 3) { app.hero_ptr_right = false; app.hero_ptr_leave = true; }   /* (off after the next step) */
   if (state == 4) app.hero_ptr_right = app.hero_ptr_rclicked = true;
   if (state == 5) app.hero_ptr_right = false;
-  if (state == 6) app.hero_btn_latch |= HERO_IN_PIECE;   /* (the middle button: the builder's other piece) */
+  if (state == 6) app.hero_btn_latch |= HERO_IN_SWITCH;   /* (the middle button: the builder's other piece, a mage's next power) */
 }
 /* the game to run, before starting: 0 the enhanced game, 1 faithful, 2 hero mode */
 EMSCRIPTEN_KEEPALIVE void kaw_web_set_mode(int m) { if (!app.running && !app.hero) { app.faithful = m == 1; app.hero_mode = m == 2; } }

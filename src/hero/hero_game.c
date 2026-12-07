@@ -27,6 +27,14 @@ enum {
   EMBERS = 32, EMBER_STEPS = 40,
   SHAKE_STEPS = 12,
   SQUASH_STEPS = 9,
+  SPARKS = 24, SPARK_FRAME_STEPS = 5,
+  BOLTS = 4, BOLT_STEPS = 12,
+};
+/* the dark mage's fire (a single sprite, OAM attributes: the original's
+ * template's tile and attribute words; his lightning's tiles are loaded
+ * only when he casts it, so not in the capture: it's drawn as lines) */
+enum {
+  FIREBALL_SPRITE = 0x2A00 | 0x011C,   /* 8 x 8: the dark mage's shot (template 13B8) and fire (0744) */
 };
 typedef struct {
   bool was_ground, was_climb, seen;
@@ -35,7 +43,7 @@ typedef struct {
   uint8_t head;                /* the trail: a ring of where he was */
   struct { int16_t x, y; uint8_t air, facing; } at[TRAIL];
 } HeroFx;
-typedef struct { int16_t x, y; uint8_t t, on; } HeroPuff;
+typedef struct { int16_t x, y; uint8_t t, on, dark, pad; } HeroPuff;   /* dark: a hex's (purple) */
 typedef struct { int32_t x, y, vx, vy; uint8_t t, on; } HeroEmber;   /* 1/256 px */
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -98,10 +106,12 @@ struct HeroGame {
   HeroAssets *as;
   HeroSettings set;
   HeroSim sim;
-  HeroDraw draws[HERO_ACTORS * (1 + GHOSTS) + HERO_SHOTS + 2 * PUFFS + EMBERS + HERO_ROLES];
+  HeroDraw draws[HERO_ACTORS * (1 + GHOSTS) + HERO_SHOTS * 3 + 2 * PUFFS + EMBERS + HERO_ROLES + SPARKS + HERO_FIRES];
   HeroFx fx[HERO_ACTORS];
   HeroPuff puff[PUFFS];
   HeroEmber ember[EMBERS];
+  HeroPuff spark[SPARKS];
+  struct { int16_t x, y; uint8_t t, on; } bolt[BOLTS];
   uint32_t fx_rng;
   int shake;                          /* steps left of a burst's shake */
   bool sound;
@@ -164,7 +174,15 @@ static void play_events(HeroGame *g) {
 
 static void puff_at(HeroGame *g, int x, int y, int t) {
   for (int k = 0; k < PUFFS; k++)
-    if (!g->puff[k].on) { g->puff[k] = (HeroPuff){ (int16_t)x, (int16_t)y, (uint8_t)t, 1 }; return; }
+    if (!g->puff[k].on) { g->puff[k] = (HeroPuff){ (int16_t)x, (int16_t)y, (uint8_t)t, 1, 0, 0 }; return; }
+}
+static void dark_puff_at(HeroGame *g, int x, int y, int t) {
+  for (int k = 0; k < PUFFS; k++)
+    if (!g->puff[k].on) { g->puff[k] = (HeroPuff){ (int16_t)x, (int16_t)y, (uint8_t)t, 1, 1, 0 }; return; }
+}
+static void spark_at(HeroGame *g, int x, int y, int t) {
+  for (int k = 0; k < SPARKS; k++)
+    if (!g->spark[k].on) { g->spark[k] = (HeroPuff){ (int16_t)x, (int16_t)y, (uint8_t)t, 1, 0, 0 }; return; }
 }
 static uint32_t fx_rnd(HeroGame *g) {
   uint32_t x = g->fx_rng ? g->fx_rng : 0x9E3779B9u;
@@ -195,8 +213,27 @@ static void events_fx(HeroGame *g) {
       for (int k = 0; k < 4; k++) puff_at(g, e->x + (k & 1 ? 6 : -6) * (k / 2 + 1) / 2, e->y + 4 - k * 4, 0);
       for (int k = 0; k < 10; k++) ember_at(g, e->x, e->y, 4 * HERO_FIX);
       g->shake = SHAKE_STEPS;
+    } else if (e->fx == HERO_FX_SPARKLE) {
+      spark_at(g, e->x - 7, e->y - 10, 0); spark_at(g, e->x + 3, e->y - 4, 3); spark_at(g, e->x - 3, e->y + 2, 6);
+    } else if (e->fx == HERO_FX_BLINK) {
+      puff_at(g, e->x, e->y + 10, 0); puff_at(g, e->x, e->y + 2, 1); puff_at(g, e->x, e->y - 6, 2);
+    } else if (e->fx == HERO_FX_HEX) {
+      dark_puff_at(g, e->x, e->y + 8, 0); dark_puff_at(g, e->x, e->y - 2, 2);
+    } else if (e->fx == HERO_FX_BLAST) {
+      puff_at(g, e->x, e->y + 4, 1);
+      for (int k = 0; k < (e->sound ? 6 : 2); k++) ember_at(g, e->x, e->y, 3 * HERO_FIX);
+    } else if (e->fx == HERO_FX_BOLT) {
+      for (int k = 0; k < BOLTS; k++)
+        if (!g->bolt[k].on) { g->bolt[k].x = e->x; g->bolt[k].y = e->y; g->bolt[k].t = 0; g->bolt[k].on = 1; break; }
+      puff_at(g, e->x, e->y - 2, 0);
+      for (int k = 0; k < 6; k++) ember_at(g, e->x, e->y - 2, 3 * HERO_FIX);
+      g->shake = SHAKE_STEPS / 2;
     }
   }
+  for (int k = 0; k < SPARKS; k++)
+    if (g->spark[k].on && ++g->spark[k].t >= (g->as->sparkle.frames ? g->as->sparkle.frames : 1) * SPARK_FRAME_STEPS + 6) g->spark[k].on = 0;
+  for (int k = 0; k < BOLTS; k++)
+    if (g->bolt[k].on && ++g->bolt[k].t >= BOLT_STEPS) g->bolt[k].on = 0;
   for (int k = 0; k < EMBERS; k++) {
     HeroEmber *m = &g->ember[k];
     if (!m->on) continue;
@@ -218,7 +255,7 @@ static void fx_step(HeroGame *g) {
     if (f->seen) {
       if (f->was_ground && !a->on_ground && a->jumping && a->vy < 0) {
         for (int k = 0; k < PUFFS; k++)
-          if (!g->puff[k].on) { g->puff[k] = (HeroPuff){ (int16_t)hero_mid_x(a), (int16_t)((a->y >> 8) + 16), 0, 1 }; break; }
+          if (!g->puff[k].on) { g->puff[k] = (HeroPuff){ (int16_t)hero_mid_x(a), (int16_t)((a->y >> 8) + 16), 0, 1, 0, 0 }; break; }
       }
       if (!f->was_ground && !f->was_climb && ground && !climb && f->last_vy > 2 * HERO_FIX) {
         int k = (f->last_vy - 2 * HERO_FIX) * 256 / (4 * HERO_FIX);
@@ -286,6 +323,9 @@ static void actor_draw(HeroGame *g, const HeroActor *a, HeroDraw *d) {
   } else if (a->action == HERO_ACT_DRAW && g->as->archer_draw.frames) {
     int n = g->as->archer_draw.frames, f = a->action_time * n / 16;    /* (the bow up in 16 steps, then held) */
     d->list = &g->as->archer_draw; d->frame = (uint16_t)(f < n ? f : n - 1);
+  } else if (a->action == HERO_ACT_CAST && g->as->class_action.frames) {   /* (his arms up, the spell) */
+    int n = g->as->class_action.frames, f = a->action_time * n / HERO_CAST_STEPS;
+    d->list = &g->as->class_action; d->frame = (uint16_t)(f < n ? f : n - 1);
   } else if ((a->action == HERO_ACT_BUILD || a->action == HERO_ACT_HAMMER) && g->as->class_action.frames) {
     int n = g->as->class_action.frames, step = a->action == HERO_ACT_HAMMER ? 4 : 3;   /* (his hammer swinging) */
     d->list = &g->as->class_action; d->frame = (uint16_t)((a->action_time / step) % n);
@@ -302,6 +342,12 @@ static void actor_draw(HeroGame *g, const HeroActor *a, HeroDraw *d) {
     d->anim = HERO_ANIM_CLIMB; d->frame = (uint16_t)(a->anim_frame % climb->frames);
   } else if (!a->on_ground) {
     d->frame = 0;                      /* in the air: standing (the trail and the landing's squash show the jump) */
+  }
+  /* the mages' spells on him: hexed purple, warded blue, rallied gold (pulsing) */
+  if (!a->dead && (a->hex || a->ward || a->rally)) {
+    int pulse = (int)((g->sim.step / 3) % 8), k = 70 + (pulse < 4 ? pulse : 8 - pulse) * 14;
+    d->tint = a->hex ? 0xA040F0 : a->ward ? 0x50A0FF : 0xFFD040;
+    d->tint_k = (uint16_t)(a->hex ? k + 30 : k);
   }
   /* the landing's squash: flattened and a little wider, then back, a little past */
   const HeroFx *f = &g->fx[a - g->sim.actor];
@@ -344,6 +390,7 @@ static int puff_draw(HeroGame *g, const HeroPuff *p, HeroDraw *d) {
   int out = p->t / 3, up = p->t / 6;
   for (int side = 0; side < 2; side++) {
     memset(&d[side], 0, sizeof d[side]);
+    if (p->dark) { d[side].tint = 0x8030C0; d[side].tint_k = 150; }
     d[side].x = side ? p->x + 1 + out : p->x - 9 - out;
     d[side].y = p->y - 7 - up;
     d[side].page = HERO_KING;
@@ -384,12 +431,59 @@ static void shot_draw(HeroGame *g, const HeroShot *sh, HeroDraw *d) {
     d->obj_attr = 0x2600;
     return;
   }
+  if (sh->kind == HERO_SHOT_FIREBALL) {   /* (flickering: flipped every 3 steps) */
+    d->x = (sh->x >> 8) - 4;
+    d->y = (sh->y >> 8) - 4;
+    d->page = HERO_KING;
+    d->single = true;
+    d->sprite = (uint16_t)(FIREBALL_SPRITE | (sh->vx > 0 ? 0x4000 : 0) | ((sh->life / 3) & 1 ? 0x8000 : 0));
+    return;
+  }
+  if (sh->kind == HERO_SHOT_FIRE) {    /* an ember falling */
+    d->x = (sh->x >> 8) - 4;
+    d->y = (sh->y >> 8) - 4;
+    d->page = HERO_KING; d->list = &g->as->ember; d->obj_attr = 0x2600;
+    d->frame = (uint16_t)(sh->life / 4 % (g->as->ember.frames ? g->as->ember.frames : 1));
+    return;
+  }
+  if (sh->kind == HERO_SHOT_BOLT || sh->kind == HERO_SHOT_CLOUD) return;   /* (shots_extra) */
   d->x = (sh->x >> 8) - 4;
   d->y = (sh->y >> 8) - 4;
   d->page = HERO_ROLE_ARCHER;
   d->team = sh->team;
   d->single = true;
   d->sprite = arrow_sprite(sh->vx, sh->vy);
+}
+
+/* lightning about to strike: sparkles on the ground; the ember cloud: dark
+ * puffs, rolling. Returns the draws used. */
+static int shot_extra(HeroGame *g, const HeroShot *sh, HeroDraw *d) {
+  int x = sh->x >> 8, y = sh->y >> 8;
+  if (sh->kind == HERO_SHOT_BOLT && g->as->sparkle.frames) {
+    for (int k = 0; k < 2; k++) {
+      memset(&d[k], 0, sizeof d[k]);
+      d[k].x = x - 8 + (k ? 4 : -4); d[k].y = y - 16 - (k ? 0 : 5);
+      d[k].page = HERO_KING; d[k].list = &g->as->sparkle; d[k].obj_attr = 0x2600;
+      d[k].frame = (uint16_t)((sh->life / 4 + k) % g->as->sparkle.frames);
+      d[k].facing_right = (uint8_t)k;
+    }
+    return 2;
+  }
+  if (sh->kind == HERO_SHOT_CLOUD && g->as->puff.frames) {
+    int n = g->as->puff.frames;
+    for (int k = 0; k < 3; k++) {
+      int t = (sh->life + k * 7) / 6;
+      memset(&d[k], 0, sizeof d[k]);
+      d[k].x = x - 4 + (k - 1) * 12 + (t % 2); d[k].y = y - 8 + (k == 1 ? -4 : 0);
+      d[k].page = HERO_KING; d[k].list = &g->as->puff; d[k].obj_attr = 0x2400;
+      d[k].frame = (uint16_t)(n - 1 - (t % 2));   /* (the big puffs, swelling) */
+      d[k].facing_right = (uint8_t)(k & 1);
+      d[k].scale_x = d[k].scale_y = 512;
+      d[k].tint = 0x382028; d[k].tint_k = 110;
+    }
+    return 3;
+  }
+  return 0;
 }
 
 /* ---- overlays: drawn over the view ---- */
@@ -434,6 +528,36 @@ static void slash_arc(uint32_t *fb, int w, int h, int stride, const HeroActor *a
   }
 }
 
+/* lightning: a jagged white line with a blue glow from above the view to
+ * the ground, flickering, fading in its second half */
+static void bolt_lines(HeroGame *g, uint32_t *fb, int w, int h, int stride, int camx, int camy) {
+  for (int k = 0; k < BOLTS; k++) {
+    if (!g->bolt[k].on) continue;
+    int t = g->bolt[k].t, fade = t < BOLT_STEPS / 2 ? 256 : 256 - (t - BOLT_STEPS / 2) * 256 / (BOLT_STEPS / 2 + 1);
+    if ((t & 3) == 2) fade /= 2;                       /* (a flicker) */
+    uint32_t seed = (uint32_t)(g->bolt[k].x * 31 + (t / 3) * 977 + k * 7);
+    int x = g->bolt[k].x - camx, y = g->bolt[k].y - camy;
+    while (y > -16) {
+      seed = seed * 1103515245u + 12345u;
+      int nx = g->bolt[k].x - camx + (int)((seed >> 16) % 13) - 6, ny = y - 10 - (int)((seed >> 24) % 6);
+      int steps = abs(ny - y);
+      for (int i = 0; i <= steps; i++) {
+        int px = x + (nx - x) * i / (steps ? steps : 1), py = y - i;
+        if (py < 0 || py >= h) continue;
+        for (int dx = -3; dx <= 3; dx++) {
+          int qx = px + dx;
+          if (qx < 0 || qx >= w) continue;
+          int a = (abs(dx) <= 0 ? 256 : abs(dx) == 1 ? 200 : abs(dx) == 2 ? 110 : 50) * fade / 256;
+          uint32_t c = abs(dx) <= 0 ? 0xFFFFFF : abs(dx) == 1 ? 0xE0F0FF : 0x80B0FF, o = fb[py * stride + qx];
+          fb[py * stride + qx] = ((((c >> 16 & 255) * a + (o >> 16 & 255) * (256 - a)) >> 8) << 16) |
+                                 ((((c >> 8 & 255) * a + (o >> 8 & 255) * (256 - a)) >> 8) << 8) | (((c & 255) * a + (o & 255) * (256 - a)) >> 8);
+        }
+      }
+      x = nx; y = ny;
+    }
+  }
+}
+
 static void health_bars(HeroGame *g, uint32_t *fb, int w, int h, int stride, int camx, int camy) {
   const HeroSim *s = &g->sim;
   int mine = s->actor[0].team;
@@ -449,7 +573,26 @@ static void health_bars(HeroGame *g, uint32_t *fb, int w, int h, int stride, int
 static const char *const ROLE_NAMES[HERO_ROLES] = {
   "Barrel man", "Builder", "Knight", "Archer", "Shield man", "White mage", "Dark mage",
 };
-static const char *const SECONDARY_NAMES[HERO_ROLES] = { "Keg", "Hammer", "Lunge", "Volley", "Bash", "", "" };
+static const char *const SECONDARY_NAMES[HERO_ROLES] = { "Keg", "Hammer", "Lunge", "Volley", "Bash", "Heal", "Fire" };   /* (the mages: their primary, which waits too) */
+static const char *const POWER_NAMES[2][HERO_POWERS] = { { "Blink", "Ward", "Rally" }, { "Lightning", "Embers", "Hex" } };
+static bool mage_role(int role) { return role == HERO_ROLE_WHITE || role == HERO_ROLE_DARK; }
+
+/* where the local mage's spell goes: a small ring (while casting, where it's going) */
+static void spell_marker(HeroGame *g, uint32_t *fb, int w, int h, int stride, int camx, int camy) {
+  const HeroSim *s = &g->sim;
+  const HeroActor *me = &s->actor[0];
+  if (me->kind != HERO_ACTOR_HERO || me->dead || me->wheel || s->winner || !mage_role(me->role)) return;
+  int x, y;
+  if (me->action == HERO_ACT_CAST) { x = me->cast_x; y = me->cast_y; }
+  else hero_spell_target(me, &x, &y);
+  x -= camx; y -= camy;
+  uint32_t c = me->role == HERO_ROLE_WHITE ? 0xA0D8FF : 0xFFA040;
+  for (int k = 0; k < 24; k++) {
+    double an = k * 6.2832 / 24 + s->step * 0.05;
+    if (k % 6 < 4) put_px(fb, w, h, stride, x + (int)lround(cos(an) * 5), y + (int)lround(sin(an) * 5), c);
+  }
+  put_px(fb, w, h, stride, x, y, 0xFFFFFF);
+}
 
 /* the local builder's piece (the barrel man's barrel) where it would go:
  * its tiles faint, green where it can go, red where it can't; while
@@ -560,6 +703,23 @@ static void hud(HeroGame *g, uint32_t *fb, int w, int h, int stride) {
       bar(fb, w, h, stride, x, h - 11 * sc, 40 * sc, 2 * sc, me->cool2 ? COOL_MAX - (me->cool2 > COOL_MAX ? COOL_MAX : me->cool2) : COOL_MAX, COOL_MAX,
           me->cool2 ? 0x807050 : 0xF8D040, false);
     }
+    if (mage_role(me->role)) {          /* the power chosen, its wait, and the three (1 2 3: the keys) */
+      int x = pad + 72 * sc, nw = pad + hero_text_width(gfx, ROLE_NAMES[me->role % HERO_ROLES], sc) + 8 * sc;
+      if (x < nw) x = nw;
+      int sw = hero_text_width(gfx, SECONDARY_NAMES[me->role % HERO_ROLES], sc);
+      x += (sw > 40 * sc ? sw : 40 * sc) + 8 * sc;   /* (after the primary's bar) */
+      int p = me->power % HERO_POWERS, max = hero_power_cool(me->role, p);
+      const char *t = POWER_NAMES[me->role == HERO_ROLE_DARK][p];
+      int tw = hero_text_width(gfx, t, sc);
+      hero_text_draw(gfx, fb, w, h, stride, x, h - 22 * sc, t, sc, me->pcool[p] ? HERO_TEXT_DIM : HERO_TEXT_GOLD);
+      bar(fb, w, h, stride, x, h - 11 * sc, tw > 40 * sc ? tw : 40 * sc, 2 * sc, max - me->pcool[p], max, me->pcool[p] ? 0x807050 : 0xF8D040, false);
+      x += (tw > 40 * sc ? tw : 40 * sc) + 8 * sc;
+      for (int k = 0; k < HERO_POWERS; k++) {
+        char d[2] = { (char)('1' + k), 0 };
+        hero_text_draw(gfx, fb, w, h, stride, x, h - 22 * sc, d, sc, me->pcool[k] ? HERO_TEXT_DIM : k == p ? HERO_TEXT_GOLD : HERO_TEXT_NORMAL);
+        x += hero_text_width(gfx, d, sc) + 3 * sc;
+      }
+    }
     if (me->role == HERO_ROLE_BUILDER || me->role == HERO_ROLE_BARREL) {   /* his piece and how many / his barrels */
       char t[32];
       if (me->role == HERO_ROLE_BUILDER) {
@@ -606,8 +766,28 @@ void hero_game_render_at(HeroGame *g, uint32_t *fb, int w, int h, int stride, in
   for (int i = 0; i < HERO_ACTORS; i++) n += trail_draw(g, i, &g->draws[n]);   /* (the trails behind everything) */
   for (int k = 0; k < PUFFS; k++)
     if (g->puff[k].on && g->as->puff.frames) n += puff_draw(g, &g->puff[k], &g->draws[n]);
+  for (int f = 0; f < HERO_FIRES; f++)          /* tiles on fire: the fire sprite, flickering */
+    if (s->fire[f].on) {
+      HeroDraw *d = &g->draws[n++];
+      memset(d, 0, sizeof *d);
+      d->x = s->fire[f].col * 8; d->y = s->fire[f].row * 8 - 2 - (int)((s->fire[f].time / 6 + f) % 3);
+      d->page = HERO_KING; d->single = true;
+      d->sprite = (uint16_t)(FIREBALL_SPRITE | (((s->fire[f].time + f * 3) / 4) & 1 ? 0x4000 : 0));
+      d->alpha = (uint8_t)(s->fire[f].time < 16 ? 80 + s->fire[f].time * 8 : 210);
+    }
   for (int i = 0; i < HERO_SHOTS; i++)           /* (arrows behind the characters) */
-    if (s->shot[i].kind) shot_draw(g, &s->shot[i], &g->draws[n++]);
+    if (s->shot[i].kind) {
+      if (s->shot[i].kind == HERO_SHOT_BOLT || s->shot[i].kind == HERO_SHOT_CLOUD) n += shot_extra(g, &s->shot[i], &g->draws[n]);
+      else shot_draw(g, &s->shot[i], &g->draws[n++]);
+    }
+  for (int k = 0; k < SPARKS; k++)
+    if (g->spark[k].on && g->as->sparkle.frames && g->spark[k].t >= 6) {
+      HeroDraw *d = &g->draws[n++];
+      memset(d, 0, sizeof *d);
+      d->x = g->spark[k].x; d->y = g->spark[k].y - (g->spark[k].t - 6) / 3;
+      d->page = HERO_KING; d->list = &g->as->sparkle; d->obj_attr = 0x2600;
+      d->frame = (uint16_t)((g->spark[k].t - 6) / SPARK_FRAME_STEPS % g->as->sparkle.frames);
+    }
   for (int k = 0; k < EMBERS; k++)
     if (g->ember[k].on && g->as->ember.frames) {
       HeroDraw *d = &g->draws[n++];
@@ -624,6 +804,8 @@ void hero_game_render_at(HeroGame *g, uint32_t *fb, int w, int h, int stride, in
   hero_gfx_render(g->as->gfx, fb, w, h, stride, camx, camy, &s->map[0][0], g->draws, n);
   ghost(g, fb, w, h, stride, camx, camy);
   for (int i = 0; i < HERO_ACTORS; i++) slash_arc(fb, w, h, stride, &s->actor[i], camx, camy);
+  bolt_lines(g, fb, w, h, stride, camx, camy);
+  spell_marker(g, fb, w, h, stride, camx, camy);
   health_bars(g, fb, w, h, stride, camx, camy);
   role_wheel(g, fb, w, h, stride, camx, camy);
 }

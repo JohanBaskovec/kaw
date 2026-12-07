@@ -427,8 +427,16 @@ typedef struct {
   int alpha;                 /* 0 or 256: opaque */
   int kx, ky;                /* 1/256 */
   int pivx, pivy;            /* screen px */
+  uint32_t tint;             /* a colour mixed in, tint_k out of 256 of it */
+  int tint_k;
 } Xform;
-static const Xform PLAIN = { 0, 256, 256, 0, 0 };
+static const Xform PLAIN = { 0, 256, 256, 0, 0, 0, 0 };
+
+static inline uint32_t mix(uint32_t c, uint32_t t, int k) {
+  uint32_t rb = ((c & 0xFF00FF) * (uint32_t)(256 - k) + (t & 0xFF00FF) * (uint32_t)k) >> 8;
+  uint32_t g = ((c & 0x00FF00) * (uint32_t)(256 - k) + (t & 0x00FF00) * (uint32_t)k) >> 8;
+  return (rb & 0xFF00FF) | (g & 0x00FF00);
+}
 
 static inline void put(View *v, int xx, int yy, uint32_t c, int alpha) {
   uint32_t *d = &v->fb[(size_t)yy * (size_t)v->stride + (size_t)xx];
@@ -467,26 +475,26 @@ static void draw_sprite_x(View *v, const uint16_t *page, int sx, int sy, uint16_
       int t = (tile & 0x100) | ((((tile >> 4) + (py >> 3)) & 0xF) << 4) | ((tile + (px >> 3)) & 0xF);
       uint32_t base = (t & 0x100 ? name_sel : 0) + (uint32_t)(t & 0xFF) * 16;
       int ci = pix4(page, base & (SPR_WORDS - 1), px & 7, py & 7);
-      if (ci) put(v, xx, yy, colors[pal + ci], xf->alpha);
+      if (ci) put(v, xx, yy, xf->tint_k ? mix(colors[pal + ci], xf->tint, xf->tint_k) : colors[pal + ci], xf->alpha);
     }
   }
-}
-static void draw_sprite(View *v, const uint16_t *page, int sx, int sy, uint16_t attr, int large, const uint32_t *colors) {
-  draw_sprite_x(v, page, sx, sy, attr, large, colors, &PLAIN);
 }
 
 static void draw_sprites(View *v, const HeroDraw *d, int n, int prio) {
   HeroGfx *g = v->g;
   for (int i = 0; i < n; i++) {
     if (d[i].single) {
-      if (((d[i].sprite >> 12) & 3) == prio)
-        draw_sprite(v, g->page[d[i].page], d[i].x - v->camx, d[i].y - v->camy - 1, d[i].sprite, d[i].single_large, g->color[d[i].team & 1]);
+      if (((d[i].sprite >> 12) & 3) == prio) {
+        Xform xf = PLAIN;
+        xf.alpha = d[i].alpha; xf.tint = d[i].tint; xf.tint_k = d[i].tint_k;
+        draw_sprite_x(v, g->page[d[i].page], d[i].x - v->camx, d[i].y - v->camy - 1, d[i].sprite, d[i].single_large, g->color[d[i].team & 1], &xf);
+      }
       continue;
     }
     const HeroAnim *a = d[i].list ? d[i].list : &g->anim[d[i].page][d[i].anim];
     if (!a->frames) continue;
     Xform xf = { d[i].alpha, d[i].scale_x ? d[i].scale_x : 256, d[i].scale_y ? d[i].scale_y : 256,
-                 d[i].x + 8 - v->camx, d[i].y + 16 - v->camy - 1 };
+                 d[i].x + 8 - v->camx, d[i].y + 16 - v->camy - 1, d[i].tint, d[i].tint_k };
     const HeroFrame *f = &a->frame[d[i].facing_right ? 1 : 0][d[i].frame % a->frames];
     uint16_t obj_attr = (uint16_t)(d[i].obj_attr | (d[i].facing_right ? 0x4000 : 0));
     for (int k = 0; k < f->count; k++) {

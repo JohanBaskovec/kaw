@@ -71,6 +71,8 @@ typedef struct {
   uint16_t sprite;
   uint8_t alpha;             /* 0: opaque; else its opacity out of 256 (trails) */
   uint16_t scale_x, scale_y; /* 0: none; else 1/256 (256 = as is), around the feet's middle (x + 8, y + 16) */
+  uint32_t tint;             /* a colour (0xRRGGBB) mixed in, tint_k out of 256 of it (0: none): a mage's spell on him */
+  uint16_t tint_k;
 } HeroDraw;
 
 typedef struct HeroGfx HeroGfx;

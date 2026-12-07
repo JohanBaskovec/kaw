@@ -1,6 +1,6 @@
 # New game modes
 
-**Status: design approved (December 2026); phases 1 (graphics and renderer), 2 (the mode's shell) and 3 (movement) built, phase 4 (combat and rules) built, phase 5 (the other roles) under way: the shield man, the builder and the barrel man built. Hero mode is a game of its own, chosen before starting (the web page's third choice, `--hero` on desktop), with its own set-up screen; the knight runs, jumps, walks slopes, lands on planks and climbs ladders across a map of hills, a valley and a walkway between both teams' tents, aims with the mouse and slashes, or attacks with gestures on a gamepad's right stick or a touch stick (a circle slashes, a pull let go lunges); heroes die and come back at their tents, the kings fight back, and killing the other king wins; at the tent or while dead a wheel picks the role: the archer draws and shoots arcing arrows and fires volleys, the knight lunges; the shield man kneels behind his shield (blocking arrows and blows from that side, a step for teammates) and bashes; the builder builds wall blocks and ladders from the level's own tiles (a ghost shows where) and knocks them down with his hammer; the barrel man puts down, stacks and picks up barrels and throws lit kegs that burst. Next: the mages (phase 5).**
+**Status: design approved (December 2026); phases 1 (graphics and renderer), 2 (the mode's shell) and 3 (movement) built, phase 4 (combat and rules) built, phase 5 (the other roles) built: the shield man, the builder, the barrel man and both mages. Hero mode is a game of its own, chosen before starting (the web page's third choice, `--hero` on desktop), with its own set-up screen; the knight runs, jumps, walks slopes, lands on planks and climbs ladders across a map of hills, a valley and a walkway between both teams' tents, aims with the mouse and slashes, or attacks with gestures on a gamepad's right stick or a touch stick (a circle slashes, a pull let go lunges); heroes die and come back at their tents, the kings fight back, and killing the other king wins; at the tent or while dead a wheel picks the role: the archer draws and shoots arcing arrows and fires volleys, the knight lunges; the shield man kneels behind his shield (blocking arrows and blows from that side, a step for teammates) and bashes; the builder builds wall blocks and ladders from the level's own tiles (a ghost shows where) and knocks them down with his hammer; the barrel man puts down, stacks and picks up barrels and throws lit kegs that burst; the white mage heals, blinks, wards and rallies; the dark mage throws fireballs, calls lightning and ember clouds, and hexes, and his fire burns ladders and barrels away. Next: AI players (phase 6).**
 
 Three modes are planned. They are opt-in layers on top of the game, and
 faithful mode stays as it is (CLAUDE.md, rule 5):
@@ -557,6 +557,57 @@ Why:
   stacks and picks up barrels; and bursts a keg by a barrel and a red hero
   (the barrel breaks, he's hurt).
 
+### Built so far (phase 5, third part: the mages and fire)
+
+- **Casting**: a mage casts for 16 steps, standing, with his class's action
+  animation (his arms up); the spell happens at the 8th. Spells go to the
+  aimed point within 96 px of his middle (with the mouse: the pointer; a
+  stick: as far as it's pushed; without an aim, 40 px ahead); a small ring
+  shows the local mage where. The attack button is his **primary** (the
+  white mage's heal, the dark mage's fireball); the second button casts
+  the **power chosen**: Q, the middle mouse button, a gamepad's shoulder
+  button or the touch screen's **Power** button chooses the next; keys
+  1, 2, 3 cast each at once. Each power waits its own time; the HUD shows
+  the primary's wait, the power chosen with its wait, and 1 2 3 (dim
+  while waiting).
+- **The white mage**: **heal**, 25 to his team within 48 px (himself, the
+  king too), sparkles (parts `12DA`), every 1.5 s. **Blink** to the ground
+  under the point, if his body fits there, a puff where he leaves and
+  where he lands, 6 s. **Ward**: the ally nearest the point within 24 px
+  (else himself) takes half damage for 5 s, tinted blue; 10 s. **Rally**:
+  his team's heroes within 48 px deal half as much again for 5 s (blows,
+  and the arrows, kegs and spells they start meanwhile), tinted gold; 15 s.
+- **The dark mage**: the **fireball** (the original's shot and fire
+  sprite, tile `11C`, 8 × 8; `$1C`) flies straight at 4 px a step: 18 to the
+  one it hits, 8 to the others within 16 px, a shield turned to it stops
+  it; every second. **Lightning**: the ground under the point sparkles for
+  half a second, then a bolt strikes (`$08`): 45 to the other team in the
+  column above it (10 px each side), the view shaking; 8 s. Its tiles are
+  loaded only when the original casts it, so they aren't in the capture:
+  the bolt is drawn as a jagged white line with a blue glow. **Ember
+  cloud**: dark puffs 56 px over the ground there, dropping five embers
+  (parts `0E75`) over 3 s, 8 each to whoever they fall on; 12 s. **Hex**:
+  the enemy hero nearest the point within 24 px (none: no cast, no wait)
+  is slowed to about half and can't act for 3 s, tinted purple; 10 s.
+- **Fire**: the fireball, the blast, the lightning's strike and the embers
+  set alight what burns: the map's wooden tiles (attribute `$0800`: level
+  2's two ladders) and the builders' ladders and barrels. A tile burns
+  for 1.5 s (the fire sprite flickering on it), sets its four neighbours
+  alight at half that, then burns away (a piece goes; a map tile becomes
+  air), so a whole ladder goes up in a few seconds and can't be climbed
+  after. Burning tiles hurt no one (friendly fire is off; it would hurt
+  both teams alike).
+- **The right stick**: as the builder's: held, it aims; let go, the
+  primary there; a circle, the power chosen.
+- **Tests**: `kaw-hero play` takes keys 1 2 3 and prints the spells'
+  effects (sparkle, blink, bolt, blast, hex), ward, rally and hex on the
+  heroes it prints, and the fires burning at the end. `tests/regress.sh`
+  has a red knight hit the white mage (he heals; warded, the next blow is
+  halved), a rallied teammate hit harder, a blink; the dark mage's
+  fireball, lightning, hex (the knight then runs slowly) and embers on a
+  red knight; a fireball burning the ladder, which can't then be climbed
+  (the same run without it climbs); and the stick casting.
+
 
 ## Rules
 
@@ -589,8 +640,8 @@ playing.
 | **Builder** | medium | **Build** the chosen piece at the aimed spot, within reach (about 4 tiles): a **wall block** (16 × 16, the level's own solid tiles) or a **ladder** section (the game's ladder, 16 × 24, climbable). Takes a moment to build. Each builder has a limit (12 pieces); past it, his oldest piece crumbles. Q, the middle mouse button, a shoulder button or the touch Piece button switches piece, and a ghost shows where it goes (as for the builders' ghosts now, `docs/MOUSE.md`). (Built.) | **Hammer** (built): knocks down a wall, ladder or barrel, enemy or own. A weak hit against characters. |
 | **Barrel man** | medium | **Put down a barrel** at the aimed cell next to him: the builders' barrel tile, solid. Barrels stack, can be stood on and climbed, and block arrows. He carries up to **3**, shown in the HUD, and refills at his tent. (Built.) His primary also **picks up** his team's barrel at the aim. | A **lit keg** (built), the original's bomb, thrown along the aim. It bursts after a fuse, hurting characters and breaking walls, ladders and barrels. |
 | **Shield man** | very high | **Shield up** (hold), facing the aimed side, with his own animation (built). It blocks every projectile and melee hit from that side. He can't walk while it's up, but teammates can stand behind him or jump on him. | **Shield bash** (built): pushes enemies in front of him back, a short stun with a cooldown. |
-| **White mage** | low | **Heal**: teammates within about 6 tiles regain health, with sparkles. | Powers (below). |
-| **Dark mage** | low | **Fireball**: flies straight along the aim and bursts into a small explosion. | Powers (below). |
+| **White mage** | low | **Heal** (built): teammates within 6 tiles regain health, with sparkles. | Powers (below, built). |
+| **Dark mage** | low | **Fireball** (built): flies straight along the aim and bursts into a small explosion. | Powers (below, built). |
 
 Builders and barrel men shape the map during the match: walls to protect
 your king, ladders and barrel stairs to get over the enemy's walls. Knights
@@ -601,9 +652,10 @@ and builders break them down again, and the dark mage burns wooden ones
 
 The original's mages hit every unit on screen, so the new powers are aimed
 or work in a small area, with cooldowns instead of limited stocks. Each
-mage has a primary power (above) plus three powers on keys 1-3 (gamepad:
-shoulder buttons and Y; touch: three buttons). All of them use the game's
-existing sprites.
+mage has a primary power (above) plus three powers on keys 1-3, the
+second button casting the one chosen (built: a gamepad's shoulder button
+and the touch screen's Power button choose; see phase 5's third part).
+They use the game's existing sprites, except the lightning bolt.
 
 **White mage (support):**
 
@@ -679,7 +731,7 @@ gamepad or a touch screen. The mode doesn't appear in faithful mode.
 | Aim and attack | mouse pointer, left button or J | right stick gestures (below), or the right trigger / west button where you aim | right stick gestures |
 | Secondary | right button, or K | right stick gestures, or the left trigger / east button | right stick gestures |
 | Back to the set-up screen | Esc | Back | Back button |
-| Powers / pieces | 1 2 3, mouse wheel | shoulders, Y | buttons |
+| Powers / pieces | 1 2 3 cast; Q or the middle button chooses | shoulders choose | Power / Piece button chooses |
 | Role wheel (at the tent, or while dead) | E | X (north button) | Role button |
 
 **Right stick gestures** (gamepad and touch): a quick circle slashes (the
@@ -812,8 +864,8 @@ phases 3, 4 and 5.
    - Health, damage, death and respawn.
    - The kings, winning, the role wheel and the HUD.
    - The knight's slash and the archer.
-5. **The other roles.** Builder, barrel man (with the keg), shield man
-   (built), both mages and their powers. Burning tiles.
+5. **The other roles** (built). Builder, barrel man (with the keg), shield
+   man, both mages and their powers. Burning tiles.
 6. **AI.** The movement graph with jumps, behaviours, filling teams up to
    8.
 7. **Touch controls and the web.**
