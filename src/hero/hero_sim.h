@@ -28,6 +28,8 @@ typedef enum {
   HERO_ACT_SLASH,                      /* the knight's (and the kings') swing */
   HERO_ACT_DRAW,                       /* the archer drawing his bow (held) */
   HERO_ACT_LUNGE,                      /* the knight's dash along the aim, ending in a stab */
+  HERO_ACT_SHIELD,                     /* the shield man kneeling behind his shield (held) */
+  HERO_ACT_BASH,                       /* the shield man's push forward */
 } HeroAction;
 
 typedef struct {
@@ -74,6 +76,8 @@ enum {
   HERO_SOUND_ARROW = 0x98,             /* an archer shoots (0E:8E43) */
   HERO_RESPAWN_STEPS = 5 * HERO_STEP_RATE,
   HERO_ROLE_ARCHER = 3,
+  HERO_ROLE_SHIELD = 4,
+  HERO_SHIELD_UP = 4,                  /* steps of raising before the shield blocks */
   HERO_SLASH_STEPS = 18, HERO_SLASH_HIT = 6,   /* (the view draws the swing by them) */
   HERO_DRAW_FULL = 40,                 /* steps of drawing for a full shot */
   HERO_TENT_REACH = 40,                /* px from his tent's middle: the role wheel opens */

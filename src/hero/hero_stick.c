@@ -9,6 +9,8 @@
  *   lunges the other way (a slingshot);
  * - the archer: pulling draws the bow (held longer: farther, harder) aimed
  *   the other way, letting go shoots; a circle is his volley;
+ * - the shield man: the stick held one way raises his shield that way (as
+ *   long as it's held, turning with it); a circle is his bash;
  * - with the role wheel open the stick picks a role, letting go takes it.
  *
  * It turns the stick into the buttons and aim of a HeroInput, so the
@@ -49,6 +51,7 @@ void hero_stick_step(HeroStick *st, int x, int y, const HeroActor *me, HeroInput
   float mag = sqrtf((float)(x * x + y * y));
   bool archer = me && me->role == HERO_ROLE_ARCHER && !me->wheel;
   bool wheel = me && me->wheel;
+  bool shield = me && me->role == HERO_ROLE_SHIELD && !me->wheel;
   st->pulling = false;
   /* a slash asked for: its button held a few steps, until it starts */
   if (st->slash_left) {
@@ -74,6 +77,12 @@ void hero_stick_step(HeroStick *st, int x, int y, const HeroActor *me, HeroInput
     for (int i = 0; i < HERO_STICK_WINDOW; i++) sum += st->turn[i];
     if (wheel) {
       aim(in, ux, uy);                 /* (picks the role under it) */
+    } else if (shield && fabsf(sum) >= CIRCLE) {   /* the shield man's bash (from behind his shield too) */
+      memset(st->turn, 0, sizeof st->turn);
+      st->circled = true;
+      in->buttons |= HERO_IN_SPECIAL | (st->drawing ? HERO_IN_ATTACK : 0); aim(in, ux, uy);
+    } else if (st->drawing && shield) {   /* the shield up, turned with the stick */
+      in->buttons |= HERO_IN_ATTACK; aim(in, ux, uy);
     } else if (st->drawing) {          /* the archer drawing: the aim follows, whatever it turns */
       st->pulling = true;
       in->buttons |= HERO_IN_ATTACK; aim(in, -ux, -uy);
@@ -84,7 +93,8 @@ void hero_stick_step(HeroStick *st, int x, int y, const HeroActor *me, HeroInput
       else { st->slash_left = SLASH_HOLD; st->slash_x = ux; st->slash_y = uy; in->buttons |= HERO_IN_ATTACK; aim(in, ux, uy); }
     } else if (!st->circled && st->steps >= PULL_MIN && fabsf(st->total) < (st->steady ? PULL_TURN : PULL_STEADY)) {
       st->pulling = st->steady = true;              /* a pull: drawn as an arrow the other way */
-      if (archer) { st->drawing = true; in->buttons |= HERO_IN_ATTACK; aim(in, -ux, -uy); }   /* drawing */
+      if (shield) { st->pulling = false; st->drawing = true; in->buttons |= HERO_IN_ATTACK; aim(in, ux, uy); }   /* the shield up */
+      else if (archer) { st->drawing = true; in->buttons |= HERO_IN_ATTACK; aim(in, -ux, -uy); }   /* drawing */
     }
     return;
   }
@@ -92,6 +102,8 @@ void hero_stick_step(HeroStick *st, int x, int y, const HeroActor *me, HeroInput
     st->held = false;
     if (wheel) {
       if (st->steps >= 3) in->buttons |= HERO_IN_ATTACK;   /* takes the role */
+    } else if (shield) {
+      /* (the shield comes down) */
     } else if (st->drawing || (!st->circled && st->steps >= PULL_MIN && fabsf(st->total) < PULL_TURN)) {
       if (archer) aim(in, -st->ux, -st->uy);   /* the shot: the bow let go, still aimed */
       else { in->buttons |= HERO_IN_SPECIAL; aim(in, -st->ux, -st->uy); }   /* the lunge */

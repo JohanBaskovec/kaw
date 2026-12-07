@@ -52,6 +52,7 @@ typedef struct {
   int player_team;            /* the local player's team: 0 (left tent) or 1 (right tent) */
   int ai_level;               /* 0 easy, 1 normal, 2 hard */
   uint32_t seed;
+  uint32_t humans;            /* more actors driven by inputs (bit i: actor i; the local player, actor 0, always is): tests, online later */
 } HeroSettings;
 
 /* ---- the game, as a front end runs it ---- */

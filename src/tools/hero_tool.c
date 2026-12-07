@@ -147,6 +147,54 @@ int main(int argc, char **argv) {
     hero_gfx_destroy(g);
     return 0;
   }
+  if (!strcmp(argv[2], "lists") && argc >= 5) {
+    /* part lists drawn frame by frame, a row each: PAGE:LIST (hex; @ADDR:
+     * the list is the word at bank 00's ADDR), both facings */
+    static HeroCapture cap;
+    const char *why;
+    if (!hero_capture(rom, size, 2, 60, &cap, NULL, &why)) { fprintf(stderr, "capture: %s\n", why); return 1; }
+    HeroGfx *g = hero_gfx_create(rom, size, &cap);
+    if (!g) return 1;
+    size_t base = size % 1024 == 512 ? 512 : 0;
+    enum { CELL = 48 };
+    int rows = argc - 4;
+    static HeroAnim an[64];
+    static HeroDraw d[4096];
+    int n = 0, cols = 1;
+    for (int r = 0; r < rows && r < 64; r++) {
+      int page = atoi(argv[4 + r]);
+      const char *ls = strchr(argv[4 + r], ':');
+      if (!ls) continue;
+      ls++;
+      unsigned list;
+      if (*ls == '@') {
+        unsigned addr = (unsigned)strtoul(ls + 1, NULL, 16);
+        size_t off = base + (addr & 0x7FFF);
+        list = rom[off] | rom[off + 1] << 8;
+      } else list = (unsigned)strtoul(ls, NULL, 16);
+      if (!hero_gfx_load_list(g, (uint16_t)list, &an[r])) { printf("row %d: list %04X doesn't load\n", r, list); continue; }
+      printf("row %d: page %d list %04X, %d frames%s\n", r, page, list, an[r].frames, an[r].loops ? " (loops)" : "");
+      if (an[r].frames > cols) cols = an[r].frames;
+      for (int f = 0; f < an[r].frames && n < 4096; f++)
+        for (int side = 0; side < 2; side++) {
+          HeroDraw *e = &d[n++];
+          memset(e, 0, sizeof *e);
+          e->x = side * 0 + f * CELL + CELL / 2 - 8;
+          e->y = r * CELL * 2 + side * CELL + CELL / 2 - 8;
+          e->page = (uint8_t)page; e->list = &an[r]; e->frame = (uint16_t)f;
+          e->facing_right = (uint8_t)side;
+          e->obj_attr = 0x2600;
+        }
+    }
+    int w = cols * CELL, h = rows * CELL * 2;
+    uint32_t *fb = malloc((size_t)w * (size_t)h * 4);
+    for (int i = 0; i < w * h; i++) fb[i] = ((i / w) / CELL) & 1 ? 0x303848 : 0x202830;
+    hero_gfx_render_sprites(g, fb, w, h, w, 0, 0, d, n);
+    int rc = png_write_xrgb(argv[3], fb, w, h);
+    free(fb);
+    hero_gfx_destroy(g);
+    return rc ? 1 : 0;
+  }
   if (!strcmp(argv[2], "compare") && argc >= 5) {
     /* our renderer against the game's own picture of the captured frame:
      * the share of equal pixels for small offsets of the view (the game's
@@ -242,7 +290,7 @@ int main(int argc, char **argv) {
     const char *why;
     HeroAssets *as = hero_assets_load(rom, size, &why);
     if (!as) { fprintf(stderr, "map: %s\n", why); return 1; }
-    HeroSettings set = { 8, 0, 1, 1 };
+    HeroSettings set = { 8, 0, 1, 1, 0 };
     HeroGame *g = hero_game_create(as, &set);
     if (!g) return 1;
     uint32_t *fb = calloc(2048 * 512, 4);
@@ -299,14 +347,39 @@ int main(int argc, char **argv) {
      * STEP:o a quick circle: a turn in 20 steps from the right, clockwise,
      * then let go; -r STEP:- let go); prints the state's hash every 60
      * steps and at the end, with -v N the local hero every N steps, the
-     * sounds and the actions he starts, saves the last view */
+     * sounds and the actions he starts, saves the last view; -x
+     * ACTOR/STEP:KEYS and -y ACTOR/STEP:X,Y drive another actor (0-7 the
+     * local player's team, 8-15 the other) the same way, -q ACTOR prints
+     * him too with -v */
     int steps = atoi(argv[3]), w = 400, h = 224;
-    HeroSettings set = { 8, 0, 1, 1 };
+    HeroSettings set = { 8, 0, 1, 1, 0 };
     struct { int at; uint16_t b; } script[256];
     struct { int at; bool on; int16_t x, y; } aims[64];
     struct { int at; bool circle; int8_t x, y; } sticks[64];
-    int ns = 0, na = 0, nr = 0, verbose = 0;
+    int ns = 0, na = 0, nr = 0, verbose = 0, nx = 0, watch = -1;
+    struct { int who, at; bool aim; uint16_t b; int16_t x, y; } other[128];
     for (int i = 5; i + 1 < argc; i += 2) {
+      if ((!strcmp(argv[i], "-x") || !strcmp(argv[i], "-y")) && nx < 128) {
+        const char *sl = strchr(argv[i + 1], '/'), *c = strchr(argv[i + 1], ':');
+        if (!sl || !c) continue;
+        other[nx].who = atoi(argv[i + 1]) % HERO_PLAYERS;
+        other[nx].at = atoi(sl + 1);
+        other[nx].aim = argv[i][1] == 'y';
+        other[nx].b = 0;
+        if (other[nx].aim) {
+          other[nx].x = (int16_t)atoi(c + 1);
+          const char *comma = strchr(c, ',');
+          other[nx].y = (int16_t)(comma ? atoi(comma + 1) : 0);
+        } else
+          for (const char *k = c + 1; *k; k++)
+            other[nx].b |= *k == 'W' ? HERO_IN_UP | HERO_IN_JUMP : *k == 'L' ? HERO_IN_LEFT : *k == 'R' ? HERO_IN_RIGHT : *k == 'U' ? HERO_IN_UP : *k == 'D' ? HERO_IN_DOWN :
+                           *k == 'J' ? HERO_IN_JUMP : *k == 'A' ? HERO_IN_ATTACK : *k == 'S' ? HERO_IN_SPECIAL : *k == 'E' ? HERO_IN_WHEEL :
+                           *k == 'P' ? HERO_IN_DROP : 0;
+        set.humans |= 1u << other[nx].who;
+        nx++;
+        continue;
+      }
+      if (!strcmp(argv[i], "-q")) { watch = atoi(argv[i + 1]) % HERO_PLAYERS; continue; }
       if (!strcmp(argv[i], "-w")) w = atoi(argv[i + 1]);
       else if (!strcmp(argv[i], "-h")) h = atoi(argv[i + 1]);
       else if (!strcmp(argv[i], "-t")) set.player_team = atoi(argv[i + 1]);
@@ -365,6 +438,12 @@ int main(int argc, char **argv) {
         if (t < 20) { sx = (int)lround(120 * cos(t * 6.2832 / 20)); sy = (int)lround(120 * sin(t * 6.2832 / 20)); }
         else { sx = sy = 0; circle_at = -1; }
       }
+      for (int k = 0; k < nx; k++)
+        if (other[k].at == st) {
+          HeroInput *o = &in[other[k].who];
+          if (other[k].aim) { o->aim_x = other[k].x; o->aim_y = other[k].y; o->buttons |= HERO_IN_AIM; }
+          else o->buttons = (uint16_t)(other[k].b | (o->buttons & HERO_IN_AIM));
+        }
       in[0].buttons = keys; in[0].aim_x = kx; in[0].aim_y = ky;
       if (aim_on) in[0].buttons |= HERO_IN_AIM; else in[0].buttons &= (uint16_t)~HERO_IN_AIM;
       hero_stick_step(&stick, sx, sy, &hero_game_sim(g)->actor[0], &in[0]);
@@ -382,6 +461,11 @@ int main(int argc, char **argv) {
         printf("  %4u x %4d.%02d feet %3d.%02d vx %5d vy %5d%s%s hp %d%s\n", hero_game_steps(g), me->x >> 8, (me->x & 255) * 100 / 256,
                (me->y >> 8) + 16, (me->y & 255) * 100 / 256, me->vx, me->vy, me->on_ground ? " ground" : "", me->climbing ? " climbing" : "",
                me->health, me->dead ? " dead" : "");
+        if (watch > 0) {
+          const HeroActor *o = &hero_game_sim(g)->actor[watch];
+          printf("  %4u actor %d x %4d feet %3d hp %d%s%s\n", hero_game_steps(g), watch, o->x >> 8, (o->y >> 8) + 16, o->health,
+                 o->on_ground ? " ground" : "", o->dead ? " dead" : "");
+        }
       }
     }
     printf("end %u hash %016llx\n", hero_game_steps(g), (unsigned long long)hero_game_hash(g));

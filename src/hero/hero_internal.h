@@ -19,6 +19,7 @@ struct HeroAssets {
   uint8_t snd_toggle;         /* + 1 every other sound, so the same sound twice is new (the game's dp $10) */
   HeroAnim archer_draw;       /* the archer drawing his bow (the part list at 00:9263, his type slot 0) */
   HeroAnim puff;              /* a puff of smoke (template $0404, parts 16FA): a jump's take-off */
+  HeroAnim class_action;      /* the class's action (the part list at 00:9243, type slot 0): the shield man's shield coming round, the builder's hammer, the mages' casting */
 };
 
 /* a sound effect to the sound chip as the game sends one (0E:BFDC) */

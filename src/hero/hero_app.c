@@ -51,11 +51,11 @@ HeroApp *hero_app_create(const uint8_t *rom, size_t size, bool can_quit, const c
   a->as = hero_assets_load(rom, size, why);
   if (!a->as) { free(a); return NULL; }
   a->can_quit = can_quit;
-  a->set = (HeroSettings){ 4, 0, 1, 1 };
+  a->set = (HeroSettings){ 4, 0, 1, 1, 0 };
   a->row = ROW_START;
   a->down_row = -1;
   a->view_w = 256; a->view_h = 224;
-  HeroSettings demo = { HERO_TEAM_MAX, 0, 1, 7 };
+  HeroSettings demo = { HERO_TEAM_MAX, 0, 1, 7, 0 };
   a->backdrop = hero_game_create(a->as, &demo);
   if (!a->backdrop) { *why = "the base level's map isn't as expected"; hero_assets_free(a->as); free(a); return NULL; }
   hero_game_set_sound(a->backdrop, false);

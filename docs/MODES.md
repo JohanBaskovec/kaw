@@ -1,6 +1,6 @@
 # New game modes
 
-**Status: design approved (December 2026); phases 1 (graphics and renderer), 2 (the mode's shell) and 3 (movement) built, phase 4 (combat and rules) built. Hero mode is a game of its own, chosen before starting (the web page's third choice, `--hero` on desktop), with its own set-up screen; the knight runs, jumps, walks slopes, lands on planks and climbs ladders across a map of hills, a valley and a walkway between both teams' tents, aims with the mouse and slashes, or attacks with gestures on a gamepad's right stick or a touch stick (a circle slashes, a pull let go lunges); heroes die and come back at their tents, the kings fight back, and killing the other king wins; at the tent or while dead a wheel picks the role: the archer draws and shoots arcing arrows and fires volleys, the knight lunges. Next: the other roles (phase 5).**
+**Status: design approved (December 2026); phases 1 (graphics and renderer), 2 (the mode's shell) and 3 (movement) built, phase 4 (combat and rules) built, phase 5 (the other roles) under way: the shield man built. Hero mode is a game of its own, chosen before starting (the web page's third choice, `--hero` on desktop), with its own set-up screen; the knight runs, jumps, walks slopes, lands on planks and climbs ladders across a map of hills, a valley and a walkway between both teams' tents, aims with the mouse and slashes, or attacks with gestures on a gamepad's right stick or a touch stick (a circle slashes, a pull let go lunges); heroes die and come back at their tents, the kings fight back, and killing the other king wins; at the tent or while dead a wheel picks the role: the archer draws and shoots arcing arrows and fires volleys, the knight lunges; the shield man kneels behind his shield (blocking arrows and blows from that side, a step for teammates) and bashes. Next: the builder and the barrel man, then the mages (phase 5).**
 
 Three modes are planned. They are opt-in layers on top of the game, and
 faithful mode stays as it is (CLAUDE.md, rule 5):
@@ -478,6 +478,36 @@ Why:
   phone-sized touch screen: the left stick runs, a circle on the right one
   slashes, a pull lunges, Back goes back.
 
+### Built so far (phase 5, first part: the shield man)
+
+- **The class actions' pictures**: the word at `00:9243` + the type slot
+  is the class's action animation (`0E:8641` sets it for the shield man),
+  a part list drawn with the class's graphics in that slot: the shield man
+  kneeling and turning his tall shield (face, edge, back, edge; looping),
+  the builder swinging his hammer, both mages casting with their arms up;
+  the barrel man has none. (`kaw-hero ROM lists OUT.png PAGE:@ADDR ...`
+  draws any part list.)
+- **Shield up** (the primary, held): he kneels behind his shield, turned
+  to the aimed side (left or right), the action's frames played back to
+  front as it comes round (back, edge, face) and its face held. After 4
+  steps it blocks every arrow (its face is 9 px out in front) and every
+  blow (slashes, lunges, the kings' swings, bashes) from that side: the
+  clash plays, no damage, and a lunge stopped there bounces back. Blows
+  from behind land, and a hit drops the shield. He can't run, jump or climb
+  while kneeling; teammates can stand on his back (13 px up, 14 px wide)
+  and drop off when it comes down.
+- **Bash** (the secondary, also from behind the shield): 8 steps forward
+  at 3 px a step with the shield out, throwing the other team in front of
+  him back at 4 px a step and stunning them for 40 steps, 5 damage, every
+  2 s. Kings take the damage but stand.
+- **The right stick**: held one way, the shield goes up that way and turns
+  with it; a circle bashes.
+- **Tests**: `kaw-hero play` takes `-x ACTOR/STEP:KEYS` and `-y
+  ACTOR/STEP:X,Y` to drive another hero (`HeroSettings.humans`), and `-q
+  ACTOR` to print him. `tests/regress.sh` checks that the shield blocks
+  the red king's blows (and not when down), that the bash hits him, that
+  it stops the red archer's arrow, and that a teammate stands on his back.
+
 
 ## Rules
 
@@ -509,7 +539,7 @@ playing.
 | **Archer** | low | **Shoot**: hold to draw, release to fire along the aim. Draw time gives range and damage. Arrows arc under gravity, stick in walls for a while and are blocked by shields and barrels. | **Volley**: three arrows in a spread, with a long cooldown. |
 | **Builder** | medium | **Build** the chosen piece at the aimed spot, within reach (about 4 tiles): a **wall block** (16 × 16, the level's own solid tiles) or a **ladder** section (the game's ladder, 16 × 24, climbable). Takes a moment to build. Each builder has a limit (about 12 pieces); past it, his oldest piece crumbles. The mouse wheel or a shoulder button switches piece, and a ghost shows where it goes (as for the builders' ghosts now, `docs/MOUSE.md`). | **Hammer**: knocks down a wall or ladder, enemy or own, fastest of all roles. A weak hit against characters. |
 | **Barrel man** | medium | **Put down a barrel** at the aimed cell next to him: the builders' barrel tile, solid. Barrels stack, can be stood on and climbed, and block arrows. He carries up to **3**, shown in the HUD, and refills at his tent. | **Pick up** a barrel next to him. Option (see questions): a **lit keg**, the original's bomb, thrown along the aim. It explodes after a fuse, hurting characters and breaking walls, ladders and barrels. |
-| **Shield man** | very high | **Shield up** (hold), facing the aimed side, with his own animation. It blocks every projectile and melee hit from that side. He can't walk while it's up, but teammates can stand behind him or jump on him. | **Shield bash**: pushes enemies in front of him back, a short stun with a cooldown. |
+| **Shield man** | very high | **Shield up** (hold), facing the aimed side, with his own animation (built). It blocks every projectile and melee hit from that side. He can't walk while it's up, but teammates can stand behind him or jump on him. | **Shield bash** (built): pushes enemies in front of him back, a short stun with a cooldown. |
 | **White mage** | low | **Heal**: teammates within about 6 tiles regain health, with sparkles. | Powers (below). |
 | **Dark mage** | low | **Fireball**: flies straight along the aim and bursts into a small explosion. | Powers (below). |
 

@@ -161,7 +161,7 @@ void hero_sim_start(HeroSim *s, const HeroWorld *w, const HeroSettings *set) {
       a->kind = HERO_ACTOR_HERO;
       a->team = (uint8_t)team;
       a->role = side == 0 && k == 0 ? HERO_ROLE_KNIGHT : AI_ROLES[k];
-      a->human = side == 0 && k == 0;
+      a->human = (side == 0 && k == 0) || (set->humans >> (side * HERO_TEAM_MAX + k) & 1);
       a->max_health = ROLE_HEALTH[a->role];
       a->next_role = a->role;
       place_at_tent(s, a, k);
@@ -222,6 +222,24 @@ enum { BODY_HALF = 4, BODY_H = 20, FOOT = 16 };
 static bool wall_in(const HeroSim *s, const HeroWorld *w, int px, int top, int bottom) {
   for (int py = top; py <= bottom; py += 4) if (attr_at(s, w, px, py) & A_WALL) return true;
   return (attr_at(s, w, px, bottom) & A_WALL) != 0;
+}
+
+/* a teammate kneeling behind his shield is a step to stand on: his back's
+ * top (px) under pixel column px, or -1 */
+enum { KNEEL_H = 13, KNEEL_HALF = 7 };
+static bool kneeling(const HeroActor *t) {
+  return t->kind == HERO_ACTOR_HERO && !t->dead && t->action == HERO_ACT_SHIELD && t->on_ground;
+}
+static int kneel_top(const HeroSim *s, const HeroActor *a, int px, int from, int to) {
+  int best = -1;
+  for (int j = 0; j < HERO_PLAYERS; j++) {
+    const HeroActor *t = &s->actor[j];
+    if (t == a || t->team != a->team || !kneeling(t)) continue;
+    int mx = (t->x >> 8) + 8, top = (t->y >> 8) + FOOT - KNEEL_H;
+    if (px < mx - KNEEL_HALF || px > mx + KNEEL_HALF || top < from || top > to) continue;
+    if (best < 0 || top < best) best = top;
+  }
+  return best;
 }
 
 /* a ladder's left column at this pixel, or -1 */
@@ -342,9 +360,10 @@ static void move_actor(HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t in
   if (a->climbing) { climb_step(s, w, a, in, press); return; }
 
   /* running */
-  int dir = lunge ? 0 : (in & HERO_IN_RIGHT ? 1 : 0) - (in & HERO_IN_LEFT ? 1 : 0);
+  bool dash = lunge || a->action == HERO_ACT_BASH;   /* (at their own speed) */
+  int dir = dash ? 0 : (in & HERO_IN_RIGHT ? 1 : 0) - (in & HERO_IN_LEFT ? 1 : 0);
   int acc = a->on_ground ? ACCEL : AIR_ACCEL;
-  if (lunge) {
+  if (dash) {
   } else if (dir) {
     a->facing_right = dir > 0;
     if (a->vx * dir < 0) acc += a->on_ground ? DECEL : 0;   /* turning */
@@ -401,6 +420,8 @@ static void move_actor(HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t in
       int surf = surface(s, w, cx, r);
       if (surf >= feet - STEP_UP && surf <= feet + STEP_UP) best = surf;
     }
+    int kt = kneel_top(s, a, cx, feet - STEP_UP, feet + STEP_UP);
+    if (kt >= 0 && (best < 0 || kt < best)) best = kt;
     if (best >= 0) { land(a, best); a->coyote = COYOTE; }
     else { a->on_ground = 0; a->vy = 0; }
   }
@@ -432,6 +453,10 @@ static void move_actor(HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t in
           ny = a->y;
           break;
         }
+      }
+      if (!a->on_ground) {             /* (or a teammate's back) */
+        int kt = kneel_top(s, a, cx, feet, nfeet);
+        if (kt >= 0) { land(a, kt); a->coyote = COYOTE; ny = a->y; }
       }
     }
     a->y = ny;
@@ -509,6 +534,63 @@ static void damage(HeroSim *s, HeroActor *t, int amount, int dir) {
   if (t->on_ground) { t->vy = -KNOCK_UP; t->on_ground = 0; }
 }
 
+/* ---- the shield man ----
+ * Holding the button he kneels behind his shield, turned to the aimed side
+ * (his action animation, 00:9243, played back to front: the shield comes
+ * round to face out); after 4 steps it blocks every arrow and blow from
+ * that side (the clash plays; a lunge stopped there bounces back). He
+ * can't walk or jump meanwhile, and teammates can stand on his back. His
+ * secondary, the bash: 8 steps forward at 3 px a step, the shield out,
+ * throwing the other team in front of him back (4 px a step) and stunning
+ * them for 40 steps (5 damage), every 2 s. */
+enum {
+  SHIELD_COOL = 6,
+  BASH_STEPS = 8, BASH_SPEED = 3 * HERO_FIX, BASH_REACH = 18, BASH_DAMAGE = 5,
+  BASH_KNOCK = 4 * HERO_FIX, BASH_STUN = 40, BASH_COOL = 2 * HERO_STEP_RATE,
+};
+
+/* is `t`'s shield up toward a blow from map column from_x? */
+static bool shielded(const HeroActor *t, int from_x) {
+  if (t->kind != HERO_ACTOR_HERO || t->dead || t->action != HERO_ACT_SHIELD || t->action_time < HERO_SHIELD_UP) return false;
+  int side = from_x - hero_mid_x(t);
+  return t->facing_right ? side > 0 : side < 0;
+}
+
+/* a blow from `a` (a slash, a lunge, a bash): blocked by a shield turned to
+ * it, else damage; true if it landed */
+static bool strike(HeroSim *s, HeroActor *a, HeroActor *t, int amount, int dir) {
+  if (shielded(t, hero_mid_x(a))) {
+    event(s, HERO_SOUND_CLASH, t);
+    t->calm = 0;
+    return false;
+  }
+  damage(s, t, amount, dir);
+  return true;
+}
+
+static void start_bash(HeroActor *a) {
+  int dir = a->aim_x > 0 ? 1 : a->aim_x < 0 ? -1 : (a->facing_right ? 1 : -1);
+  a->facing_right = dir > 0;
+  a->action = HERO_ACT_BASH;
+  a->action_time = 0;
+  a->hit_mask = 0;
+  a->vx = dir * BASH_SPEED;
+}
+
+static void bash_hits(HeroSim *s, HeroActor *a) {
+  int dir = a->facing_right ? 1 : -1;
+  for (int j = 0; j < HERO_ACTORS; j++) {
+    HeroActor *t = &s->actor[j];
+    if (!alive(t) || t->team == a->team || (a->hit_mask >> j & 1)) continue;
+    int dx = (hero_mid_x(t) - hero_mid_x(a)) * dir, dy = hero_mid_y(t) - hero_mid_y(a);
+    if (dx < -4 || dx > BASH_REACH || dy < -16 || dy > 16) continue;
+    a->hit_mask |= 1u << j;
+    if (!strike(s, a, t, BASH_DAMAGE, dir) || t->dead || t->kind == HERO_ACTOR_KING) continue;
+    t->vx = dir * BASH_KNOCK;
+    t->hurt = BASH_STUN;
+  }
+}
+
 /* the slash's hit: everything of the other team in the arc */
 static void slash_hits(HeroSim *s, HeroActor *a) {
   bool king = a->kind == HERO_ACTOR_KING;
@@ -523,7 +605,7 @@ static void slash_hits(HeroSim *s, HeroActor *a) {
     if (d2 > 8 * 8 && (dot <= 0 || (int64_t)dot * dot * 2 < (int64_t)d2 * 256 * 256)) continue;   /* outside 45 degrees each side */
     a->hit_mask |= 1u << j;
     int dir = a->aim_x > 0 ? 1 : a->aim_x < 0 ? -1 : (dx >= 0 ? 1 : -1);
-    damage(s, t, king ? KING_DAMAGE : SLASH_DAMAGE, dir);
+    strike(s, a, t, king ? KING_DAMAGE : SLASH_DAMAGE, dir);
   }
 }
 
@@ -593,8 +675,12 @@ static void shots_step(HeroSim *s, const HeroWorld *w) {
         HeroActor *t = &s->actor[j];
         if (!alive(t) || t->team == sh->team) continue;
         int feet = (t->y >> 8) + FOOT, mx = hero_mid_x(t);
-        if (px < mx - 6 || px > mx + 6 || py < feet - BODY_H || py > feet) continue;
-        damage(s, t, sh->damage, sh->vx >= 0 ? 1 : -1);
+        bool guard = shielded(t, sh->vx > 0 ? mx - 1 : mx + 1);   /* (coming at the shield's face) */
+        int lo = mx - 6, hi = mx + 6;
+        if (guard) { if (t->facing_right) hi = mx + 9; else lo = mx - 9; }
+        if (px < lo || px > hi || py < feet - BODY_H || py > feet) continue;
+        if (guard) event(s, HERO_SOUND_CLASH, t);
+        else damage(s, t, sh->damage, sh->vx >= 0 ? 1 : -1);
         sh->kind = 0;
         break;
       }
@@ -628,7 +714,12 @@ static void lunge_hits(HeroSim *s, HeroActor *a) {
     int dx = hero_mid_x(t) - hero_mid_x(a), dy = hero_mid_y(t) - hero_mid_y(a);
     if (dx * dx + dy * dy > LUNGE_REACH * LUNGE_REACH) continue;
     a->hit_mask |= 1u << j;
-    damage(s, t, LUNGE_DAMAGE, a->vx >= 0 ? 1 : -1);
+    if (!strike(s, a, t, LUNGE_DAMAGE, a->vx >= 0 ? 1 : -1)) {   /* (a shield: bounced back, the lunge over) */
+      a->vx = a->vx > 0 ? -KNOCK : KNOCK;
+      a->vy = 0;
+      a->action_time = LUNGE_STEPS;
+      return;
+    }
   }
 }
 
@@ -664,6 +755,20 @@ static void action_step(HeroSim *s, HeroActor *a, uint16_t in) {
       a->cool2 = LUNGE_COOL;
     }
     break;
+  case HERO_ACT_SHIELD:
+    if (a->action_time < 255) a->action_time++;
+    if (!(in & HERO_IN_ATTACK)) { a->action = 0; a->cool = SHIELD_COOL; }
+    break;
+  case HERO_ACT_BASH:
+    a->action_time++;
+    bash_hits(s, a);
+    if (a->action_time >= BASH_STEPS) {
+      a->action = 0;
+      a->vx /= 3;
+      a->cool = SHIELD_COOL;
+      a->cool2 = BASH_COOL;
+    }
+    break;
   default: a->action = 0; break;
   }
 }
@@ -686,8 +791,8 @@ static void set_aim(HeroActor *a, const HeroInput *in) {
 /* the primary action (the button pressed or held) and the secondary (the
  * other roles' own: phase 5; until then they slash) */
 static void primary(HeroActor *a) {
-  if (a->role == HERO_ROLE_ARCHER) {
-    a->action = HERO_ACT_DRAW;
+  if (a->role == HERO_ROLE_ARCHER || a->role == HERO_ROLE_SHIELD) {
+    a->action = a->role == HERO_ROLE_ARCHER ? HERO_ACT_DRAW : HERO_ACT_SHIELD;
     a->action_time = 0;
     if (a->aim_x) a->facing_right = a->aim_x > 0;
   } else {
@@ -704,6 +809,8 @@ static void secondary(HeroSim *s, HeroActor *a) {
     if (a->aim_x) a->facing_right = a->aim_x > 0;
   } else if (a->role == HERO_ROLE_KNIGHT) {
     start_lunge(a);
+  } else if (a->role == HERO_ROLE_SHIELD) {
+    start_bash(a);
   }
 }
 
@@ -782,16 +889,24 @@ static void hero_step(HeroSim *s, const HeroWorld *w, HeroActor *a, int k, const
   if (a->cool) a->cool--;
   if (a->cool2) a->cool2--;
   if (wheel_step(s, a, in, b, press)) { move_actor(s, w, a, 0, 0); return; }
-  if (!a->action || a->action == HERO_ACT_DRAW) set_aim(a, in);
-  if (a->action == HERO_ACT_DRAW && a->aim_x) a->facing_right = a->aim_x > 0;
+  bool held = a->action == HERO_ACT_DRAW || a->action == HERO_ACT_SHIELD;   /* (aimed while held) */
+  if (!a->action || held) set_aim(a, in);
+  if (held && a->aim_x) a->facing_right = a->aim_x > 0;
   bool ready = !a->action && !a->cool && !a->climbing;
   if (ready && (press & HERO_IN_SPECIAL) && !a->cool2) secondary(s, a);
   else if (ready && (b & HERO_IN_ATTACK)) primary(a);
+  else if (a->action == HERO_ACT_SHIELD && (press & HERO_IN_SPECIAL) && !a->cool2) start_bash(a);   /* (the bash from behind the shield) */
   bool facing = a->facing_right;
+  if (a->action == HERO_ACT_SHIELD && a->on_ground) {   /* kneeling: no running, jumping or climbing */
+    b &= (uint16_t)~(HERO_IN_LEFT | HERO_IN_RIGHT | HERO_IN_UP | HERO_IN_DOWN | HERO_IN_JUMP | HERO_IN_DROP);
+    press &= b;
+    a->vx = 0;
+  }
+  if (a->action == HERO_ACT_BASH) b &= (uint16_t)~(HERO_IN_LEFT | HERO_IN_RIGHT), press &= b;
   move_actor(s, w, a, b, press);
   if (a->action) {
     a->facing_right = facing;
-    if (a->on_ground && a->action != HERO_ACT_LUNGE) {   /* slower while swinging or drawing */
+    if (a->on_ground && a->action != HERO_ACT_LUNGE && a->action != HERO_ACT_BASH) {   /* slower while swinging or drawing */
       int max = a->action == HERO_ACT_DRAW ? RUN / 3 : RUN / 2;
       if (a->vx > max) a->vx = max;
       if (a->vx < -max) a->vx = -max;

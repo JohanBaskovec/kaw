@@ -60,6 +60,7 @@ HeroAssets *hero_assets_load(const uint8_t *rom, size_t size, const char **why) 
   memcpy(as->pan[1], rom + base + 0x10C1, 256);
   hero_gfx_load_list(as->gfx, (uint16_t)(rom[base + 0x1263] | rom[base + 0x1264] << 8), &as->archer_draw);
   hero_gfx_load_list(as->gfx, PUFF_LIST, &as->puff);
+  hero_gfx_load_list(as->gfx, (uint16_t)(rom[base + 0x1243] | rom[base + 0x1244] << 8), &as->class_action);
   /* the sound chip from now on runs on real time, the CPU never again */
   snes_set_audio_decoupled(as->snd, true);
   int16_t drop[512 * 2];
@@ -226,6 +227,10 @@ static void actor_draw(HeroGame *g, const HeroActor *a, HeroDraw *d) {
   } else if (a->action == HERO_ACT_DRAW && g->as->archer_draw.frames) {
     int n = g->as->archer_draw.frames, f = a->action_time * n / 16;    /* (the bow up in 16 steps, then held) */
     d->list = &g->as->archer_draw; d->frame = (uint16_t)(f < n ? f : n - 1);
+  } else if ((a->action == HERO_ACT_SHIELD || a->action == HERO_ACT_BASH) && g->as->class_action.frames >= 3) {
+    /* the shield coming round to face out (the action's frames 2, 1, 0: its back, its edge, its face), then held */
+    int t = a->action == HERO_ACT_BASH ? 99 : a->action_time;
+    d->list = &g->as->class_action; d->frame = (uint16_t)(t < 2 ? 2 : t < HERO_SHIELD_UP ? 1 : 0);
   } else if (a->kind == HERO_ACTOR_KING) {
     return;
   } else if (a->climbing && climb->frames) {
@@ -369,7 +374,7 @@ static void health_bars(HeroGame *g, uint32_t *fb, int w, int h, int stride, int
 static const char *const ROLE_NAMES[HERO_ROLES] = {
   "Barrel man", "Builder", "Knight", "Archer", "Shield man", "White mage", "Dark mage",
 };
-static const char *const SECONDARY_NAMES[HERO_ROLES] = { "", "", "Lunge", "Volley", "", "", "" };
+static const char *const SECONDARY_NAMES[HERO_ROLES] = { "", "", "Lunge", "Volley", "Bash", "", "" };
 
 /* the role wheel round the local hero: the seven roles' figures in a ring
  * (from the top, clockwise: the simulation's order), the one picked in a
@@ -446,7 +451,8 @@ static void hud(HeroGame *g, uint32_t *fb, int w, int h, int stride) {
     const char *sec = SECONDARY_NAMES[me->role % HERO_ROLES];
     if (*sec) {                        /* the secondary action, filling up while it can't be used */
       enum { COOL_MAX = 180 };
-      int x = pad + 72 * sc;
+      int x = pad + 72 * sc, nw = pad + hero_text_width(gfx, ROLE_NAMES[me->role % HERO_ROLES], sc) + 8 * sc;
+      if (x < nw) x = nw;
       hero_text_draw(gfx, fb, w, h, stride, x, h - 22 * sc, sec, sc, me->cool2 ? HERO_TEXT_DIM : HERO_TEXT_NORMAL);
       bar(fb, w, h, stride, x, h - 11 * sc, 40 * sc, 2 * sc, me->cool2 ? COOL_MAX - (me->cool2 > COOL_MAX ? COOL_MAX : me->cool2) : COOL_MAX, COOL_MAX,
           me->cool2 ? 0x807050 : 0xF8D040, false);
