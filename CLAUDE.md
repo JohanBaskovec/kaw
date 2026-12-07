@@ -129,7 +129,7 @@ regression test must pass, and `--update` it only after checking against MAME.
 
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=$PWD/work/deps/sdl3 && cmake --build build -j4
-tests/regress.sh                                  # everything, ~30 min on 4 cores (needs rom/); before pushing
+tests/regress.sh                                  # everything, ~30 min on 4 cores (needs rom/); before pushing (hero-only changes: see below)
 tests/regress.sh --quick 5 6                      # frame hashes, verify levels 5 6 + menus, ~35 s
 tools/explore/baseline.sh && tools/explore/run_all.sh 180 work/explore -v 120   # find untested code, verify it (docs/EXPLORE.md)
 build/kaw-headless rom/kaw.sfc -N verify -l 1 ... # check translated code on one level
@@ -154,6 +154,13 @@ node tests/web/saves.cjs build-web rom/kaw.sfc work/web
 node tests/web/record.cjs build-web rom/kaw.sfc work/web build   # faithful-mode recording, replayed by kaw-headless
 node tests/web/hero.cjs build-web rom/kaw.sfc work/web           # hero mode: start screen choice, set-up screen, a match, back
 ```
+
+Hero-only changes (`src/hero/`, `src/tools/hero_tool.c`, hero mode's own code in
+`src/platform/sdl/main.c` and `index.html`, its tests and docs) don't touch the
+translated game, so before pushing them `tests/regress.sh --quick 5 6` (it runs
+every hero check) and the hero, smoke and touch web tests are enough. Anything
+touching `src/core`, `src/game` or front-end code the other games use still needs
+the full `tests/regress.sh`.
 
 In a fresh cloud container: SDL3 isn't packaged on Ubuntu 24.04, so either let
 CMake fetch it or build it into `work/deps/sdl3`. Emscripten: clone emsdk at tag
