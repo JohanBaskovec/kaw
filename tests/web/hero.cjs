@@ -11,8 +11,8 @@
 // - on a touchscreen (a phone, landscape) the SNES pad is gone in hero mode,
 //   a tap on Start starts a match,
 //   and two sticks take the thumbs in a match: the left one runs the hero,
-//   a quick circle of the right one slashes, pulling it left and letting go
-//   lunges right; the builder gets a Piece button and his own stick label,
+//   a quick circle of the right one slashes, pulling it left, holding it and
+//   letting go lunges right; the sticks stay put, the buttons beside them; the builder gets a Piece button and his own stick label,
 //   the dark mage a Power button and his
 // - the choice is remembered; the enhanced game still starts as before
 const { chromium } = require('playwright');
@@ -173,10 +173,20 @@ async function litShare(page) {
       fail('touch: the sticks are not shown in a match');
     const local = (k) => tp.evaluate((k) => Module._kaw_web_hero_local(k), k);
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // the sticks stay in the bottom corners; Back, Role beside them, on the screen
+    const mid = (i) => tp.evaluate((i) => { const r = document.getElementById('hstick' + i).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width / 2]; }, i);
+    const [lx, ly, lr] = await mid(0), [rx, ry, rr] = await mid(1);
+    const vp = tp.viewportSize();
+    for (const [sel, sx] of [['.back', lx], ['.role', rx]]) {
+      const b = await tp.locator('#heroTouch ' + sel).boundingBox();
+      if (!b || b.x < 0 || b.y < 0 || b.x + b.width > vp.width || b.y + b.height > vp.height || Math.abs(b.x + b.width / 2 - sx) > rr * 3.5 || b.y + b.height < ry - rr * 2)
+        fail('touch: the ' + sel + ' button should be on screen, beside its stick (' + JSON.stringify(b) + ')');
+    }
+    console.log('touch sticks at ' + [lx, ly].map(Math.round) + ' and ' + [rx, ry].map(Math.round) + ', radius ' + Math.round(rr));
     // the left stick, pushed right: he runs right
     const x0 = await local(4);
-    await touch('touchStart', [[120, 280, 1]]);
-    await touch('touchMove', [[190, 280, 1]]);
+    await touch('touchStart', [[lx + 10, ly - 5, 1]]);     // (a thumb a little off its middle takes it)
+    await touch('touchMove', [[lx + lr, ly, 1]]);
     await sleep(800);
     const x1 = await local(4);
     await tp.screenshot({ path: path.join(out, 'web_hero_touch.png') });
@@ -184,10 +194,12 @@ async function litShare(page) {
     console.log('touch left stick: x ' + x0 + ' -> ' + x1);
     if (!(x1 > x0 + 40)) fail('touch: the left stick pushed right should run the hero right');
     await sleep(400);
+    // the stick stayed where it was
+    const [lx2, ly2] = await mid(0);
+    if (Math.abs(lx2 - lx) > 1 || Math.abs(ly2 - ly) > 1) fail('touch: the left stick should stay where it is');
     // the right stick: a quick circle (a turn in about 1/3 s) slashes
-    const cx = 680, cy = 220, r = 55;
-    await touch('touchStart', [[cx, cy, 2]]);          // (the stick's middle: where the thumb goes down)
-    await touch('touchMove', [[cx + r, cy, 2]]);
+    const cx = rx, cy = ry, r = rr * 0.8;
+    await touch('touchStart', [[cx + r, cy, 2]]);      // (the thumb goes down on the circle, round the stick's middle)
     // (each touch event takes a frame or more to go through: 12 points a turn, none of them waiting)
     const tc = Date.now();
     for (let i = 1; i <= 13; i++) {
@@ -200,14 +212,15 @@ async function litShare(page) {
     console.log('touch circle (' + circleMs + ' ms): slash ' + slashed);
     if (!slashed) fail('touch: a quick circle of the right stick should slash');
     await sleep(600);
-    // pulled left, held, let go: a lunge to the right
+    // pulled left, held until loaded (he winds up: action 11), let go: a lunge to the right
     const x2 = await local(4);
-    await touch('touchStart', [[cx, cy, 3]]);
-    await touch('touchMove', [[cx - 50, cy, 3]]);
-    await sleep(250);
-    await touch('touchMove', [[cx - 60, cy, 3]]);
-    await sleep(100);
+    await touch('touchStart', [[cx - r * 0.5, cy, 3]]);
+    await touch('touchMove', [[cx - r, cy, 3]]);
+    const wound = await waitUntil(async () => await local(2) === 11, 1000);
+    await sleep(800);
+    await touch('touchMove', [[cx - r - 5, cy, 3]]);
     await touch('touchEnd', []);
+    if (!wound) fail('touch: a pull held should wind up the lunge');
     const lunged = await waitUntil(async () => await local(2) === 3, 500);
     await sleep(400);
     const x3 = await local(4);

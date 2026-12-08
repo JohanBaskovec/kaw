@@ -1,6 +1,6 @@
 # New game modes
 
-**Status: design approved (December 2026); phases 1 (graphics and renderer), 2 (the mode's shell) and 3 (movement) built, phase 4 (combat and rules) built, phase 5 (the other roles) built: the shield man, the builder, the barrel man and both mages. Hero mode is a game of its own, chosen before starting (the web page's third choice, `--hero` on desktop), with its own set-up screen; the knight runs, jumps, walks slopes, lands on planks and climbs ladders across a map of hills, a valley and a walkway between both teams' tents, aims with the mouse and slashes, or attacks with gestures on a gamepad's right stick or a touch stick (a circle slashes, a pull let go lunges); heroes die and come back at their tents, the kings fight back, and killing the other king wins; at the tent or while dead a wheel picks the role: the archer draws and shoots arcing arrows and fires volleys, the knight lunges; the shield man kneels behind his shield (blocking arrows and blows from that side, a step for teammates) and bashes; the builder builds wall blocks and ladders from the level's own tiles (a ghost shows where) and knocks them down with his hammer; the barrel man puts down, stacks and picks up barrels and throws lit kegs that burst; the white mage heals, blinks, wards and rallies; the dark mage throws fireballs, calls lightning and ember clouds, and hexes, and his fire burns ladders and barrels away. Next: AI players (phase 6).**
+**Status: design approved (December 2026); phases 1 (graphics and renderer), 2 (the mode's shell) and 3 (movement) built, phase 4 (combat and rules) built, phase 5 (the other roles) built: the shield man, the builder, the barrel man and both mages. Hero mode is a game of its own, chosen before starting (the web page's third choice, `--hero` on desktop), with its own set-up screen; the knight runs, jumps, walks slopes, lands on planks and climbs ladders across a map of hills, a valley and a walkway between both teams' tents, aims with the mouse and slashes, or attacks with gestures on a gamepad's right stick or a touch stick (a circle slashes, a pull held and let go lunges); heroes die and come back at their tents, the kings fight back, and killing the other king wins; at the tent or while dead a wheel picks the role: the archer draws and shoots arcing arrows and fires volleys, the knight lunges; the shield man kneels behind his shield (blocking arrows and blows from that side, a step for teammates) and bashes; the builder builds wall blocks and ladders from the level's own tiles (a ghost shows where) and knocks them down with his hammer; the barrel man puts down, stacks and picks up barrels and throws lit kegs that burst; the white mage heals, blinks, wards and rallies; the dark mage throws fireballs, calls lightning and ember clouds, and hexes, and his fire burns ladders and barrels away. Next: AI players (phase 6).**
 
 Three modes are planned. They are opt-in layers on top of the game, and
 faithful mode stays as it is (CLAUDE.md, rule 5):
@@ -466,10 +466,10 @@ Why:
   circle fires the volley. With the role wheel open the stick picks a role
   and letting go takes it. The gamepad's triggers and buttons still strike
   where the hero aims.
-- **Touch**: two floating sticks, appearing where the thumb lands (left
-  half: move, up jumps, down drops through a plank; right half: the
-  gestures), and Back and Role buttons; the joypad's buttons are hidden in
-  a match.
+- **Touch**: two sticks (left: move, up jumps, down drops through a plank;
+  right: the gestures), and Back and Role buttons; the joypad's buttons are
+  hidden in a match. (They floated, appearing where the thumb landed; now
+  they stay put: see "Changed after playing on a phone".)
 - **Tests**: `kaw-hero play ... -r STEP:X,Y` sets the right stick
   (`-r STEP:o` a circle, `-r STEP:-` let go) and `P` is the drop key in
   `-i`; `-v` prints each new action. `tests/regress.sh` also checks that a
@@ -609,6 +609,30 @@ Why:
   (the same run without it climbs); and the stick casting.
 
 
+### Changed after playing on a phone (December 2026)
+
+- **The sticks stay put**: they rest in the bottom corners and a thumb
+  that lands near one (within its size of its middle) takes it, pushed
+  from its middle. A floating stick centred where the thumb lands made the
+  slash's circle almost impossible: the thumb starts *on* its own circle,
+  and seen from a point on a circle the rest of it spans only half a turn.
+  A circle is now 234° of turning within 45 steps (0.75 s), was 270° in 36.
+- **The buttons sit by the sticks**: Role and Piece / Power on the inner
+  side of the right stick, Back above the left one (clear of it: it
+  leaves the match). They were at the top corners, where a phone's browser
+  can hide them.
+- **The knight's lunge is wound up**: holding the secondary (the right
+  button, K, the left trigger, or the right stick pulled and held) winds it
+  up (`HERO_ACT_CHARGE`): he stands in his swing's first frame, walks at a
+  third of his speed, and shakes, slowly at first and faster and faster
+  (a side every 60 / (2t + 1) steps); after half a second
+  (`HERO_CHARGE_STEPS`, 30) it's loaded: he shakes every step and glows
+  red, pulsing. Let go then, he lunges along the aim; let go sooner,
+  nothing (a short wait). The stick's pull starts winding after 10 steps
+  (not the start of a slow circle). Tests: the role wheel's run holds K
+  for 40 steps; the stick's run lets a short pull go (no lunge) and lunges
+  after a long one; the web test holds its pull until he winds up.
+
 ## Rules
 
 - **Teams.** Two teams of 1-8 players each. AI fills the empty places, and
@@ -736,8 +760,9 @@ gamepad or a touch screen. The mode doesn't appear in faithful mode.
 
 **Right stick gestures** (gamepad and touch): a quick circle slashes (the
 knight; other roles but the archer as well) where the stick points when
-the circle closes; pulling the stick one way and letting go lunges the
-other way, like a slingshot (a gold arrow shows the lunge while pulling).
+the circle closes; pulling the stick one way, holding it until the
+knight glows red and letting go lunges the other way, like a slingshot (a
+gold arrow shows the lunge while pulling).
 The archer draws while the stick is pulled and shoots the other way on
 release; his circle is the volley.
 

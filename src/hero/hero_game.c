@@ -318,6 +318,8 @@ static void actor_draw(HeroGame *g, const HeroActor *a, HeroDraw *d) {
   } else if (a->action == HERO_ACT_SLASH && fight->frames) {
     int f = a->action_time * fight->frames / SLASH_STEPS;
     d->anim = HERO_ANIM_FIGHT; d->frame = (uint16_t)(f < fight->frames ? f : fight->frames - 1);
+  } else if (a->action == HERO_ACT_CHARGE && fight->frames) {
+    d->anim = HERO_ANIM_FIGHT; d->frame = 0;   /* (winding up) */
   } else if (a->action == HERO_ACT_LUNGE && fight->frames) {
     d->anim = HERO_ANIM_FIGHT; d->frame = (uint16_t)(fight->frames - 1);   /* (the thrust) */
   } else if (a->action == HERO_ACT_DRAW && g->as->archer_draw.frames) {
@@ -348,6 +350,17 @@ static void actor_draw(HeroGame *g, const HeroActor *a, HeroDraw *d) {
     int pulse = (int)((g->sim.step / 3) % 8), k = 70 + (pulse < 4 ? pulse : 8 - pulse) * 14;
     d->tint = a->hex ? 0xA040F0 : a->ward ? 0x50A0FF : 0xFFD040;
     d->tint_k = (uint16_t)(a->hex ? k + 30 : k);
+  }
+  /* the knight winding up his lunge: shaking faster and faster, red once loaded */
+  if (a->action == HERO_ACT_CHARGE && !a->dead) {
+    int t = a->action_time, full = HERO_CHARGE_STEPS;
+    int phase = t >= full ? t : t * t / 60;          /* (a side every 60 / (2t + 1) steps: every 8 at first, every step when loaded) */
+    d->x += phase & 1 ? 1 : -1;
+    if (t >= full) {
+      int pulse = (int)((g->sim.step / 2) % 6);
+      d->tint = 0xFF2010;
+      d->tint_k = (uint16_t)(95 + (pulse < 3 ? pulse : 6 - pulse) * 15);
+    }
   }
   /* the landing's squash: flattened and a little wider, then back, a little past */
   const HeroFx *f = &g->fx[a - g->sim.actor];

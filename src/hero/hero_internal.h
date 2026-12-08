@@ -42,7 +42,7 @@ void hero_game_render_at(HeroGame *g, uint32_t *fb, int w, int h, int stride, in
 /* a twin-stick's right stick read as attacks (hero_stick.c): a quick circle
  * slashes, a pull let go lunges the other way, the archer draws and shoots,
  * the shield man raises his shield, the builder and barrel man aim and put */
-enum { HERO_STICK_WINDOW = 36 };     /* steps a circle must be done in (0.6 s) */
+enum { HERO_STICK_WINDOW = 45 };     /* steps a circle must be done in (0.75 s) */
 typedef struct {
   bool held, circled, drawing, pulling, steady;
   int steps;                  /* held so long */

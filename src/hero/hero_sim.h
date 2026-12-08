@@ -36,6 +36,7 @@ typedef enum {
   HERO_ACT_PUT,                        /* the barrel man putting a barrel down or picking one up */
   HERO_ACT_THROW,                      /* the barrel man throwing a lit keg */
   HERO_ACT_CAST,                       /* a mage casting (spell: 0 his primary, 1-3 a power) */
+  HERO_ACT_CHARGE,                     /* the knight winding up his lunge (held; let go when loaded: the lunge) */
 } HeroAction;
 
 typedef struct {
@@ -129,6 +130,7 @@ enum {
   HERO_SHIELD_UP = 4,                  /* steps of raising before the shield blocks */
   HERO_SLASH_STEPS = 18, HERO_SLASH_HIT = 6,   /* (the view draws the swing by them) */
   HERO_DRAW_FULL = 40,                 /* steps of drawing for a full shot */
+  HERO_CHARGE_STEPS = 30,              /* steps the knight winds up before his lunge is loaded */
   HERO_TENT_REACH = 40,                /* px from his tent's middle: the role wheel opens */
 };
 

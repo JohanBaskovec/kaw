@@ -126,8 +126,8 @@ if [ -x "$hero" ]; then
   hf1="-n 1 -i 0:R -i 975:RA -a 975:-30,0"   # (past the red king to the corner, striking back at him: he dies)
   hf2="-n 1 -i 0:R -i 898:RA -a 898:30,0"    # (striking ahead, past him: he kills the knight, who comes back)
   ha1="-n 2 -i 5:E -i 7:- -i 9:R -i 11:- -i 13:J -i 15:- -i 20:R -i 913:- -i 935:A -i 975:- -i 1005:S -i 1007:- -a 925:100,-10"   # (the archer from the wheel: a shot, a volley)
-  ha2="-i 5:E -i 7:- -a 9:0,-30 -i 12:J -i 14:- -a 16:- -i 30:S -i 32:- -i 60:E -i 62:- -i 64:R -i 65:- -i 66:R -i 67:- -i 70:J -i 72:- -i 80:S -i 82:-"   # (the wheel by the aim: the barrel man, no lunge; back to the knight by the keys: a lunge)
-  hs1="-r 30:o -r 100:-120,0 -r 110:-"
+  ha2="-i 5:E -i 7:- -a 9:0,-30 -i 12:J -i 14:- -a 16:- -i 30:S -i 32:- -i 60:E -i 62:- -i 64:R -i 65:- -i 66:R -i 67:- -i 70:J -i 72:- -i 80:S -i 120:-"   # (the wheel by the aim: the barrel man, no lunge; back to the knight by the keys: the lunge held, let go)
+  hs1="-r 30:o -r 60:-120,0 -r 75:- -r 100:-120,0 -r 150:-"   # (the right stick: a circle slashes; a short pull does nothing; pulled, held, let go: a lunge the other way)
   sm="-i 5:E -i 7:- -i 9:R -i 11:- -i 13:R -i 15:- -i 17:J -i 19:-"   # (the shield man from the wheel)
   sh1="-n 1 $sm -i 20:R -i 962:RJ -i 970:RA -a 970:30,0 -i 982:A -i 1200:- -i 1250:S -i 1252:-"   # (jumps at the red king with his shield up: blocks his blows; down: hit; a bash)
   sh2="-n 2 $sm -i 30:A -a 30:30,0 -q 9 -x 1/0:L -x 1/30:- -x 9/0:L -x 9/880:- -x 9/890:A -y 9/890:-100,-20 -x 9/935:-"   # (the red archer shoots at him kneeling: blocked)
@@ -153,8 +153,8 @@ if [ -x "$hero" ]; then
     "$hero" "$rom" play 1500 "$out/hero_fight1.png" -v 20 $hf1 > "$out/hero_fight1.out" 2>&1 &&
     "$hero" "$rom" play 1700 "$out/hero_fight2.png" -v 20 $hf2 > "$out/hero_fight2.out" 2>&1 &&
     "$hero" "$rom" play 1080 "$out/hero_archer.png" -v 30 $ha1 > "$out/hero_archer.out" 2>&1 &&
-    "$hero" "$rom" play 120 "$out/hero_wheel.png" -v 2 $ha2 > "$out/hero_wheel.out" 2>&1 &&
-    "$hero" "$rom" play 160 "$out/hero_stick.png" -v 2 $hs1 > "$out/hero_stick.out" 2>&1 &&
+    "$hero" "$rom" play 150 "$out/hero_wheel.png" -v 2 $ha2 > "$out/hero_wheel.out" 2>&1 &&
+    "$hero" "$rom" play 200 "$out/hero_stick.png" -v 2 $hs1 > "$out/hero_stick.out" 2>&1 &&
     "$hero" "$rom" play 1320 "$out/hero_shield1.png" -v 10 $sh1 > "$out/hero_shield1.out" 2>&1 &&
     "$hero" "$rom" play 1000 "$out/hero_shield2.png" -v 50 $sh2 > "$out/hero_shield2.out" 2>&1 &&
     "$hero" "$rom" play 200 "$out/hero_shield3.png" -v 5 $sh3 > "$out/hero_shield3.out" 2>&1 &&
@@ -553,12 +553,12 @@ if [ -x "$hero" ]; then
     END { print (r && h && v >= 2) ? "ok" : "no" }' "$out/hero_archer.out")
   if [ "$ar" = ok ]; then echo "hero mode archer: OK (the wheel picks the archer; an arrow hits, the volley hits twice)"
   else echo "hero mode archer: the role, an arrow's hit or the volley missing (see $out/hero_archer.out)"; fail=1; fi
-  wh=$(awk '$1 == 14 && $NF == 80 { a++ } $1 == 40 && $3 == "68.00" { a++ } $1 == 72 && $NF == 100 { a++ } $1 == 90 && $3 == "118.00" { a++ } END { print a + 0 }' "$out/hero_wheel.out")
+  wh=$(awk '$1 == 14 && $NF == 80 { a++ } $1 == 40 && $3 == "68.00" { a++ } $1 == 72 && $NF == 100 { a++ } $1 == 140 && $3 == "123.00" { a++ } END { print a + 0 }' "$out/hero_wheel.out")
   if [ "$wh" = 4 ]; then echo "hero mode role wheel: OK (aim up picks the barrel man, who cannot lunge; the keys pick the knight, who lunges)"
   else echo "hero mode role wheel: $wh of 4 checks (see $out/hero_wheel.out)"; fail=1; fi
-  st=$(awk '$1 == 46 && $2 == "action" && $3 == 1 { a++ } $1 == 111 && $2 == "action" && $3 == 3 { a++ } $1 == 130 && $3 > 110 { a++ } END { print a + 0 }' "$out/hero_stick.out")
-  if [ "$st" = 3 ]; then echo "hero mode stick gestures: OK (a circle slashes, a pull let go lunges the other way)"
-  else echo "hero mode stick gestures: $st of 3 checks (see $out/hero_stick.out)"; fail=1; fi
+  st=$(awk '$1 == 45 && $2 == "action" && $3 == 1 { a++ } $2 == "action" && $3 == 3 { n++; if ($1 == 151) a++ } $1 == 170 && $3 > 110 { a++ } END { print a + (n == 1 ? 1 : 0) }' "$out/hero_stick.out")
+  if [ "$st" = 4 ]; then echo "hero mode stick gestures: OK (a circle slashes, a short pull does nothing, a pull held and let go lunges the other way)"
+  else echo "hero mode stick gestures: $st of 4 checks (see $out/hero_stick.out)"; fail=1; fi
   sd=$(awk -v f=1 'FILENAME ~ /shield1/ && $2 == "sound" && $3 == "04" && $1 > 980 && $1 < 1190 { b++ }
     FILENAME ~ /shield1/ && $1 == 1190 && $2 == "x" && $NF == 140 { a++ } FILENAME ~ /shield1/ && $1 == 1240 && $2 == "x" && $NF == 125 { a++ }
     FILENAME ~ /shield1/ && /^kings 200 195/ { a++ }
@@ -570,17 +570,17 @@ if [ -x "$hero" ]; then
   bd=$(awk 'FILENAME ~ /build1/ && $NF == "built" { b++ } FILENAME ~ /build1/ && $1 == 310 && $2 == "x" && $3 > 318 && $5 == "328.00" { a++ }
     FILENAME ~ /build1/ && $NF == "break" && $5 == "312,340" && $1 < 340 { a++ } FILENAME ~ /build1/ && $NF == "break" && $5 == "344,344" && $1 > 342 { a++ }
     FILENAME ~ /build1/ && $1 == "piece" { p++ }
-    FILENAME ~ /build2/ && $1 == 191 && $2 == "action" && $3 == 6 { a++ } FILENAME ~ /build2/ && $NF == "built" { a++ } FILENAME ~ /build2/ && $1 == 266 && $2 == "action" && $3 == 7 { a++ }
+    FILENAME ~ /build2/ && $1 == 191 && $2 == "action" && $3 == 6 { a++ } FILENAME ~ /build2/ && $NF == "built" { a++ } FILENAME ~ /build2/ && $1 == 265 && $2 == "action" && $3 == 7 { a++ }
     END { print a + (b == 2 ? 1 : 0) + (p == 0 ? 1 : 0) }' "$out/hero_build1.out" "$out/hero_build2.out")
   if [ "$bd" = 8 ]; then echo "hero mode builder: OK (a wall and a ladder built, climbed onto a ledge; the hammer and slashes break them; the stick builds and hammers)"
   else echo "hero mode builder: $bd of 8 checks (see $out/hero_build*.out)"; fail=1; fi
   bk=$(awk 'FILENAME ~ /barrel1/ && $2 == "sound" && $3 == "20" && ($1 == 151 || $1 == 171) { a++ } FILENAME ~ /barrel1/ && $1 == 191 && $2 == "action" && $3 == 8 { a++ }
     FILENAME ~ /barrel1/ && $NF == "burst" { a++ } FILENAME ~ /barrel1/ && $NF == "break" && $5 == "324,348" { a++ }
     FILENAME ~ /barrel1/ && $1 == 360 && $2 == "actor" && $3 == 8 && $9 < 100 { a++ } FILENAME ~ /barrel1/ && $1 == "piece" { p++ }
-    FILENAME ~ /barrel2/ && $1 == 181 && $2 == "action" && $3 == 8 { a++ } FILENAME ~ /barrel2/ && $1 == 266 && $2 == "action" && $3 == 9 { a++ }
-    FILENAME ~ /barrel2/ && $NF == "break" { a++ }
+    FILENAME ~ /barrel2/ && $1 == 181 && $2 == "action" && $3 == 8 { a++ } FILENAME ~ /barrel2/ && $1 == 265 && $2 == "action" && $3 == 9 { a++ }
+    FILENAME ~ /barrel2/ && $NF == "burst" { a++ }
     END { print a + (p == 0 ? 1 : 0) }' "$out/hero_barrel1.out" "$out/hero_barrel2.out")
-  if [ "$bk" = 10 ]; then echo "hero mode barrel man: OK (barrels put, stacked and picked up; a keg's burst breaks a barrel and hurts the other team; the stick puts and throws)"
+  if [ "$bk" = 10 ]; then echo "hero mode barrel man: OK (barrels put, stacked and picked up; a keg's burst breaks a barrel and hurts the other team; the stick puts and throws a keg that bursts)"
   else echo "hero mode barrel man: $bk of 10 checks (see $out/hero_barrel*.out)"; fail=1; fi
   wh=$(awk '/^ +78 sound 00 .* sparkle$/ { s++ } /^ +80 x .* hp 60$/ { a++ } /^ +130 x .* hp 50 ward$/ { a++ } /^ +190 actor 8 .* hp 70$/ { a++ }
     /^ +210 x +917\.00 / { a++ } / blink$/ { b++ } END { print a + (s >= 1 ? 1 : 0) + (b == 2 ? 1 : 0) }' "$out/hero_white.out")
@@ -589,7 +589,7 @@ if [ -x "$hero" ]; then
   dk=$(awk 'FILENAME ~ /dark1/ && /^ +80 actor 8 .* hp 82$/ { a++ } FILENAME ~ /dark1/ && /^ +160 actor 8 .* hp 37$/ { a++ }
     FILENAME ~ /dark1/ && /^ +240 actor 8 x +985 .* hex$/ { a++ } FILENAME ~ /dark1/ && /^ +440 actor 8 .* hp 29 ground$/ { a++ } FILENAME ~ /dark1/ && / bolt$/ { b++ }
     FILENAME ~ /dark2\.out/ && /^ +700 x .* feet 376\.00 / { a++ } FILENAME ~ /dark2c/ && /^ +700 x .* feet 304\.00 / { a++ }
-    FILENAME ~ /dark3/ && /^ +81 action 10 / { a++ } FILENAME ~ /dark3/ && / blast$/ { a++ } FILENAME ~ /dark3/ && /^ +166 action 10 / { a++ } FILENAME ~ /dark3/ && / bolt$/ { a++ }
+    FILENAME ~ /dark3/ && /^ +81 action 10 / { a++ } FILENAME ~ /dark3/ && / blast$/ { a++ } FILENAME ~ /dark3/ && /^ +165 action 10 / { a++ } FILENAME ~ /dark3/ && / bolt$/ { a++ }
     END { print a + (b == 1 ? 1 : 0) }' "$out/hero_dark1.out" "$out/hero_dark2.out" "$out/hero_dark2c.out" "$out/hero_dark3.out")
   if [ "$dk" = 11 ]; then echo "hero mode dark mage: OK (a fireball, lightning, a hex, embers hit; a ladder burnt can't be climbed; the stick casts)"
   else echo "hero mode dark mage: $dk of 11 checks (see $out/hero_dark*.out)"; fail=1; fi

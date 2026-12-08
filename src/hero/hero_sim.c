@@ -713,7 +713,9 @@ static void shots_step(HeroSim *s, const HeroWorld *w) {
 }
 
 /* ---- the knight's lunge ----
- * A dash along the aim, 5 px a step for 10 steps (not steeper upward than
+ * Holding the secondary winds it up (he shakes, faster and faster, and
+ * glows red once it's loaded: half a second); let go then, it's a dash
+ * along the aim (let go sooner: nothing), 5 px a step for 10 steps (not steeper upward than
  * 3 px a step; no gravity meanwhile: it crosses gaps), striking everything
  * of the other team it passes within 14 px for 25 damage, every 1.5 s. */
 enum { LUNGE_STEPS = 10, LUNGE_SPEED = 5 * HERO_FIX, LUNGE_UP = 3 * HERO_FIX, LUNGE_REACH = 14, LUNGE_DAMAGE = 25, LUNGE_COOL = 90 };
@@ -1371,6 +1373,13 @@ static void action_step(HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t i
       a->cool = SHOT_COOL;
     }
     break;
+  case HERO_ACT_CHARGE:
+    if (a->action_time < 255) a->action_time++;
+    if (!(in & HERO_IN_SPECIAL)) {     /* let go: loaded, the lunge; else nothing */
+      if (a->action_time >= HERO_CHARGE_STEPS) start_lunge(a);
+      else { a->action = 0; a->cool = SLASH_COOL; }
+    }
+    break;
   case HERO_ACT_LUNGE:
     a->action_time++;
     lunge_hits(s, a);
@@ -1470,7 +1479,9 @@ static void secondary(HeroSim *s, HeroActor *a) {
     a->cool2 = VOLLEY_COOL;
     if (a->aim_x) a->facing_right = a->aim_x > 0;
   } else if (a->role == HERO_ROLE_KNIGHT) {
-    start_lunge(a);
+    a->action = HERO_ACT_CHARGE;       /* (the lunge when he lets go) */
+    a->action_time = 0;
+    if (a->aim_x) a->facing_right = a->aim_x > 0;
   } else if (a->role == HERO_ROLE_SHIELD) {
     start_bash(a);
   } else if (a->role == HERO_ROLE_BUILDER) {
@@ -1566,7 +1577,7 @@ static void hero_step(HeroSim *s, const HeroWorld *w, HeroActor *a, int k, const
   if (a->role == HERO_ROLE_BARREL && a->barrels < HERO_BARRELS && a->on_ground && s->step % REFILL_EVERY == 0 &&
       hero_mid_x(a) >= s->tent_x[a->team] - HERO_TENT_REACH && hero_mid_x(a) <= s->tent_x[a->team] + HERO_TENT_REACH)
     a->barrels++;                      /* (back at his tent) */
-  bool held = a->action == HERO_ACT_DRAW || a->action == HERO_ACT_SHIELD;   /* (aimed while held) */
+  bool held = a->action == HERO_ACT_DRAW || a->action == HERO_ACT_SHIELD || a->action == HERO_ACT_CHARGE;   /* (aimed while held) */
   if (!a->action || held) set_aim(a, in);
   if (held && a->aim_x) a->facing_right = a->aim_x > 0;
   bool ready = !a->action && !a->cool && !a->climbing;
@@ -1577,7 +1588,7 @@ static void hero_step(HeroSim *s, const HeroWorld *w, HeroActor *a, int k, const
     else if (press & HERO_IN_SPECIAL) want = a->power;
     if (ready && want >= 0) { if (!a->pcool[want]) start_cast(s, w, a, want + 1); }
     else if (ready && (b & HERO_IN_ATTACK) && !a->cool2) start_cast(s, w, a, 0);
-  } else if (ready && (press & HERO_IN_SPECIAL) && !a->cool2) secondary(s, a);
+  } else if (ready && ((press & HERO_IN_SPECIAL) || (a->role == HERO_ROLE_KNIGHT && (b & HERO_IN_SPECIAL))) && !a->cool2) secondary(s, a);
   else if (ready && (b & HERO_IN_ATTACK)) primary(s, w, a, press);
   else if (a->action == HERO_ACT_SHIELD && (press & HERO_IN_SPECIAL) && !a->cool2) start_bash(a);   /* (the bash from behind the shield) */
   bool facing = a->facing_right;
@@ -1600,7 +1611,7 @@ static void hero_step(HeroSim *s, const HeroWorld *w, HeroActor *a, int k, const
   if (a->action) {
     a->facing_right = facing;
     if (a->on_ground && a->action != HERO_ACT_LUNGE && a->action != HERO_ACT_BASH) {   /* slower while swinging or drawing */
-      int max = a->action == HERO_ACT_DRAW ? RUN / 3 : RUN / 2;
+      int max = a->action == HERO_ACT_DRAW || a->action == HERO_ACT_CHARGE ? RUN / 3 : RUN / 2;
       if (a->vx > max) a->vx = max;
       if (a->vx < -max) a->vx = -max;
     }

@@ -5,8 +5,8 @@
  * - a quick circle (three quarters of a turn within 0.6 s, the stick
  *   pushed at least half way) slashes toward where the stick points when the
  *   circle is done; circling on slashes again;
- * - pulling the stick one way, holding it there a moment and letting go
- *   lunges the other way (a slingshot);
+ * - pulling the stick one way winds up the knight's lunge (held half a
+ *   second: loaded) and letting go lunges the other way (a slingshot);
  * - the archer: pulling draws the bow (held longer: farther, harder) aimed
  *   the other way, letting go shoots; a circle is his volley;
  * - the shield man: the stick held one way raises his shield that way (as
@@ -34,7 +34,7 @@ enum {
   SLASH_HOLD = 6,             /* steps the slash's button is held (it starts as soon as the hero can) */
 };
 #define PI 3.14159265f
-#define CIRCLE (1.5f * PI)    /* a circle: this much turning within the window */
+#define CIRCLE (1.3f * PI)    /* a circle: this much turning within the window */
 #define PULL_TURN (0.4f * PI) /* a pull turns less than this in all ... */
 #define PULL_STEADY (0.2f * PI)   /* ... and less than this to be shown (and the bow drawn) */
 
@@ -112,9 +112,9 @@ void hero_stick_step(HeroStick *st, int x, int y, const HeroActor *me, HeroInput
       in->buttons |= HERO_IN_SPECIAL | (st->drawing ? HERO_IN_ATTACK : 0); aim(in, ux, uy);
     } else if (st->drawing && shield) {   /* the shield up, turned with the stick */
       in->buttons |= HERO_IN_ATTACK; aim(in, ux, uy);
-    } else if (st->drawing) {          /* the archer drawing: the aim follows, whatever it turns */
+    } else if (st->drawing) {          /* the archer drawing, the knight winding up: the aim follows, whatever it turns */
       st->pulling = true;
-      in->buttons |= HERO_IN_ATTACK; aim(in, -ux, -uy);
+      in->buttons |= archer ? HERO_IN_ATTACK : HERO_IN_SPECIAL; aim(in, -ux, -uy);
     } else if (fabsf(sum) >= CIRCLE) {   /* a circle */
       memset(st->turn, 0, sizeof st->turn);
       st->circled = true;
@@ -124,6 +124,7 @@ void hero_stick_step(HeroStick *st, int x, int y, const HeroActor *me, HeroInput
       st->pulling = st->steady = true;              /* a pull: drawn as an arrow the other way */
       if (shield) { st->pulling = false; st->drawing = true; in->buttons |= HERO_IN_ATTACK; aim(in, ux, uy); }   /* the shield up */
       else if (archer) { st->drawing = true; in->buttons |= HERO_IN_ATTACK; aim(in, -ux, -uy); }   /* drawing */
+      else if (st->steps >= 2 * PULL_MIN) { st->drawing = true; in->buttons |= HERO_IN_SPECIAL; aim(in, -ux, -uy); }   /* the lunge winding up (a little later: not the start of a slow circle) */
     }
     return;
   }
@@ -135,9 +136,8 @@ void hero_stick_step(HeroStick *st, int x, int y, const HeroActor *me, HeroInput
       /* (the shield comes down) */
     } else if (maker) {
       if (!st->circled && st->steps >= 3) { in->buttons |= HERO_IN_ATTACK; aim_far(in, st->ux, st->uy, st->len); }   /* builds, puts */
-    } else if (st->drawing || (!st->circled && st->steps >= PULL_MIN && fabsf(st->total) < PULL_TURN)) {
-      if (archer) aim(in, -st->ux, -st->uy);   /* the shot: the bow let go, still aimed */
-      else { in->buttons |= HERO_IN_SPECIAL; aim(in, -st->ux, -st->uy); }   /* the lunge */
+    } else if (st->drawing) {
+      aim(in, -st->ux, -st->uy);       /* the shot, the lunge: let go, still aimed */
     }
   }
 }
