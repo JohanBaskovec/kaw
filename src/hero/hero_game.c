@@ -104,6 +104,7 @@ void hero_sound(HeroAssets *as, uint8_t sound, uint8_t entry) {
 
 struct HeroGame {
   HeroAssets *as;
+  HeroAi *ai;                         /* the AI players (NULL: off) */
   HeroSettings set;
   HeroSim sim;
   HeroDraw draws[HERO_ACTORS * (1 + GHOSTS) + HERO_SHOTS * 3 + 2 * PUFFS + EMBERS + HERO_ROLES + SPARKS + HERO_FIRES];
@@ -132,10 +133,15 @@ HeroGame *hero_game_create(HeroAssets *as, const HeroSettings *set) {
   g->sound = true;
   if (!hero_map_build(&g->sim, (const uint16_t *)(as->cap.wram + 0x2000))) { free(g); return NULL; }
   hero_sim_start(&g->sim, &as->world, &g->set);
+  if (set->ai) {
+    g->ai = malloc(sizeof *g->ai);
+    if (!g->ai) { free(g); return NULL; }
+    hero_ai_init(g->ai, &g->sim, &as->world, set->ai_level, set->seed);
+  }
   return g;
 }
 
-void hero_game_destroy(HeroGame *g) { free(g); }
+void hero_game_destroy(HeroGame *g) { if (g) free(g->ai); free(g); }
 void hero_game_set_sound(HeroGame *g, bool on) { g->sound = on; }
 
 static void camera_step(HeroGame *g) {
@@ -278,13 +284,21 @@ static void fx_step(HeroGame *g) {
 }
 
 void hero_game_step(HeroGame *g, const HeroInput *in, int n) {
-  hero_sim_step(&g->sim, &g->as->world, in, n);
+  if (g->ai) {                        /* the AI's inputs for the heroes no human drives */
+    HeroInput all[HERO_PLAYERS];
+    memset(all, 0, sizeof all);
+    memcpy(all, in, sizeof *in * (size_t)(n < HERO_PLAYERS ? n : HERO_PLAYERS));
+    hero_ai_step(g->ai, &g->sim, &g->as->world, all);
+    hero_sim_step(&g->sim, &g->as->world, all, HERO_PLAYERS);
+  } else
+    hero_sim_step(&g->sim, &g->as->world, in, n);
   camera_step(g);
   play_events(g);
   fx_step(g);
   events_fx(g);
 }
 const HeroSim *hero_game_sim(const HeroGame *g) { return &g->sim; }
+HeroAi *hero_game_ai(HeroGame *g) { return g->ai; }
 uint32_t hero_game_steps(const HeroGame *g) { return g->sim.step; }
 uint64_t hero_game_hash(const HeroGame *g) { return hero_sim_hash(&g->sim); }
 

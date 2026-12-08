@@ -139,7 +139,7 @@ typedef struct {
   int32_t tent_x[2];                   /* the tents' middles, px */
   int32_t ground_y;                    /* the flat ground's top, px */
   uint8_t winner;                      /* 0 while the match is on, else the winning team + 1 */
-  uint8_t events, pad[2];
+  uint8_t events, ai, pad;             /* ai: the heroes no human drives take inputs too (the AI's: hero_ai.c) */
   uint32_t over_steps;                 /* steps since a king died */
   HeroEvent event[HERO_EVENTS];        /* this step's (cleared each step) */
   HeroActor actor[HERO_ACTORS];
@@ -177,6 +177,18 @@ void hero_spell_target(const HeroActor *a, int *x, int *y);
 enum {
   HERO_GROUND_ROW = 44, HERO_VALLEY_ROW = 47, HERO_WALK_ROW = 38, HERO_PLANK_ROW = 41,
 };
+
+/* for the AI's planner (hero_ai.c): the movement code on a body of its
+ * own, as a hero is moved (buttons held, those new this step), with no
+ * actions; false if the body died there (deadly ground, the map's bottom).
+ * The surface (px) of the tile at `row` under pixel column px, -1 if it's
+ * not ground; whether a pixel is in a wall; whether the feet would be on
+ * deadly ground */
+bool hero_sim_probe(const HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t in, uint16_t press);
+int hero_sim_surface(const HeroSim *s, const HeroWorld *w, int px, int row);
+bool hero_sim_wall(const HeroSim *s, const HeroWorld *w, int px, int py);
+bool hero_sim_deadly(const HeroSim *s, const HeroWorld *w, int px, int feet);
+enum { HERO_BODY_H = 20, HERO_RUN = 512 };   /* (the body's height, px; running speed) */
 
 /* the middle of an actor's body (px), what aim and hits are measured from */
 static inline int hero_mid_x(const HeroActor *a) { return (a->x >> 8) + 8; }

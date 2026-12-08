@@ -8,6 +8,8 @@
  *   kaw-hero ROM sheet LEVEL OUT.png    every role's animations (both teams,
  *                                       both facings) under a view of the
  *                                       base level at its tent
+ *   kaw-hero ROM route X,FEET X,FEET    the AI's movement graph and its route
+ *                                       between two places (docs/MODES.md)
  *   kaw-hero ROM app OUT.png [-w W -h H -s STEPS -k STEP:KEYS]
  *                                       the game as a front end runs it (its
  *                                       set-up screen, matches), menu keys
@@ -17,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "hero_assets.h"
 #include "hero.h"
 #include "hero_gfx.h"
@@ -302,7 +305,7 @@ int main(int argc, char **argv) {
     const char *why;
     HeroAssets *as = hero_assets_load(rom, size, &why);
     if (!as) { fprintf(stderr, "map: %s\n", why); return 1; }
-    HeroSettings set = { 8, 0, 1, 1, 0 };
+    HeroSettings set = { 8, 0, 1, 1, 0, false };
     HeroGame *g = hero_game_create(as, &set);
     if (!g) return 1;
     uint32_t *fb = calloc(2048 * 512, 4);
@@ -348,6 +351,39 @@ int main(int argc, char **argv) {
     hero_app_destroy(a);
     return 0;
   }
+  if (!strcmp(argv[2], "route") && argc >= 5) {
+    /* route X,FEET X,FEET: the AI's movement graph at the start of a match,
+     * and its route between two places (a body's middle x, its feet) */
+    const char *why;
+    HeroAssets *as = hero_assets_load(rom, size, &why);
+    if (!as) { fprintf(stderr, "route: %s\n", why); return 1; }
+    HeroSettings set = { 8, 0, 1, 1, 0, true };
+    clock_t t0 = clock();
+    HeroGame *g = hero_game_create(as, &set);
+    if (!g) return 1;
+    double ms = (double)(clock() - t0) * 1000.0 / CLOCKS_PER_SEC;
+    HeroAi *ai = hero_game_ai(g);
+    int nn, ne;
+    hero_ai_count(ai, &nn, &ne);
+    printf("graph: %d nodes, %d edges, %u steps probed, %.0f ms\n", nn, ne, ai->probes, ms);
+    int x0 = atoi(argv[3]), f0 = atoi(strchr(argv[3], ',') ? strchr(argv[3], ',') + 1 : "0");
+    int x1 = atoi(argv[4]), f1 = atoi(strchr(argv[4], ',') ? strchr(argv[4], ',') + 1 : "0");
+    int a = hero_ai_node_at(ai, x0, f0), b = hero_ai_node_at(ai, x1, f1);
+    static const char *const kind[6] = { "walk", "fall", "jump", "up", "down", "drop" };
+    uint16_t r[HERO_AI_ROUTE];
+    int steps = 0, n = hero_ai_route(ai, a, b, r, HERO_AI_ROUTE, &steps);
+    if (n < 0) { printf("no route from node %d to node %d\n", a, b); return 1; }
+    printf("route: %d edges, %d steps\n", n, steps);
+    for (int k = 0; k < n; k++) {
+      const HeroAiEdge *e = &ai->edge[r[k]];
+      int from = r[k] / HERO_AI_NODE_EDGES;
+      if (e->kind == HERO_AI_EDGE_WALK && k + 1 < n && ai->edge[r[k + 1]].kind == HERO_AI_EDGE_WALK && ai->edge[r[k + 1]].dir == e->dir &&
+          ai->node[e->to].feet == ai->node[from].feet) continue;   /* (a walk along flat ground: its end only) */
+      printf("  %-4s %+d hold %2d%s to column %3d feet %3d (cost %d)\n", kind[e->kind], e->dir, e->hold, e->steer ? " steer" : "",
+             e->to / HERO_AI_COL_NODES, ai->node[e->to].feet, e->cost);
+    }
+    return 0;
+  }
   if (!strcmp(argv[2], "play") && argc >= 5) {
     /* play STEPS OUT.png [-w W] [-h H] [-t TEAM] [-n SIZE] [-v N]
      * [-i STEP:KEYS]... [-a STEP:X,Y]... [-r STEP:X,Y]...: a match run
@@ -364,9 +400,13 @@ int main(int argc, char **argv) {
      * ACTOR/STEP:KEYS and -y ACTOR/STEP:X,Y drive another actor (0-7 the
      * local player's team, 8-15 the other) the same way, -z
      * ACTOR/STEP:X,FEET puts him there (his middle at X, standing at FEET),
-     * -q ACTOR prints him too with -v */
+     * -q ACTOR prints him too with -v; -A LEVEL: AI players (0 easy, 1
+     * normal, 2 hard) drive the heroes no one else does (they stand
+     * otherwise); -p N prints every hero every N steps; -C ACTOR: the last
+     * view on him */
     int steps = atoi(argv[3]), w = 400, h = 224;
-    HeroSettings set = { 8, 0, 1, 1, 0 };
+    HeroSettings set = { 8, 0, 1, 1, 0, false };
+    int every = 0, cam = -1;
     struct { int at; uint16_t b; } script[256];
     struct { int at; bool on; int16_t x, y; } aims[64];
     struct { int at; bool circle; int8_t x, y; } sticks[64];
@@ -396,6 +436,9 @@ int main(int argc, char **argv) {
       else if (!strcmp(argv[i], "-h")) h = atoi(argv[i + 1]);
       else if (!strcmp(argv[i], "-t")) set.player_team = atoi(argv[i + 1]);
       else if (!strcmp(argv[i], "-n")) set.team_size = atoi(argv[i + 1]);
+      else if (!strcmp(argv[i], "-A")) { set.ai = true; set.ai_level = atoi(argv[i + 1]); }
+      else if (!strcmp(argv[i], "-p")) every = atoi(argv[i + 1]);
+      else if (!strcmp(argv[i], "-C")) cam = atoi(argv[i + 1]);
       else if (!strcmp(argv[i], "-v")) verbose = atoi(argv[i + 1]);
       else if (!strcmp(argv[i], "-i") && ns < 256) {
         const char *c = strchr(argv[i + 1], ':');
@@ -427,6 +470,11 @@ int main(int argc, char **argv) {
     if (!as) { fprintf(stderr, "play: %s\n", why); return 1; }
     HeroGame *g = hero_game_create(as, &set);
     if (!g) { fprintf(stderr, "play: the base level's map isn't as expected\n"); return 1; }
+    if (hero_game_ai(g)) {
+      int nn, ne;
+      hero_ai_count(hero_game_ai(g), &nn, &ne);
+      printf("ai graph: %d nodes, %d edges (%u steps probed)\n", nn, ne, hero_game_ai(g)->probes);
+    }
     HeroInput in[HERO_PLAYERS];
     memset(in, 0, sizeof in);
     bool aim_on = false;
@@ -471,6 +519,15 @@ int main(int argc, char **argv) {
           printf("  %4u sound %02x at %d,%d%s\n", sim->step, sim->event[e].sound, sim->event[e].x, sim->event[e].y,
                  fx_name[sim->event[e].fx < 9 ? sim->event[e].fx : 0]);
       if (hero_game_steps(g) % 60 == 0) printf("step %u hash %016llx\n", hero_game_steps(g), (unsigned long long)hero_game_hash(g));
+      if (every && hero_game_steps(g) % every == 0)   /* -p N: every hero every N steps */
+        printf("  %4u kings %d %d\n", sim->step, sim->actor[HERO_PLAYERS].health, sim->actor[HERO_PLAYERS + 1].health);
+      if (every && hero_game_steps(g) % every == 0)
+        for (int k = 0; k < HERO_PLAYERS; k++) {
+          const HeroActor *o = &sim->actor[k];
+          if (o->kind != HERO_ACTOR_HERO) continue;
+          printf("  %4u hero %2d team %d role %d x %4d feet %3d hp %3d%s%s%s\n", sim->step, k, o->team, o->role, hero_mid_x(o), (o->y >> 8) + 16,
+                 o->health, o->dead ? " dead" : "", o->climbing ? " climbing" : !o->on_ground ? " air" : "", o->action ? " acting" : "");
+        }
       if (verbose && hero_game_steps(g) % verbose == 0) {   /* -v N: the local hero every N steps */
         const HeroActor *me = &hero_game_sim(g)->actor[0];
         printf("  %4u x %4d.%02d feet %3d.%02d vx %5d vy %5d%s%s hp %d%s%s%s%s\n", hero_game_steps(g), me->x >> 8, (me->x & 255) * 100 / 256,
@@ -510,7 +567,11 @@ int main(int argc, char **argv) {
     }
     printf("sound %ld samples, rms %.0f\n", got, got ? sqrt(sum / (double)(got * 2)) : 0.0);
     uint32_t *fb = calloc((size_t)w * (size_t)h, 4);
-    hero_game_render(g, fb, w, h, w);
+    if (cam >= 0 && cam < HERO_ACTORS) {   /* -C ACTOR: the last view on him */
+      const HeroActor *o = &hero_game_sim(g)->actor[cam];
+      hero_game_render_at(g, fb, w, h, w, hero_mid_x(o), (o->y >> 8) + 16 - h / 6);
+    } else
+      hero_game_render(g, fb, w, h, w);
     if (png_write_xrgb(argv[4], fb, w, h)) { fprintf(stderr, "can't write %s\n", argv[4]); return 1; }
     free(fb);
     hero_game_destroy(g);

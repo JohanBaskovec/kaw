@@ -109,6 +109,10 @@ async function litShare(page) {
     lit = await litShare(page);
     console.log('match lit share:', lit.toFixed(2));
     if (lit < 0.5) fail('the match view looks empty');
+    // the AI players move: the other team's first hero (actor 8) has come our way from his tent
+    const ex = await page.evaluate(() => Module._kaw_web_hero_actor_x(8));
+    console.log('the other team\'s first hero (AI) at x ' + ex);
+    if (!(ex > 0 && ex < 1900)) fail('the AI players should have moved away from their tent');
     // the mouse aims and strikes: held left of the hero, he slashes to the left; then to the right
     const cb = await page.locator('canvas').boundingBox();
     const local = (k) => page.evaluate((k) => Module._kaw_web_hero_local(k), k);

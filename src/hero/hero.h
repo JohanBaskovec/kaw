@@ -57,6 +57,7 @@ typedef struct {
   int ai_level;               /* 0 easy, 1 normal, 2 hard */
   uint32_t seed;
   uint32_t humans;            /* more actors driven by inputs (bit i: actor i; the local player, actor 0, always is): tests, online later */
+  bool ai;                    /* AI players drive the others (hero_ai.c); off: they stand (tests) */
 } HeroSettings;
 
 /* ---- the game, as a front end runs it ---- */
@@ -94,6 +95,8 @@ bool hero_app_quit(const HeroApp *a);              /* Quit was chosen */
  * action (1 slashing, 2 drawing, 3 lunging), health and x (map pixels);
  * false on the set-up screen */
 bool hero_app_local(const HeroApp *a, int *aim_x, int *aim_y, int *action, int *health, int *x);
+/* actor i's x (map pixels; 0-7 the local player's team, 8-15 the other), -1 out of a match (tests: the AI moves them) */
+int hero_app_actor_x(const HeroApp *a, int i);
 /* the local hero's role (HERO_ROLE_*), -1 out of a match (a touch screen's buttons follow it) */
 int hero_app_local_role(const HeroApp *a);
 void hero_app_audio_run(HeroApp *a, int samples);  /* the sound chip on real time (32 kHz samples) */

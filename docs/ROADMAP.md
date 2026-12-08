@@ -213,7 +213,9 @@ the game is played on a phone.
   effects; the other roles: the shield man, the builder and the barrel man
   (walls, ladders, barrels, kegs), the white mage (heal, blink, ward,
   rally) and the dark mage (fireball, lightning, ember cloud, hex), whose
-  fire burns ladders and barrels away. Next: AI players (phase 6).
+  fire burns ladders and barrels away. Phase 6, AI players, under way: they
+  walk, jump, climb and fight with every role, on routes over a movement
+  graph made with the game's own physics, at three difficulties.
 - **Coop** (each player controls 2 troops) and **1v1** (new maps): after
   hero mode.
 

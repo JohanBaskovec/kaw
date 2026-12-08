@@ -1,6 +1,6 @@
 # New game modes
 
-**Status: design approved (December 2026); phases 1 (graphics and renderer), 2 (the mode's shell) and 3 (movement) built, phase 4 (combat and rules) built, phase 5 (the other roles) built: the shield man, the builder, the barrel man and both mages. Hero mode is a game of its own, chosen before starting (the web page's third choice, `--hero` on desktop), with its own set-up screen; the knight runs, jumps, walks slopes, lands on planks and climbs ladders across a map of hills, a valley and a walkway between both teams' tents, aims with the mouse and slashes, or attacks with gestures on a gamepad's right stick or a touch stick (a circle slashes, a pull held and let go lunges); heroes die and come back at their tents, the kings fight back, and killing the other king wins; at the tent or while dead a wheel picks the role: the archer draws and shoots arcing arrows and fires volleys, the knight lunges; the shield man kneels behind his shield (blocking arrows and blows from that side, a step for teammates) and bashes; the builder builds wall blocks and ladders from the level's own tiles (a ghost shows where) and knocks them down with his hammer; the barrel man puts down, stacks and picks up barrels and throws lit kegs that burst; the white mage heals, blinks, wards and rallies; the dark mage throws fireballs, calls lightning and ember clouds, and hexes, and his fire burns ladders and barrels away. Next: AI players (phase 6).**
+**Status: design approved (December 2026); phases 1 (graphics and renderer), 2 (the mode's shell) and 3 (movement) built, phase 4 (combat and rules) built, phase 5 (the other roles) built: the shield man, the builder, the barrel man and both mages. Hero mode is a game of its own, chosen before starting (the web page's third choice, `--hero` on desktop), with its own set-up screen; the knight runs, jumps, walks slopes, lands on planks and climbs ladders across a map of hills, a valley and a walkway between both teams' tents, aims with the mouse and slashes, or attacks with gestures on a gamepad's right stick or a touch stick (a circle slashes, a pull held and let go lunges); heroes die and come back at their tents, the kings fight back, and killing the other king wins; at the tent or while dead a wheel picks the role: the archer draws and shoots arcing arrows and fires volleys, the knight lunges; the shield man kneels behind his shield (blocking arrows and blows from that side, a step for teammates) and bashes; the builder builds wall blocks and ladders from the level's own tiles (a ghost shows where) and knocks them down with his hammer; the barrel man puts down, stacks and picks up barrels and throws lit kegs that burst; the white mage heals, blinks, wards and rallies; the dark mage throws fireballs, calls lightning and ember clouds, and hexes, and his fire burns ladders and barrels away. Phase 6 (AI players) under way: the heroes no human drives walk, jump, climb and fight with every role's moves, on routes over a movement graph made with the game's own physics.**
 
 Three modes are planned. They are opt-in layers on top of the game, and
 faithful mode stays as it is (CLAUDE.md, rule 5):
@@ -645,6 +645,80 @@ Why:
   and a sweep from a loaded wind-up; the web test slashes a short arc and
   a sweep after resting on the stick.
 
+### Built so far (phase 6, first part: AI players)
+
+`src/hero/hero_ai.c`. The heroes no human drives get inputs from the AI
+(a match with `ai` set in its settings: the game always; `kaw-hero play`
+only with `-A LEVEL`, so the earlier tests keep their opponents standing).
+The simulation takes them as it takes a human's (`HeroSim.ai`); nothing in
+it knows the difference. The AI keeps its own state and seeded random
+numbers outside the simulation's hash: online play will carry its inputs
+like a human's.
+
+- **The movement graph.** A node is a place a body can stand: a map column
+  and the surface its feet are on there (at most 8 a column; the first map
+  has 304). A place counts when the body fits above it, it isn't deadly
+  and a probe body put there stays standing. Each node's edges are found by
+  moving a probe body with the simulation's own movement code
+  (`hero_sim_probe`, the same `move_actor`): a column walked either way
+  (running), stepping off an edge, 20 jumps (each way and straight up; held
+  1, 5, 9 or 14 steps; steering all the way or only while rising), a ladder
+  climbed up or down, a drop through a plank. A move that ends on another
+  node is an edge, costed in steps (never under 4 steps a column, a jump 16
+  more and a fall 4 more: no hopping along flat ground); the cheapest of
+  each node's ways to each other node are kept, up to 28. Building the
+  first map's graph probes about 144,000 steps of movement, 4 ms.
+- **Changes.** Every 8 steps the AI compares the map with the one its
+  graph was built from; where it changed (a wall or ladder built or
+  knocked down, a barrel, a burnt tile) it builds those columns' nodes
+  again, and the edges of every node within 24 columns (a long fall's
+  drift), and every route is planned again.
+- **Routes**: A* over the graph (the estimate: 4 steps a column, a body's
+  best speed), followed edge by edge with the buttons the probe held.
+  Walks and falls start at once; a jump waits until the body is where the
+  probe was and running as fast (backing up for a run-up if it's past the
+  spot or too slow); ladders and planks start from the column's middle.
+  Landing somewhere else, or taking too long, plans again; stuck for 4 s,
+  it jumps somewhere and thinks again.
+- **What to go for** (looked at again every 6-56 steps, by difficulty):
+  an enemy hero near (130 px; the archer and the dark mage 180), else the
+  enemy king. The shield man and the builder defend: any enemy within
+  220 px of our king, else they stand by him. The white mage keeps 30 px
+  behind a teammate (the most hurt, else the one nearest the enemy).
+  Raiders (the barrel man, the second knight) only fight what's in their
+  way (40 px) and go for the king. Each role stands at its own distance
+  from its target: melee in reach, the barrel man 60 px, the dark mage 80,
+  the archer 110.
+- **Fighting**, once the target has been in reach for half the reaction
+  time: the knight slashes, and (Normal, Hard) winds up and lunges from
+  40-64 px; the builder hammers; the shield man raises his shield when an
+  enemy facing him swings, draws, winds up or casts, and bashes up close;
+  the archer draws in full and aims so the arrow drops onto the target
+  (the arrow's flight simulated for the aim), and fires volleys; the barrel
+  man throws kegs as hard as lands them by the target (the keg's flight
+  simulated); the white mage heals the most hurt teammate in reach, wards
+  and rallies a teammate in a fight; the dark mage casts lightning, an
+  ember cloud on a group, a hex on one close, else fireballs. Buttons the
+  game reads on their press are let go a step between.
+- **Difficulty** (the set-up screen's AI row): Easy, Normal, Hard set the
+  reaction time (28, 14, 6 steps, plus up to as many again) and the aim
+  error (up to 20°, 8°, 3°); Easy knights don't lunge.
+- **Tools**: `kaw-hero route X,FEET X,FEET` prints the graph's size and a
+  route; `play -A LEVEL` turns the AI on, `-p N` prints every hero and both
+  kings every N steps, `-C ACTOR` puts the last view on him.
+- **Tests** (`tests/regress.sh`): routes across the map, up the walkway's
+  ladder and onto a plank; one AI knight against an idle human beats him
+  and his king; the same over a wall the human builds two blocks high (the
+  graph built again); eight a side on Hard for 30 s give the same hash
+  twice, with deaths and arrows. The web test checks the other team's
+  first hero has left his tent.
+- **Found**: AI against AI holds a front line in the valley for minutes:
+  the losers of a fight come back at their tent 5 s later, by their king,
+  and kings heal when left alone. A human tips it. Still to do in phase 6:
+  builders and barrel men building (a wall before our king, a ladder where
+  a route is blocked), breaking a piece that blocks every route, retreating
+  when hurt, choosing roles, more players on the web page.
+
 ## Rules
 
 - **Teams.** Two teams of 1-8 players each. AI fills the empty places, and
@@ -903,8 +977,8 @@ phases 3, 4 and 5.
    - The knight's slash and the archer.
 5. **The other roles** (built). Builder, barrel man (with the keg), shield
    man, both mages and their powers. Burning tiles.
-6. **AI.** The movement graph with jumps, behaviours, filling teams up to
-   8.
+6. **AI** (first part built). The movement graph with jumps, behaviours,
+   filling teams up to 8.
 7. **Touch controls and the web.**
 8. **Online** (later): rollback, networking, lobby. Local split screen can
    come before it, on the same input streams, if wanted.

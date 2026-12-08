@@ -133,6 +133,7 @@ if [ -x "$hero" ]; then
   sh2="-n 2 $sm -i 30:A -a 30:30,0 -q 9 -x 1/0:L -x 1/30:- -x 9/0:L -x 9/880:- -x 9/890:A -y 9/890:-100,-20 -x 9/935:-"   # (the red archer shoots at him kneeling: blocked)
   sh3="-n 2 $sm -i 30:A -a 30:30,0 -i 150:- -q 1 -x 1/60:LJ -x 1/62:J -x 1/72:-"   # (a teammate jumps onto his back, and is let down)   # (the right stick: a circle slashes; pulled left and let go, a lunge to the right)
   bb="-i 5:E -i 7:- -i 9:L -i 11:- -i 13:J -i 15:-"   # (the builder from the wheel)
+  aw="$bb -i 20:R -i 100:- -a 110:28,6 -i 112:A -i 114:- -a 150:28,-10 -i 152:A -i 154:- -i 160:L -i 175:-"   # (the builder walls himself in, two blocks high: the AI knight comes all the same)
   bm="-i 5:E -i 7:- -i 9:L -i 11:- -i 13:L -i 15:- -i 17:J -i 19:-"   # (the barrel man)
   bd1="$bb -i 20:R -i 143:- -i 150:A -i 152:- -i 200:Q -i 201:A -a 200:-9,0 -i 203:- -i 240:U -i 290:R -i 300:- -i 320:S -a 320:-30,20 -i 322:- -z 8/340:362,352 -x 8/342:A -y 8/342:-30,0 -x 8/460:-"   # (a wall, a ladder against the ledge: up it and onto the ledge; the hammer knocks the ladder down; a red knight's slashes break the wall)
   bd2="$bb -i 20:R -i 143:- -r 160:-90,0 -r 190:- -r 250:o"   # (the right stick: held left and let go builds there; a circle, the hammer)
@@ -158,6 +159,13 @@ if [ -x "$hero" ]; then
     "$hero" "$rom" play 1320 "$out/hero_shield1.png" -v 10 $sh1 > "$out/hero_shield1.out" 2>&1 &&
     "$hero" "$rom" play 1000 "$out/hero_shield2.png" -v 50 $sh2 > "$out/hero_shield2.out" 2>&1 &&
     "$hero" "$rom" play 200 "$out/hero_shield3.png" -v 5 $sh3 > "$out/hero_shield3.out" 2>&1 &&
+    "$hero" "$rom" route 60,352 1990,352 > "$out/hero_route1.out" 2>&1 &&
+    "$hero" "$rom" route 880,376 1000,304 > "$out/hero_route2.out" 2>&1 &&
+    "$hero" "$rom" route 1600,352 1700,328 > "$out/hero_route3.out" 2>&1 &&
+    "$hero" "$rom" play 3600 "$out/hero_ai1.png" -n 1 -A 1 -p 600 > "$out/hero_ai1.out" 2>&1 &&
+    "$hero" "$rom" play 1800 "$out/hero_ai8.png" -n 8 -A 2 -v 100000 > "$out/hero_ai8.out" 2>&1 &&
+    "$hero" "$rom" play 1800 "$out/hero_ai8b.png" -n 8 -A 2 > "$out/hero_ai8b.out" 2>&1 &&
+    "$hero" "$rom" play 1500 "$out/hero_aiwall.png" -n 1 -A 1 $aw > "$out/hero_aiwall.out" 2>&1 &&
     "$hero" "$rom" play 480 "$out/hero_build1.png" -v 10 $bd1 > "$out/hero_build1.out" 2>&1 &&
     "$hero" "$rom" play 300 "$out/hero_build2.png" -v 1 $bd2 > "$out/hero_build2.out" 2>&1 &&
     "$hero" "$rom" play 360 "$out/hero_barrel1.png" -v 10 $bk1 > "$out/hero_barrel1.out" 2>&1 &&
@@ -559,6 +567,13 @@ if [ -x "$hero" ]; then
   st=$(awk '$1 == 34 && $2 == "action" && $3 == 1 { a++ } $1 == 205 && $2 == "action" && $3 == 1 && $5 == "234,-105" { a++ } $1 == 292 && $2 == "action" && $3 == 1 && $5 == "181,-181" { a++ } $2 == "action" && $3 == 3 { n++; if ($1 == 151) a++ } $1 == 170 && $3 > 110 { a++ } END { print a + (n == 1 ? 1 : 0) }' "$out/hero_stick.out")
   if [ "$st" = 6 ]; then echo "hero mode stick gestures: OK (a circle slashes, an eighth of a turn slashes along its middle, even from a wind-up, a short pull does nothing, a pull held and let go lunges the other way)"
   else echo "hero mode stick gestures: $st of 6 checks (see $out/hero_stick.out)"; fail=1; fi
+  ai=$(awk 'FILENAME ~ /route1/ && /^route:/ { a++ } FILENAME ~ /route2/ && $1 == "up" { a++ } FILENAME ~ /route3/ && $1 == "jump" { a++ }
+            FILENAME ~ /ai1.out/ && /^kings 0 200, winner 2/ { a++ } FILENAME ~ /ai8.out/ && $2 == "sound" && $3 == "86" { d++ } FILENAME ~ /ai8.out/ && $2 == "sound" && $3 == "98" { r++ }
+            FILENAME ~ /aiwall/ && /^kings 0 200, winner 2/ { a++ } FILENAME ~ /aiwall/ && /^piece/ { p++ }
+            END { print a + (d >= 3 ? 1 : 0) + (r >= 10 ? 1 : 0) + (p >= 1 ? 1 : 0) }' "$out/hero_route1.out" "$out/hero_route2.out" "$out/hero_route3.out" "$out/hero_ai1.out" "$out/hero_ai8.out" "$out/hero_aiwall.out")
+  a8=$(sed -n 's/^end .* hash //p' "$out/hero_ai8.out"); a8b=$(sed -n 's/^end .* hash //p' "$out/hero_ai8b.out")
+  if [ "$ai" = 8 ] && [ -n "$a8" ] && [ "$a8" = "$a8b" ]; then echo "hero mode AI: OK (routes across the map, up a ladder, onto a plank; an AI knight beats an idle hero and his king, over a wall built in his way; eight a side fight, the same each time)"
+  else echo "hero mode AI: $ai of 8 checks, hashes $a8 / $a8b (see $out/hero_ai*.out, $out/hero_route*.out)"; fail=1; fi
   sd=$(awk -v f=1 'FILENAME ~ /shield1/ && $2 == "sound" && $3 == "04" && $1 > 980 && $1 < 1190 { b++ }
     FILENAME ~ /shield1/ && $1 == 1190 && $2 == "x" && $NF == 140 { a++ } FILENAME ~ /shield1/ && $1 == 1240 && $2 == "x" && $NF == 125 { a++ }
     FILENAME ~ /shield1/ && /^kings 200 195/ { a++ }

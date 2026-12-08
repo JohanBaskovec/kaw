@@ -1297,6 +1297,7 @@ EMSCRIPTEN_KEEPALIVE int kaw_web_hero_local(int k) {
   v[5] = hero_app_local_role(app.hero);
   return v[k];
 }
+EMSCRIPTEN_KEEPALIVE int kaw_web_hero_actor_x(int i) { return app.hero ? hero_app_actor_x(app.hero, i) : -1; }   /* tests: the AI players move */
 /* the touch screen's sticks (the page draws them): which 0 moves, 1 attacks; x, y -127..127 (y down), 0, 0 let go.
  * which 2: its buttons held, x = 1 the role wheel | 2 back | 4 the builder's other piece */
 EMSCRIPTEN_KEEPALIVE void kaw_web_hero_stick(int which, int x, int y) {

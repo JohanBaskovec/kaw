@@ -7,6 +7,7 @@
 #include "hero.h"
 #include "hero_gfx.h"
 #include "hero_sim.h"
+#include "hero_ai.h"
 
 struct HeroAssets {
   HeroCapture cap;
@@ -28,8 +29,9 @@ struct HeroAssets {
 /* a sound effect to the sound chip as the game sends one (0E:BFDC) */
 void hero_sound(HeroAssets *as, uint8_t sound, uint8_t entry);
 
-/* the simulation's state (tools, tests) */
+/* the simulation's state (tools, tests); the AI players (NULL: off) */
 const HeroSim *hero_game_sim(const HeroGame *g);
+HeroAi *hero_game_ai(HeroGame *g);
 
 /* where the local hero's middle was in the last view rendered (view pixels) */
 void hero_game_view_mid(const HeroGame *g, int *x, int *y);

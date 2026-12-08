@@ -160,7 +160,8 @@ void hero_sim_start(HeroSim *s, const HeroWorld *w, const HeroSettings *set) {
   s->over_steps = 0;
   s->events = 0;
   memset(s->event, 0, sizeof s->event);
-  memset(s->pad, 0, sizeof s->pad);
+  s->pad = 0;
+  s->ai = set->ai ? 1 : 0;
   /* players 0-7: the local player's team; 8-15: the other team */
   for (int side = 0; side < 2; side++)
     for (int k = 0; k < size; k++) {
@@ -1651,7 +1652,7 @@ void hero_sim_step(HeroSim *s, const HeroWorld *w, const HeroInput *in, int n) {
   if (s->winner) s->over_steps++;
   for (int i = 0; i < HERO_ACTORS; i++) {
     HeroActor *a = &s->actor[i];
-    if (a->kind == HERO_ACTOR_HERO) hero_step(s, w, a, i % HERO_TEAM_MAX, (i < n && a->human) ? &in[i] : NULL);
+    if (a->kind == HERO_ACTOR_HERO) hero_step(s, w, a, i % HERO_TEAM_MAX, (i < n && (a->human || s->ai)) ? &in[i] : NULL);
     else if (a->kind == HERO_ACTOR_KING) king_step(s, a);
   }
   shots_step(s, w);
@@ -1663,4 +1664,21 @@ uint64_t hero_sim_hash(const HeroSim *s) {
   uint64_t h = 0xCBF29CE484222325ull;
   for (size_t i = 0; i < sizeof *s; i++) { h ^= p[i]; h *= 0x100000001B3ull; }
   return h;
+}
+
+/* ---- for the AI's planner ---- */
+
+_Static_assert((int)HERO_BODY_H == (int)BODY_H && (int)HERO_RUN == (int)RUN, "hero_sim.h's copies");
+
+bool hero_sim_probe(const HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t in, uint16_t press) {
+  move_actor((HeroSim *)s, w, a, in, press);   /* (it only reads the simulation: the map, kneeling teammates) */
+  int feet = (a->y >> 8) + FOOT;
+  if (feet >= HERO_MAP_H * 8) return false;
+  return !(a->on_ground && hero_sim_deadly(s, w, hero_mid_x(a), feet));
+}
+int hero_sim_surface(const HeroSim *s, const HeroWorld *w, int px, int row) { return surface(s, w, px, row); }
+bool hero_sim_wall(const HeroSim *s, const HeroWorld *w, int px, int py) { return (attr_at(s, w, px, py) & A_WALL) != 0; }
+bool hero_sim_deadly(const HeroSim *s, const HeroWorld *w, int px, int feet) {
+  uint16_t at = attr_at(s, w, px, feet);
+  return (at & A_DEADLY) && !(at & A_WALL);
 }

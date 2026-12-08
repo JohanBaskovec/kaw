@@ -51,11 +51,11 @@ HeroApp *hero_app_create(const uint8_t *rom, size_t size, bool can_quit, const c
   a->as = hero_assets_load(rom, size, why);
   if (!a->as) { free(a); return NULL; }
   a->can_quit = can_quit;
-  a->set = (HeroSettings){ 4, 0, 1, 1, 0 };
+  a->set = (HeroSettings){ 4, 0, 1, 1, 0, true };
   a->row = ROW_START;
   a->down_row = -1;
   a->view_w = 256; a->view_h = 224;
-  HeroSettings demo = { HERO_TEAM_MAX, 0, 1, 7, 0 };
+  HeroSettings demo = { HERO_TEAM_MAX, 0, 1, 7, 0, false };
   a->backdrop = hero_game_create(a->as, &demo);
   if (!a->backdrop) { *why = "the base level's map isn't as expected"; hero_assets_free(a->as); free(a); return NULL; }
   hero_game_set_sound(a->backdrop, false);
@@ -78,6 +78,10 @@ bool hero_app_local(const HeroApp *a, int *aim_x, int *aim_y, int *action, int *
   const HeroActor *me = &hero_game_sim(a->game)->actor[0];
   *aim_x = me->aim_x; *aim_y = me->aim_y; *action = me->action; *health = me->health; *x = me->x >> 8;
   return true;
+}
+int hero_app_actor_x(const HeroApp *a, int i) {
+  if (!a->game || i < 0 || i >= HERO_PLAYERS) return -1;
+  return hero_mid_x(&hero_game_sim(a->game)->actor[i]);
 }
 int hero_app_local_role(const HeroApp *a) { return a->game ? hero_game_sim(a->game)->actor[0].role : -1; }
 void hero_app_audio_run(HeroApp *a, int samples) { hero_audio_run(a->as, samples); }
