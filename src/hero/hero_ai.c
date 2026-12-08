@@ -15,6 +15,8 @@ enum {
   REBUILD_REACH = 24,                  /* columns around a change whose edges are built again (a long fall's drift) */
   CHECK_EVERY = 8,                     /* steps between looks for map changes */
   HEAP_MAX = HERO_AI_NODES * 4,
+  WALL_OUT = 72,                       /* the builder's wall: px out from our king toward the enemy ... */
+  BUILD_BACK = 22,                     /* ... and he stands so far behind it, building */
 };
 
 static uint32_t rnd(HeroAi *ai) {
@@ -274,7 +276,7 @@ void hero_ai_init(HeroAi *ai, const HeroSim *s, const HeroWorld *w, int level, u
   memset(ai, 0, sizeof *ai);
   ai->level = level < 0 ? 0 : level > 2 ? 2 : level;
   ai->rng = (seed * 2654435761u) | 1;
-  for (int i = 0; i < HERO_PLAYERS; i++) { ai->brain[i].at = ai->brain[i].goal = -1; }
+  for (int i = 0; i < HERO_PLAYERS; i++) { ai->brain[i].at = ai->brain[i].goal = -1; ai->brain[i].wall_col = -1; }
   for (int c = 0; c < HERO_MAP_W; c++) build_nodes(ai, s, w, c);
   for (int n = 0; n < HERO_AI_NODES; n++) if (ai->node[n].feet >= 0) build_edges(ai, s, w, n);
   memcpy(ai->map, s->map, sizeof ai->map);
@@ -315,10 +317,11 @@ static bool follow(HeroAi *ai, const HeroSim *s, const HeroWorld *w, const HeroA
   }
   if (b->doing == IDLE) {
     if (here < 0) return false;        /* (in the air, on a ladder, somewhere not a node: wait for a node) */
-    if (here == b->goal) { b->len = 0; return false; }
+    if (here == b->goal) { b->len = 0; b->blocked = 0; return false; }
     if (!e || from != here) {
       int len = b->goal >= 0 ? hero_ai_route(ai, here, b->goal, b->route, HERO_AI_ROUTE, NULL) : -1;
       b->len = (uint16_t)(len < 0 ? 0 : len); b->pos = 0;
+      b->blocked = len < 0 && b->goal >= 0;
       if (len <= 0) return false;
       e = &ai->edge[b->route[0]]; from = here;
     }
@@ -562,6 +565,112 @@ static uint16_t fight(HeroAi *ai, const HeroSim *s, const HeroActor *a, HeroAiBr
   return keys;
 }
 
+/* the piece in the way going `dir` at the body's height, within 64 px: its index, -1 if none */
+static int blocker(const HeroSim *s, const HeroActor *a, int dir) {
+  int mx = hero_mid_x(a), feet = (a->y >> 8) + 16, best = -1, bd = 64;
+  for (int i = 0; i < HERO_PIECES; i++) {
+    const HeroPiece *p = &s->piece[i];
+    if (!p->kind) continue;
+    int pw, ph;
+    hero_piece_size(p->kind - 1, &pw, &ph);
+    int x0 = p->col * 8, x1 = (p->col + pw) * 8, y0 = p->row * 8, y1 = (p->row + ph) * 8;
+    if (y1 <= feet - HERO_BODY_H || y0 >= feet) continue;
+    int d = dir > 0 ? x0 - mx : mx - x1;
+    if (d < -4 || d > bd) continue;
+    bd = d; best = i;
+  }
+  return best;
+}
+
+/* breaking the piece in the way: walk up to it, then the role's blow at it
+ * (the knight's slash, the builder's hammer, the barrel man's keg); false
+ * if its role can't */
+static bool breach(HeroAi *ai, const HeroActor *a, HeroAiBrain *b, const HeroPiece *p, uint16_t *keys) {
+  int pw, ph;
+  hero_piece_size(p->kind - 1, &pw, &ph);
+  int cx = p->col * 8 + pw * 4, cy = p->row * 8 + ph * 4, mx = hero_mid_x(a);
+  int dx = cx - mx, dy = cy - hero_mid_y(a), gap = iabs(dx) - pw * 4;
+  bool ready = !a->action && !a->cool && a->on_ground;
+  switch (a->role) {
+  case HERO_ROLE_KNIGHT: case HERO_ROLE_BUILDER:
+    if (gap > (a->role == HERO_ROLE_KNIGHT ? 6 : 12)) { *keys = dir_keys(dx); return true; }
+    b->aim_x = (int16_t)dx; b->aim_y = (int16_t)dy;
+    if (ready) *keys = a->role == HERO_ROLE_KNIGHT ? HERO_IN_ATTACK : (a->cool2 ? 0 : HERO_IN_SPECIAL);
+    return true;
+  case HERO_ROLE_BARREL: {
+    if (gap < 24) { *keys = dir_keys(-dx); return true; }   /* (back off: the burst hurts no friend, but stand clear) */
+    int best = 120, bm = 1 << 20, ux = sgn(dx) * 181, uy = -181;
+    for (int st = 24; st <= 120; st += 8) {
+      int m = iabs(keg_land(ux, uy, st, a->vx, dy) - dx);
+      if (m < bm) { bm = m; best = st; }
+    }
+    b->aim_x = (int16_t)(ux * best / 256); b->aim_y = (int16_t)(uy * best / 256);
+    if (ready && !a->cool2) *keys = HERO_IN_SPECIAL;
+    return true;
+  }
+  default:
+    (void)ai;
+    return false;
+  }
+}
+
+/* the roles a team of n has by default (the local player's place: the knight; hero_sim.c's) */
+static const uint8_t TEAM_ROLES[HERO_TEAM_MAX] = { 2, 3, 1, 4, 0, 5, 6, 2 };
+
+/* dead: the role to come back as (one the team lacks, if it has too many of his) */
+static int pick_role(const HeroSim *s, const HeroActor *a, int me) {
+  int have[HERO_ROLES] = { 0 }, want[HERO_ROLES] = { 0 }, n = 0;
+  for (int j = 0; j < HERO_PLAYERS; j++) {
+    const HeroActor *t = &s->actor[j];
+    if (t->kind != HERO_ACTOR_HERO || t->team != a->team) continue;
+    n++;
+    if (j != me) have[t->dead ? t->next_role : t->role]++;
+  }
+  for (int k = 0; k < n && k < HERO_TEAM_MAX; k++) want[TEAM_ROLES[k]]++;
+  int mine = a->next_role;
+  if (have[mine] + 1 <= want[mine]) return mine;
+  int best = mine, gap = 0;
+  for (int r = 0; r < HERO_ROLES; r++)
+    if (want[r] - have[r] > gap) { gap = want[r] - have[r]; best = r; }
+  return best;
+}
+
+/* the wheel, while dead: open it, step to the role, take it (a press each, a step apart) */
+static void choose_role(const HeroSim *s, const HeroActor *a, int me, HeroAiBrain *b, HeroInput *o) {
+  if (!b->wheel_t) b->want = (uint8_t)pick_role(s, a, me);
+  if (b->want == a->next_role && !a->wheel) return;
+  if (b->wheel_t < 250) b->wheel_t++;
+  if (b->wheel_t & 1) return;          /* (let go between presses) */
+  if (!a->wheel) o->buttons = HERO_IN_WHEEL;
+  else if (a->wheel_sel != b->want) o->buttons = HERO_IN_RIGHT;
+  else o->buttons = HERO_IN_ATTACK;
+}
+
+/* the builder's wall: where it goes, out from our king toward the enemy
+ * (where a block of his stands, else the first column where one fits on
+ * the ground; its row: the ground's); false if nowhere */
+static bool wall_place(const HeroSim *s, const HeroWorld *w, const HeroActor *a, HeroAiBrain *b) {
+  int me = (int)(a - s->actor), toward = a->team == 0 ? 1 : -1;
+  const HeroActor *king = &s->actor[HERO_PLAYERS + a->team];
+  int row = (((king->y >> 8) + 16) >> 3) - 2;   /* (a block on the ground by the king) */
+  for (int i = 0; i < HERO_PIECES; i++) {
+    const HeroPiece *p = &s->piece[i];
+    if (p->kind == HERO_PIECE_WALL + 1 && p->owner == me) { b->wall_col = p->col; b->wall_row = (int16_t)row; return true; }
+  }
+  for (int k = 0; k < 6; k++) {
+    int c = ((hero_mid_x(king) + toward * WALL_OUT) >> 3) + toward * k - (toward < 0 ? 1 : 0);
+    if (hero_piece_fits(s, w, HERO_PIECE_WALL, c, row)) { b->wall_col = (int16_t)c; b->wall_row = (int16_t)row; return true; }
+  }
+  return false;
+}
+
+/* the builder's walls up (not counting barrels) */
+static int walls_of(const HeroSim *s, int me) {
+  int n = 0;
+  for (int i = 0; i < HERO_PIECES; i++) n += s->piece[i].kind == HERO_PIECE_WALL + 1 && s->piece[i].owner == me;
+  return n;
+}
+
 static void drive(HeroAi *ai, const HeroSim *s, const HeroWorld *w, int i, HeroAiBrain *b, HeroInput *o) {
   const HeroActor *a = &s->actor[i];
   int mx = hero_mid_x(a);
@@ -573,14 +682,31 @@ static void drive(HeroAi *ai, const HeroSim *s, const HeroWorld *w, int i, HeroA
     b->target = (uint8_t)(t + 1);
     int gx, gfeet;
     const HeroActor *our_king = &s->actor[HERO_PLAYERS + a->team];
-    if (t < 0) {                       /* a defender with no one near: by our king, toward the enemy */
-      gx = hero_mid_x(our_king) + (a->team == 0 ? 1 : -1) * (36 + i % HERO_TEAM_MAX * 6);
+    /* hurt (a third left): back to a white mage of ours, unless a foe is on him */
+    if (a->health * 3 < a->max_health && a->role != HERO_ROLE_WHITE && (t < 0 || t >= HERO_PLAYERS ||
+        iabs(hero_mid_x(&s->actor[t]) - mx) > 30)) {
+      int best = -1, bd = 1 << 30;
+      for (int j = 0; j < HERO_PLAYERS; j++) {
+        const HeroActor *m = &s->actor[j];
+        if (j == i || !alive(m) || m->kind != HERO_ACTOR_HERO || m->team != a->team || m->role != HERO_ROLE_WHITE) continue;
+        int d = iabs(hero_mid_x(m) - mx);
+        if (d < bd) { bd = d; best = j; }
+      }
+      if (best >= 0) { t = best; b->target = (uint8_t)(t + 1); }
+    }
+    int toward = a->team == 0 ? 1 : -1;  /* (the enemy's side) */
+    if (t < 0 && a->role == HERO_ROLE_BUILDER && walls_of(s, i) < 2 && b->tries < 6 && wall_place(s, w, a, b)) {
+      gx = b->wall_col * 8 + 8 - toward * BUILD_BACK;   /* a wall before our king: stand behind its place */
+      gfeet = (our_king->y >> 8) + 16;
+    } else if (t < 0) {                /* a defender with no one near: by our king, toward the enemy */
+      gx = hero_mid_x(our_king) + toward * (36 + i % HERO_TEAM_MAX * 6);
       gfeet = (our_king->y >> 8) + 16;
     } else {
       const HeroActor *tg = &s->actor[t];
       int side = hero_mid_x(tg) >= mx ? 1 : -1;
       int off = keep_off(a->role);
-      if (a->role == HERO_ROLE_WHITE && tg->team == a->team) side = a->team == 0 ? 1 : -1, off = 30;   /* (behind his teammate) */
+      if (a->role == HERO_ROLE_WHITE && tg->team == a->team) side = toward, off = 30;   /* (behind his teammate) */
+      else if (tg->team == a->team) off = 6;   /* (to his white mage) */
       gx = hero_mid_x(tg) - side * off;
       gfeet = (tg->y >> 8) + 16;
       if (tg->climbing || !tg->on_ground) gfeet += 8;
@@ -593,17 +719,34 @@ static void drive(HeroAi *ai, const HeroSim *s, const HeroWorld *w, int i, HeroA
   }
   uint16_t keys = 0;
   /* moving: along the route, else to the spot */
+  bool breaking = false;
   if (!follow(ai, s, w, a, b, &keys) && a->on_ground && !a->climbing) {
     keys = walk_to(ai, a, b->goal_x, melee_role(a->role) ? 6 : 10);
+    int p = b->blocked ? blocker(s, a, sgn(b->goal_x - mx)) : -1;
+    if (p >= 0) breaking = breach(ai, a, b, &s->piece[p], &keys);
     if (b->stuck > 240 && a->on_ground) {   /* (stuck: a jump somewhere, then think again) */
       keys = (uint16_t)(HERO_IN_JUMP | dir_keys(rnd(ai) & 1 ? 1 : -1));
       b->stuck = 0; b->think = 0; b->len = 0;
     }
   }
-  /* fighting */
+  /* the builder at his wall's place: a block on the ground, then one on it */
   const HeroActor *t = b->target ? &s->actor[b->target - 1] : NULL;
-  b->aim_x = (int16_t)(a->facing_right ? 64 : -64); b->aim_y = 0;
-  if (t && alive(t)) {
+  if (!breaking) { b->aim_x = (int16_t)(a->facing_right ? 64 : -64); b->aim_y = 0; }
+  if (!breaking && !t && a->role == HERO_ROLE_BUILDER && b->tries < 6 && a->on_ground && !a->action && !a->cool &&
+      iabs(mx - b->goal_x) <= 4 && b->doing == IDLE) {
+    int n = walls_of(s, i);
+    if (n < 2 && b->wall_col >= 0) {   /* aimed at the block's middle: the aim's point is where it goes */
+      int row = n == 0 || hero_piece_fits(s, w, HERO_PIECE_WALL, b->wall_col, b->wall_row) ? b->wall_row : b->wall_row - 2;   /* (the ground's first, if it was broken) */
+      b->aim_x = (int16_t)(b->wall_col * 8 + 8 - mx); b->aim_y = (int16_t)(row * 8 + 8 - hero_mid_y(a));
+      keys &= (uint16_t)~(HERO_IN_LEFT | HERO_IN_RIGHT);
+      if (s->step % 10 == 0) {         /* (a press now and then: if it can't go there, a try spent) */
+        if (hero_piece_fits(s, w, HERO_PIECE_WALL, b->wall_col, row)) keys |= HERO_IN_ATTACK; else b->tries++;
+      }
+    }
+  }
+  /* fighting */
+  if (breaking) {
+  } else if (t && alive(t) && (t->team != a->team || a->role == HERO_ROLE_WHITE)) {
     bool foe = t->team != a->team;
     uint16_t f = fight(ai, s, a, b, t, foe);
     /* a press each: let go a step between (the button is read on its press) */
@@ -633,7 +776,13 @@ void hero_ai_step(HeroAi *ai, const HeroSim *s, const HeroWorld *w, HeroInput *i
     HeroAiBrain *b = &ai->brain[i];
     HeroInput *o = &in[i];
     memset(o, 0, sizeof *o);
-    if (a->dead || s->winner) { b->len = 0; b->doing = IDLE; b->target = 0; b->think = 0; b->hold = 0; b->prev = 0; b->at = -1; continue; }
+    if (a->dead || s->winner) {
+      b->len = 0; b->doing = IDLE; b->target = 0; b->think = 0; b->hold = 0; b->at = -1; b->tries = 0;
+      if (a->dead && !s->winner) choose_role(s, a, i, b, o);
+      b->prev = o->buttons;
+      continue;
+    }
+    b->wheel_t = 0;
     drive(ai, s, w, i, b, o);
     b->prev = o->buttons;
   }

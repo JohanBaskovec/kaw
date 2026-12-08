@@ -403,10 +403,10 @@ int main(int argc, char **argv) {
      * -q ACTOR prints him too with -v; -A LEVEL: AI players (0 easy, 1
      * normal, 2 hard) drive the heroes no one else does (they stand
      * otherwise); -p N prints every hero every N steps; -C ACTOR: the last
-     * view on him */
+     * view on him; -W COL,ROW puts a wall block there at the start */
     int steps = atoi(argv[3]), w = 400, h = 224;
     HeroSettings set = { 8, 0, 1, 1, 0, false };
-    int every = 0, cam = -1;
+    int every = 0, cam = -1, nwall = 0, walls[16][2], nrole = 0, roles[16][2];
     struct { int at; uint16_t b; } script[256];
     struct { int at; bool on; int16_t x, y; } aims[64];
     struct { int at; bool circle; int8_t x, y; } sticks[64];
@@ -439,6 +439,16 @@ int main(int argc, char **argv) {
       else if (!strcmp(argv[i], "-A")) { set.ai = true; set.ai_level = atoi(argv[i + 1]); }
       else if (!strcmp(argv[i], "-p")) every = atoi(argv[i + 1]);
       else if (!strcmp(argv[i], "-C")) cam = atoi(argv[i + 1]);
+      else if (!strcmp(argv[i], "-W") && nwall < 16) {   /* -W COL,ROW: a wall block there at the start (the blue team's, actor 0's) */
+        walls[nwall][0] = atoi(argv[i + 1]);
+        walls[nwall][1] = strchr(argv[i + 1], ',') ? atoi(strchr(argv[i + 1], ',') + 1) : 0;
+        nwall++;
+      }
+      else if (!strcmp(argv[i], "-R") && nrole < 16) {   /* -R ACTOR,ROLE: that hero's role at the start */
+        roles[nrole][0] = atoi(argv[i + 1]);
+        roles[nrole][1] = strchr(argv[i + 1], ',') ? atoi(strchr(argv[i + 1], ',') + 1) : 0;
+        nrole++;
+      }
       else if (!strcmp(argv[i], "-v")) verbose = atoi(argv[i + 1]);
       else if (!strcmp(argv[i], "-i") && ns < 256) {
         const char *c = strchr(argv[i + 1], ':');
@@ -470,6 +480,10 @@ int main(int argc, char **argv) {
     if (!as) { fprintf(stderr, "play: %s\n", why); return 1; }
     HeroGame *g = hero_game_create(as, &set);
     if (!g) { fprintf(stderr, "play: the base level's map isn't as expected\n"); return 1; }
+    for (int k = 0; k < nwall; k++)
+      if (!hero_sim_put_piece((HeroSim *)hero_game_sim(g), &as->world, 0, HERO_PIECE_WALL, walls[k][0], walls[k][1]))
+        fprintf(stderr, "play: no wall fits at %d,%d\n", walls[k][0], walls[k][1]);
+    for (int k = 0; k < nrole; k++) hero_sim_set_role((HeroSim *)hero_game_sim(g), roles[k][0], roles[k][1]);
     if (hero_game_ai(g)) {
       int nn, ne;
       hero_ai_count(hero_game_ai(g), &nn, &ne);

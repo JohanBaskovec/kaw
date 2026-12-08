@@ -645,7 +645,7 @@ Why:
   and a sweep from a loaded wind-up; the web test slashes a short arc and
   a sweep after resting on the stick.
 
-### Built so far (phase 6, first part: AI players)
+### Built so far (phase 6: AI players)
 
 `src/hero/hero_ai.c`. The heroes no human drives get inputs from the AI
 (a match with `ai` set in its settings: the game always; `kaw-hero play`
@@ -700,24 +700,42 @@ like a human's.
   and rallies a teammate in a fight; the dark mage casts lightning, an
   ember cloud on a group, a hex on one close, else fireballs. Buttons the
   game reads on their press are let go a step between.
+- **Building and breaking.** The builder walls our king in: two wall
+  blocks, one on the other, on the first column 72 px or more out from the
+  king toward the enemy where a block fits on the ground; he stands 22 px
+  behind the place and aims at each block's middle (the aim's point is
+  where a piece goes), giving up after 6 tries that wouldn't fit. When no
+  route reaches a hero's goal (a piece in the way: the graph has no edge
+  through it), he looks for the nearest piece ahead at body height
+  (64 px): the knight walks up and slashes it, the builder hammers it, the
+  barrel man backs off and throws kegs at it; the others wait for a route.
+- **Hurt** (a third of his health or less, and no enemy within 30 px):
+  he goes back to his white mage, if he has one.
+- **Roles.** Dead, an AI hero picks the role he comes back as on the role
+  wheel, as a player does (open, step, take: a press every other step):
+  his own, unless his team already has as many of it as a team its size
+  has by default; then the role it lacks most.
 - **Difficulty** (the set-up screen's AI row): Easy, Normal, Hard set the
   reaction time (28, 14, 6 steps, plus up to as many again) and the aim
   error (up to 20°, 8°, 3°); Easy knights don't lunge.
 - **Tools**: `kaw-hero route X,FEET X,FEET` prints the graph's size and a
   route; `play -A LEVEL` turns the AI on, `-p N` prints every hero and both
-  kings every N steps, `-C ACTOR` puts the last view on him.
+  kings every N steps, `-C ACTOR` puts the last view on him; `-W COL,ROW` puts a wall block
+  there at the start, `-R ACTOR,ROLE` sets a hero's role.
 - **Tests** (`tests/regress.sh`): routes across the map, up the walkway's
   ladder and onto a plank; one AI knight against an idle human beats him
   and his king; the same over a wall the human builds two blocks high (the
-  graph built again); eight a side on Hard for 30 s give the same hash
+  graph built again); the same through a wall four blocks high, which he
+  breaks; with three a side both builders put up their two blocks; a team
+  that starts with three barrel men comes back as a knight, an archer and
+  a builder; eight a side on Hard for 30 s give the same hash
   twice, with deaths and arrows. The web test checks the other team's
   first hero has left his tent.
 - **Found**: AI against AI holds a front line in the valley for minutes:
   the losers of a fight come back at their tent 5 s later, by their king,
   and kings heal when left alone. A human tips it. Still to do in phase 6:
-  builders and barrel men building (a wall before our king, a ladder where
-  a route is blocked), breaking a piece that blocks every route, retreating
-  when hurt, choosing roles, more players on the web page.
+  the builder's ladder where a route is blocked (the base level has
+  none: every place is reachable), more players on the web page.
 
 ## Rules
 

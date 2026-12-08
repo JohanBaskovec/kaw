@@ -56,7 +56,11 @@ typedef struct {
   uint16_t len, pos;                   /* the route; the edge being followed */
   uint8_t target;                      /* the actor it's after, + 1 (0: none) */
   uint8_t doing;                       /* the current edge's phase (getting ready, under way) */
-  uint8_t backing, pad;                /* backing up for a jump's run-up */
+  uint8_t backing;                     /* backing up for a jump's run-up */
+  uint8_t blocked;                     /* no route to its goal (a piece in the way: it breaks it) */
+  uint8_t wheel_t, want;               /* dead: steps into choosing a role on the wheel; the role it wants */
+  uint8_t tries, pad;                  /* the builder: walls tried where they wouldn't go */
+  int16_t wall_col, wall_row;          /* the builder: his wall's column, its bottom block's top row (-1: none chosen) */
   int16_t at;                          /* the node it last stood on (-1: none) */
   int16_t goal;                        /* the node it's going to (-1: none) */
   int16_t goal_x;                      /* where it wants to stand (px), at the goal */

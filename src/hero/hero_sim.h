@@ -166,6 +166,14 @@ uint16_t hero_piece_tile(const HeroWorld *w, int kind, int col, int row, int i);
  * aim: its top-left tile, and whether it can go there */
 bool hero_piece_target(const HeroSim *s, const HeroWorld *w, const HeroActor *a, int kind, int *col, int *row);
 
+/* a piece put straight into the map as actor `owner` builds it (tests'
+ * set-ups); false if it doesn't fit there */
+bool hero_sim_put_piece(HeroSim *s, const HeroWorld *w, int owner, int kind, int col, int row);
+/* whether a piece fits at col, row (its top-left tile; the AI's builder) */
+bool hero_piece_fits(const HeroSim *s, const HeroWorld *w, int kind, int col, int row);
+/* a hero's role set straight away, full health (tests' set-ups) */
+void hero_sim_set_role(HeroSim *s, int actor, int role);
+
 /* a mage's powers: how long each takes to come back (steps); for the HUD */
 int hero_power_cool(int role, int power);
 

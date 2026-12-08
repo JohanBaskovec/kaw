@@ -166,6 +166,9 @@ if [ -x "$hero" ]; then
     "$hero" "$rom" play 1800 "$out/hero_ai8.png" -n 8 -A 2 -v 100000 > "$out/hero_ai8.out" 2>&1 &&
     "$hero" "$rom" play 1800 "$out/hero_ai8b.png" -n 8 -A 2 > "$out/hero_ai8b.out" 2>&1 &&
     "$hero" "$rom" play 1500 "$out/hero_aiwall.png" -n 1 -A 1 $aw > "$out/hero_aiwall.out" 2>&1 &&
+    "$hero" "$rom" play 3000 "$out/hero_aitower.png" -n 1 -A 1 -W 60,42 -W 60,40 -W 60,38 -W 60,36 > "$out/hero_aitower.out" 2>&1 &&
+    "$hero" "$rom" play 400 "$out/hero_aibuild.png" -n 3 -A 1 > "$out/hero_aibuild.out" 2>&1 &&
+    "$hero" "$rom" play 2000 "$out/hero_airole.png" -n 3 -A 1 -R 9,0 -R 10,0 -p 2000 > "$out/hero_airole.out" 2>&1 &&
     "$hero" "$rom" play 480 "$out/hero_build1.png" -v 10 $bd1 > "$out/hero_build1.out" 2>&1 &&
     "$hero" "$rom" play 300 "$out/hero_build2.png" -v 1 $bd2 > "$out/hero_build2.out" 2>&1 &&
     "$hero" "$rom" play 360 "$out/hero_barrel1.png" -v 10 $bk1 > "$out/hero_barrel1.out" 2>&1 &&
@@ -570,10 +573,15 @@ if [ -x "$hero" ]; then
   ai=$(awk 'FILENAME ~ /route1/ && /^route:/ { a++ } FILENAME ~ /route2/ && $1 == "up" { a++ } FILENAME ~ /route3/ && $1 == "jump" { a++ }
             FILENAME ~ /ai1.out/ && /^kings 0 200, winner 2/ { a++ } FILENAME ~ /ai8.out/ && $2 == "sound" && $3 == "86" { d++ } FILENAME ~ /ai8.out/ && $2 == "sound" && $3 == "98" { r++ }
             FILENAME ~ /aiwall/ && /^kings 0 200, winner 2/ { a++ } FILENAME ~ /aiwall/ && /^piece/ { p++ }
-            END { print a + (d >= 3 ? 1 : 0) + (r >= 10 ? 1 : 0) + (p >= 1 ? 1 : 0) }' "$out/hero_route1.out" "$out/hero_route2.out" "$out/hero_route3.out" "$out/hero_ai1.out" "$out/hero_ai8.out" "$out/hero_aiwall.out")
+            FILENAME ~ /aitower/ && /^kings 0 200, winner 2/ { a++ } FILENAME ~ /aitower/ && /^piece/ { t++ }
+            FILENAME ~ /aibuild/ && /^piece/ && $8 == 2 { b2++ } FILENAME ~ /aibuild/ && /^piece/ && $8 == 10 { b10++ }
+            FILENAME ~ /airole/ && $2 == "hero" && $5 == 1 { if (!($7 in seen)) n++; seen[$7] = 1; m++ }
+            END { print a + (d >= 3 ? 1 : 0) + (r >= 10 ? 1 : 0) + (p >= 1 ? 1 : 0) + (t < 4 ? 1 : 0) + (b2 == 2 && b10 == 2 ? 1 : 0) + (m == 3 && n == 3 ? 1 : 0) }' \
+            "$out/hero_route1.out" "$out/hero_route2.out" "$out/hero_route3.out" "$out/hero_ai1.out" "$out/hero_ai8.out" "$out/hero_aiwall.out" \
+            "$out/hero_aitower.out" "$out/hero_aibuild.out" "$out/hero_airole.out")
   a8=$(sed -n 's/^end .* hash //p' "$out/hero_ai8.out"); a8b=$(sed -n 's/^end .* hash //p' "$out/hero_ai8b.out")
-  if [ "$ai" = 8 ] && [ -n "$a8" ] && [ "$a8" = "$a8b" ]; then echo "hero mode AI: OK (routes across the map, up a ladder, onto a plank; an AI knight beats an idle hero and his king, over a wall built in his way; eight a side fight, the same each time)"
-  else echo "hero mode AI: $ai of 8 checks, hashes $a8 / $a8b (see $out/hero_ai*.out, $out/hero_route*.out)"; fail=1; fi
+  if [ "$ai" = 12 ] && [ -n "$a8" ] && [ "$a8" = "$a8b" ]; then echo "hero mode AI: OK (routes across the map, up a ladder, onto a plank; an AI knight beats an idle hero and his king, over a wall built in his way, through a tower he breaks; both builders wall their kings; dead heroes come back as the roles their team lacks; eight a side fight, the same each time)"
+  else echo "hero mode AI: $ai of 12 checks, hashes $a8 / $a8b (see $out/hero_ai*.out, $out/hero_route*.out)"; fail=1; fi
   sd=$(awk -v f=1 'FILENAME ~ /shield1/ && $2 == "sound" && $3 == "04" && $1 > 980 && $1 < 1190 { b++ }
     FILENAME ~ /shield1/ && $1 == 1190 && $2 == "x" && $NF == 140 { a++ } FILENAME ~ /shield1/ && $1 == 1240 && $2 == "x" && $NF == 125 { a++ }
     FILENAME ~ /shield1/ && /^kings 200 195/ { a++ }

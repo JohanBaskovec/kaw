@@ -1682,3 +1682,16 @@ bool hero_sim_deadly(const HeroSim *s, const HeroWorld *w, int px, int feet) {
   uint16_t at = attr_at(s, w, px, feet);
   return (at & A_DEADLY) && !(at & A_WALL);
 }
+
+bool hero_piece_fits(const HeroSim *s, const HeroWorld *w, int kind, int col, int row) { return piece_fits(s, w, kind, col, row); }
+
+void hero_sim_set_role(HeroSim *s, int actor, int role) {
+  if (actor >= 0 && actor < HERO_PLAYERS && role >= 0 && role < HERO_ROLES) set_role(&s->actor[actor], role);
+}
+
+/* a piece put straight into the map (tests' set-ups, the editor later), as
+ * actor `owner` builds it; false if it doesn't fit there */
+bool hero_sim_put_piece(HeroSim *s, const HeroWorld *w, int owner, int kind, int col, int row) {
+  if (owner < 0 || owner >= HERO_ACTORS || kind < 0 || kind >= HERO_PIECE_KINDS || !piece_fits(s, w, kind, col, row)) return false;
+  return piece_put(s, w, &s->actor[owner], kind, col, row);
+}

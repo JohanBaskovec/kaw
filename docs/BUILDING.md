@@ -168,7 +168,7 @@ code on it: `docs/EXPLORE.md`.
 ./build/kaw-hero rom/kaw.sfc lists work/hero/l.png 4:@9243 3:@9263 0:16FA   # part lists frame by frame on a role's page (hex; @ADDR: the word at 00:ADDR)
 ./build/kaw-hero rom/kaw.sfc map work/hero/map.png                      # hero mode's whole map
 ./build/kaw-hero rom/kaw.sfc route 60,352 1990,352                      # the AI's movement graph, and its route between two places (x, feet)
-./build/kaw-hero rom/kaw.sfc play 3600 work/hero/ai.png -n 8 -A 1 -p 600 -C 8   # AI players (-A 0 easy, 1 normal, 2 hard): every hero and the kings every 600 steps, the view on actor 8
+./build/kaw-hero rom/kaw.sfc play 3600 work/hero/ai.png -n 8 -A 1 -p 600 -C 8   # AI players (-A 0 easy, 1 normal, 2 hard): every hero and the kings every 600 steps, the view on actor 8; -W COL,ROW a wall block there at the start, -R ACTOR,ROLE a hero's role
 ./build/kaw-hero rom/kaw.sfc view 2 1800 300 300 120 work/hero/v.png    # part of a level's map (pixels), a grid every 8 tiles, prints its columns and rows
 ./build/kaw-hero rom/kaw.sfc app work/hero/a.png -s 300 -k 5:O -k 7:-   # the whole game, menu keys scripted (U D L R O B): its last frame
 ./build/kaw-hero rom/kaw.sfc font work/hero/font.png                    # the game's font as captured from its main menu
