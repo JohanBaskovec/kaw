@@ -229,7 +229,7 @@
 
   <div class="hero-touch" id="heroTouch" aria-hidden="true">
     <div class="hstick" id="hstick0"><div class="knob"></div><div class="lbl">Move · up jumps</div></div>
-    <div class="hstick" id="hstick1"><div class="knob"></div><div class="lbl">Circle: slash · pull, hold, let go: lunge</div></div>
+    <div class="hstick" id="hstick1"><div class="knob"></div><div class="lbl">Arc: slash · pull, hold, let go: lunge</div></div>
     <div class="hbtn back" data-hbtn="2">Back</div>
     <div class="hbtn role" data-hbtn="1">Role</div>
     <div class="hbtn piece" data-hbtn="4">Piece</div>
@@ -281,7 +281,7 @@
           <kbd>Space</kbd> back to the selected unit · <kbd>Esc</kbd> pause · the status bar works as with the SNES Mouse</li>
         <li><b>Touch</b> (phones and tablets, Input in the toolbar): tap selects (units, the tent, the status bar) ·
           long press walks the selected unit there · drag (one or two fingers) scrolls · pinch zooms</li>
-        <li><b>Hero mode</b> (chosen before starting): arrows and <kbd>Enter</kbd> or the mouse on its set-up screen; in a match <kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd>/<kbd>D</kbd> run, <kbd>W</kbd>/<kbd>↑</kbd> or <kbd>Space</kbd> jump (hold for higher), <kbd>W</kbd>/<kbd>S</kbd> climb ladders, <kbd>S</kbd> + <kbd>Space</kbd> drops through a plank, the mouse aims, its left button strikes (the archer: hold to draw, let go to shoot) and its right button is the second action (the knight's lunge: hold it, he shakes and glows red when it's loaded, let go; the archer's volley, the shield man's bash, the builder's hammer, the barrel man's keg; or <kbd>J</kbd> and <kbd>K</kbd>, toward where you face), the builder builds where you aim (a ghost shows where; <kbd>Q</kbd> or the middle button switches wall and ladder), the barrel man puts down or picks up a barrel there, the mages cast where you aim (left button: the white mage heals, the dark mage throws a fireball; right button: the power chosen, <kbd>Q</kbd> or the middle button chooses the next, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> cast each: blink, ward, rally; lightning, ember cloud, hex), <kbd>E</kbd> at your tent or while dead opens the role wheel (the mouse or <kbd>←</kbd><kbd>→</kbd> pick, a click or <kbd>Space</kbd> takes it), <kbd>Esc</kbd> goes back to the set-up screen. On a gamepad or a touchscreen, two sticks (on a touchscreen in the bottom corners, with the Back, Role and Piece / Power buttons beside them): the left one moves (on a touchscreen up jumps and climbs, down drops through a plank), the right one attacks in any direction: a quick circle slashes toward where the stick ends, pulling it one way, holding it until the knight glows red and letting go lunges the other way (the archer: pull to draw the bow, let go to shoot; a circle fires a volley; the shield man: hold to raise the shield, a circle bashes; the builder and the barrel man: hold to aim, let go to build or put, a circle swings the hammer or throws a keg; the mages: hold to aim, let go for the primary, a circle for the power chosen; a shoulder button or the Piece / Power button switches the builder's piece or the mage's power); with the role wheel open it picks a role. Kill the other team's king to win. An early version: the other players stand at their tents for now.</li>
+        <li><b>Hero mode</b> (chosen before starting): arrows and <kbd>Enter</kbd> or the mouse on its set-up screen; in a match <kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd>/<kbd>D</kbd> run, <kbd>W</kbd>/<kbd>↑</kbd> or <kbd>Space</kbd> jump (hold for higher), <kbd>W</kbd>/<kbd>S</kbd> climb ladders, <kbd>S</kbd> + <kbd>Space</kbd> drops through a plank, the mouse aims, its left button strikes (the archer: hold to draw, let go to shoot) and its right button is the second action (the knight's lunge: hold it, he shakes and glows red when it's loaded, let go; the archer's volley, the shield man's bash, the builder's hammer, the barrel man's keg; or <kbd>J</kbd> and <kbd>K</kbd>, toward where you face), the builder builds where you aim (a ghost shows where; <kbd>Q</kbd> or the middle button switches wall and ladder), the barrel man puts down or picks up a barrel there, the mages cast where you aim (left button: the white mage heals, the dark mage throws a fireball; right button: the power chosen, <kbd>Q</kbd> or the middle button chooses the next, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> cast each: blink, ward, rally; lightning, ember cloud, hex), <kbd>E</kbd> at your tent or while dead opens the role wheel (the mouse or <kbd>←</kbd><kbd>→</kbd> pick, a click or <kbd>Space</kbd> takes it), <kbd>Esc</kbd> goes back to the set-up screen. On a gamepad or a touchscreen, two sticks (on a touchscreen in the bottom corners, with the Back, Role and Piece / Power buttons beside them): the left one moves (on a touchscreen up jumps and climbs, down drops through a plank), the right one attacks in any direction: an arc (an eighth of a turn or more) slashes toward its middle, pulling it one way, holding it until the knight glows red and letting go lunges the other way (the archer: pull to draw the bow, let go to shoot; a circle fires a volley; the shield man: hold to raise the shield, a circle bashes; the builder and the barrel man: hold to aim, let go to build or put, a circle swings the hammer or throws a keg; the mages: hold to aim, let go for the primary, a circle for the power chosen; a shoulder button or the Piece / Power button switches the builder's piece or the mage's power); with the role wheel open it picks a role. Kill the other team's king to win. An early version: the other players stand at their tents for now.</li>
         <li>Gamepads work too. On touchscreens, on-screen buttons appear (in hero mode, two sticks that appear under your thumbs).</li>
       </ul>
     </div>
@@ -675,8 +675,8 @@
 
   // ---- hero mode on a touch screen: two sticks that stay in the bottom corners (a thumb near one
   // takes it, pushing it from its middle, so a circle goes round the middle): the left one moves (up
-  // jumps and climbs, down drops through planks), the right one attacks with gestures (a quick
-  // circle slashes, a pull held and let go lunges the other way: src/hero/hero_stick.c); Back, Role
+  // jumps and climbs, down drops through planks), the right one attacks with gestures (the knight:
+  // an arc slashes, a pull held and let go lunges the other way: src/hero/hero_stick.c); Back, Role
   // (the role wheel) and Piece / Power buttons beside them. Sent as -127..127 from the stick's middle. ----
   const heroTouch = $("heroTouch");
   const hsticks = [0, 1].map((i) => ({ el: $("hstick" + i), id: null, ox: 0, oy: 0 }));
@@ -695,7 +695,7 @@
     });
   }
   // the right stick's label and the Piece button (the builder's piece; the mages': Power, the next power) follow the hero's role (HERO_ROLE_*)
-  const HSTICK_LABELS = ["Pull, let go: barrel · circle: keg", "Pull, let go: build · circle: hammer", "Circle: slash · pull, hold, let go: lunge",
+  const HSTICK_LABELS = ["Pull, let go: barrel · circle: keg", "Pull, let go: build · circle: hammer", "Arc: slash · pull, hold, let go: lunge",
                          "Pull, let go: shoot · circle: volley", "Hold: shield · circle: bash", "Aim, let go: heal · circle: power",
                          "Aim, let go: fireball · circle: power"];
   let hrole = -2;

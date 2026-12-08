@@ -2,9 +2,11 @@
  * A twin-stick's right stick read as attacks (a gamepad's right stick, the
  * touch screen's right stick), for the local hero (docs/MODES.md, Controls):
  *
- * - a quick circle (three quarters of a turn within 0.6 s, the stick
- *   pushed at least half way) slashes toward where the stick points when the
- *   circle is done; circling on slashes again;
+ * - the knight: an arc (the stick turned an eighth of a turn or more
+ *   within 1/2 s, pushed at least a third of the way) slashes toward the
+ *   middle of the arc (between where it began and where it got to), even
+ *   from a lunge winding up (which it ends); going on round slashes again
+ *   each eighth;
  * - pulling the stick one way winds up the knight's lunge (held half a
  *   second: loaded) and letting go lunges the other way (a slingshot);
  * - the archer: pulling draws the bow (held longer: farther, harder) aimed
@@ -28,13 +30,16 @@
 #include "hero_internal.h"
 
 enum {
-  PUSHED = 64,                /* out of 127: pushed (a gesture can start) */
-  LET_GO = 32,                /* back under this: let go */
+  PUSHED = 52,                /* out of 127: pushed (a gesture can start) */
+  LET_GO = 28,                /* back under this: let go */
+  ARC_WINDOW = 30,            /* steps an arc must be done in (1/2 s) */
+  ARC_PUSHED = 40,            /* the knight: pushed this far, an arc counts (looser than PUSHED) */
   PULL_MIN = 5,               /* steps held for a pull (a slingshot) */
   SLASH_HOLD = 6,             /* steps the slash's button is held (it starts as soon as the hero can) */
 };
 #define PI 3.14159265f
-#define CIRCLE (1.3f * PI)    /* a circle: this much turning within the window */
+#define CIRCLE (1.3f * PI)    /* a circle (the others' secondaries): this much turning within the window */
+#define ARC (0.25f * PI)      /* the knight's arc: an eighth of a turn */
 #define PULL_TURN (0.4f * PI) /* a pull turns less than this in all ... */
 #define PULL_STEADY (0.2f * PI)   /* ... and less than this to be shown (and the bow drawn) */
 
@@ -45,6 +50,17 @@ static float wrap(float a) {
 }
 
 void hero_stick_reset(HeroStick *st) { memset(st, 0, sizeof *st); }
+
+/* the turning back to the furthest point of a quick arc (an eighth of a turn
+ * within ARC_WINDOW steps), or 0 */
+static float arc_back(const HeroStick *st) {
+  float acc = 0;
+  for (int k = 1; k <= ARC_WINDOW && k <= st->steps; k++) {
+    acc += st->turn[(st->ti - k + 2 * HERO_STICK_WINDOW) % HERO_STICK_WINDOW];
+    if (fabsf(acc) >= ARC) return acc;
+  }
+  return 0;
+}
 
 /* an aim this many px long (the builder's, the barrel man's: where) */
 static void aim_far(HeroInput *in, float x, float y, float len) {
@@ -68,6 +84,7 @@ void hero_stick_step(HeroStick *st, int x, int y, const HeroActor *me, HeroInput
   bool shield = me && me->role == HERO_ROLE_SHIELD && !me->wheel;
   bool mage = me && (me->role == HERO_ROLE_WHITE || me->role == HERO_ROLE_DARK) && !me->wheel;
   bool maker = (me && (me->role == HERO_ROLE_BUILDER || me->role == HERO_ROLE_BARREL) && !me->wheel) || mage;
+  bool knight = !archer && !wheel && !shield && !maker;
   float reach = !me ? HERO_BUILD_REACH : me->role == HERO_ROLE_BARREL ? HERO_PUT_REACH : mage ? HERO_MAGE_REACH : HERO_BUILD_REACH;
   st->pulling = false;
   /* a slash asked for: its button held a few steps, until it starts */
@@ -76,7 +93,7 @@ void hero_stick_step(HeroStick *st, int x, int y, const HeroActor *me, HeroInput
     if (me && me->action == HERO_ACT_SLASH && me->action_time > 0) st->slash_left = 0;
     else { in->buttons |= HERO_IN_ATTACK; aim(in, st->slash_x, st->slash_y); }
   }
-  if (mag >= PUSHED || (st->held && mag >= LET_GO)) {
+  if (mag >= (knight ? ARC_PUSHED : PUSHED) || (st->held && mag >= LET_GO)) {
     float ang = atan2f((float)y, (float)x);
     float ux = (float)x / mag, uy = (float)y / mag;
     if (!st->held) {
@@ -110,6 +127,12 @@ void hero_stick_step(HeroStick *st, int x, int y, const HeroActor *me, HeroInput
       memset(st->turn, 0, sizeof st->turn);
       st->circled = true;
       in->buttons |= HERO_IN_SPECIAL | (st->drawing ? HERO_IN_ATTACK : 0); aim(in, ux, uy);
+    } else if (knight && arc_back(st) != 0) {   /* the knight's arc, even from a wind-up: a slash toward its middle */
+      float mid = ang - arc_back(st) / 2;
+      memset(st->turn, 0, sizeof st->turn);
+      st->circled = true; st->drawing = st->pulling = false;
+      st->slash_left = SLASH_HOLD; st->slash_x = cosf(mid); st->slash_y = sinf(mid);
+      in->buttons |= HERO_IN_ATTACK; aim(in, st->slash_x, st->slash_y);
     } else if (st->drawing && shield) {   /* the shield up, turned with the stick */
       in->buttons |= HERO_IN_ATTACK; aim(in, ux, uy);
     } else if (st->drawing) {          /* the archer drawing, the knight winding up: the aim follows, whatever it turns */

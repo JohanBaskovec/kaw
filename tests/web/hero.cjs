@@ -11,7 +11,7 @@
 // - on a touchscreen (a phone, landscape) the SNES pad is gone in hero mode,
 //   a tap on Start starts a match,
 //   and two sticks take the thumbs in a match: the left one runs the hero,
-//   a quick circle of the right one slashes, pulling it left, holding it and
+//   a short arc of the right one slashes (even after resting on it), pulling it left, holding it and
 //   letting go lunges right; the sticks stay put, the buttons beside them; the builder gets a Piece button and his own stick label,
 //   the dark mage a Power button and his
 // - the choice is remembered; the enhanced game still starts as before
@@ -197,20 +197,27 @@ async function litShare(page) {
     // the stick stayed where it was
     const [lx2, ly2] = await mid(0);
     if (Math.abs(lx2 - lx) > 1 || Math.abs(ly2 - ly) > 1) fail('touch: the left stick should stay where it is');
-    // the right stick: a quick circle (a turn in about 1/3 s) slashes
+    // the right stick: a short arc (an eighth of a turn and a bit, right to up-right) slashes
     const cx = rx, cy = ry, r = rr * 0.8;
-    await touch('touchStart', [[cx + r, cy, 2]]);      // (the thumb goes down on the circle, round the stick's middle)
-    // (each touch event takes a frame or more to go through: 12 points a turn, none of them waiting)
-    const tc = Date.now();
-    for (let i = 1; i <= 13; i++) {
-      const a = i * 2 * Math.PI / 12;
-      await touch('touchMove', [[cx + r * Math.cos(a), cy + r * Math.sin(a), 2]]);
-    }
-    const circleMs = Date.now() - tc;
-    const slashed = await waitUntil(async () => await local(2) === 1, 500);
-    await touch('touchEnd', []);
-    console.log('touch circle (' + circleMs + ' ms): slash ' + slashed);
-    if (!slashed) fail('touch: a quick circle of the right stick should slash');
+    const arc = async (id, from, to, n, waitMs) => {   // (angles in turns, screen y down: negative is up)
+      await touch('touchStart', [[cx + r * Math.cos(from * 2 * Math.PI), cy + r * Math.sin(from * 2 * Math.PI), id]]);
+      if (waitMs) await sleep(waitMs);
+      for (let i = 1; i <= n; i++) {
+        const a = (from + (to - from) * i / n) * 2 * Math.PI;
+        await touch('touchMove', [[cx + r * Math.cos(a), cy + r * Math.sin(a), id]]);
+      }
+      const ok = await waitUntil(async () => await local(2) === 1, 500);
+      await touch('touchEnd', []);
+      return ok;
+    };
+    const slashed = await arc(2, 0, -0.16, 4, 0);
+    console.log('touch arc: slash ' + slashed);
+    if (!slashed) fail('touch: a short arc of the right stick should slash');
+    await sleep(600);
+    // the thumb resting on the stick a moment (the lunge winds up), then swept: a slash all the same
+    const swept = await arc(4, 0.5, 0.34, 4, 400);
+    console.log('touch rest then sweep: slash ' + swept);
+    if (!swept) fail('touch: resting on the right stick, then sweeping an arc, should slash');
     await sleep(600);
     // pulled left, held until loaded (he winds up: action 11), let go: a lunge to the right
     const x2 = await local(4);

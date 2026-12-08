@@ -127,7 +127,7 @@ if [ -x "$hero" ]; then
   hf2="-n 1 -i 0:R -i 898:RA -a 898:30,0"    # (striking ahead, past him: he kills the knight, who comes back)
   ha1="-n 2 -i 5:E -i 7:- -i 9:R -i 11:- -i 13:J -i 15:- -i 20:R -i 913:- -i 935:A -i 975:- -i 1005:S -i 1007:- -a 925:100,-10"   # (the archer from the wheel: a shot, a volley)
   ha2="-i 5:E -i 7:- -a 9:0,-30 -i 12:J -i 14:- -a 16:- -i 30:S -i 32:- -i 60:E -i 62:- -i 64:R -i 65:- -i 66:R -i 67:- -i 70:J -i 72:- -i 80:S -i 120:-"   # (the wheel by the aim: the barrel man, no lunge; back to the knight by the keys: the lunge held, let go)
-  hs1="-r 30:o -r 60:-120,0 -r 75:- -r 100:-120,0 -r 150:-"   # (the right stick: a circle slashes; a short pull does nothing; pulled, held, let go: a lunge the other way)
+  hs1="-r 30:o -r 60:-120,0 -r 75:- -r 100:-120,0 -r 150:- -r 200:120,0 -r 204:80,-90 -r 208:- -r 250:120,0 -r 290:0,-120 -r 300:-"   # (the right stick: a circle slashes at its first eighth; a short pull does nothing; pulled, held, let go: a lunge the other way; a quick eighth of a turn from right to up-right: a slash along its middle; wound up, then swept: a slash, no lunge)
   sm="-i 5:E -i 7:- -i 9:R -i 11:- -i 13:R -i 15:- -i 17:J -i 19:-"   # (the shield man from the wheel)
   sh1="-n 1 $sm -i 20:R -i 962:RJ -i 970:RA -a 970:30,0 -i 982:A -i 1200:- -i 1250:S -i 1252:-"   # (jumps at the red king with his shield up: blocks his blows; down: hit; a bash)
   sh2="-n 2 $sm -i 30:A -a 30:30,0 -q 9 -x 1/0:L -x 1/30:- -x 9/0:L -x 9/880:- -x 9/890:A -y 9/890:-100,-20 -x 9/935:-"   # (the red archer shoots at him kneeling: blocked)
@@ -154,7 +154,7 @@ if [ -x "$hero" ]; then
     "$hero" "$rom" play 1700 "$out/hero_fight2.png" -v 20 $hf2 > "$out/hero_fight2.out" 2>&1 &&
     "$hero" "$rom" play 1080 "$out/hero_archer.png" -v 30 $ha1 > "$out/hero_archer.out" 2>&1 &&
     "$hero" "$rom" play 150 "$out/hero_wheel.png" -v 2 $ha2 > "$out/hero_wheel.out" 2>&1 &&
-    "$hero" "$rom" play 200 "$out/hero_stick.png" -v 2 $hs1 > "$out/hero_stick.out" 2>&1 &&
+    "$hero" "$rom" play 340 "$out/hero_stick.png" -v 2 $hs1 > "$out/hero_stick.out" 2>&1 &&
     "$hero" "$rom" play 1320 "$out/hero_shield1.png" -v 10 $sh1 > "$out/hero_shield1.out" 2>&1 &&
     "$hero" "$rom" play 1000 "$out/hero_shield2.png" -v 50 $sh2 > "$out/hero_shield2.out" 2>&1 &&
     "$hero" "$rom" play 200 "$out/hero_shield3.png" -v 5 $sh3 > "$out/hero_shield3.out" 2>&1 &&
@@ -556,9 +556,9 @@ if [ -x "$hero" ]; then
   wh=$(awk '$1 == 14 && $NF == 80 { a++ } $1 == 40 && $3 == "68.00" { a++ } $1 == 72 && $NF == 100 { a++ } $1 == 140 && $3 == "123.00" { a++ } END { print a + 0 }' "$out/hero_wheel.out")
   if [ "$wh" = 4 ]; then echo "hero mode role wheel: OK (aim up picks the barrel man, who cannot lunge; the keys pick the knight, who lunges)"
   else echo "hero mode role wheel: $wh of 4 checks (see $out/hero_wheel.out)"; fail=1; fi
-  st=$(awk '$1 == 45 && $2 == "action" && $3 == 1 { a++ } $2 == "action" && $3 == 3 { n++; if ($1 == 151) a++ } $1 == 170 && $3 > 110 { a++ } END { print a + (n == 1 ? 1 : 0) }' "$out/hero_stick.out")
-  if [ "$st" = 4 ]; then echo "hero mode stick gestures: OK (a circle slashes, a short pull does nothing, a pull held and let go lunges the other way)"
-  else echo "hero mode stick gestures: $st of 4 checks (see $out/hero_stick.out)"; fail=1; fi
+  st=$(awk '$1 == 34 && $2 == "action" && $3 == 1 { a++ } $1 == 205 && $2 == "action" && $3 == 1 && $5 == "234,-105" { a++ } $1 == 292 && $2 == "action" && $3 == 1 && $5 == "181,-181" { a++ } $2 == "action" && $3 == 3 { n++; if ($1 == 151) a++ } $1 == 170 && $3 > 110 { a++ } END { print a + (n == 1 ? 1 : 0) }' "$out/hero_stick.out")
+  if [ "$st" = 6 ]; then echo "hero mode stick gestures: OK (a circle slashes, an eighth of a turn slashes along its middle, even from a wind-up, a short pull does nothing, a pull held and let go lunges the other way)"
+  else echo "hero mode stick gestures: $st of 6 checks (see $out/hero_stick.out)"; fail=1; fi
   sd=$(awk -v f=1 'FILENAME ~ /shield1/ && $2 == "sound" && $3 == "04" && $1 > 980 && $1 < 1190 { b++ }
     FILENAME ~ /shield1/ && $1 == 1190 && $2 == "x" && $NF == 140 { a++ } FILENAME ~ /shield1/ && $1 == 1240 && $2 == "x" && $NF == 125 { a++ }
     FILENAME ~ /shield1/ && /^kings 200 195/ { a++ }

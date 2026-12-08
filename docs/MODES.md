@@ -632,6 +632,18 @@ Why:
   (not the start of a slow circle). Tests: the role wheel's run holds K
   for 40 steps; the stick's run lets a short pull go (no lunge) and lunges
   after a long one; the web test holds its pull until he winds up.
+- **The knight slashes with an arc, not a circle**: a circle was still not
+  read on the phone. Now any arc slashes: the stick turned an eighth of a
+  turn (45°) or more within half a second (30 steps), pushed at least a
+  third of the way (40 of 127, looser than the 52 the other gestures
+  need). The slash goes toward the middle of the arc, halfway between
+  where it began and where it got to; going on round slashes again each
+  eighth. An arc also wins over the lunge's wind-up: a thumb that rests a
+  moment, then sweeps, slashes (the wind-up ends at once, with no lunge
+  and no wait, even when loaded). Only letting go lunges. Tests: the
+  stick's run slashes an arc from right to up-right (aimed between them)
+  and a sweep from a loaded wind-up; the web test slashes a short arc and
+  a sweep after resting on the stick.
 
 ## Rules
 
@@ -758,9 +770,9 @@ gamepad or a touch screen. The mode doesn't appear in faithful mode.
 | Powers / pieces | 1 2 3 cast; Q or the middle button chooses | shoulders choose | Power / Piece button chooses |
 | Role wheel (at the tent, or while dead) | E | X (north button) | Role button |
 
-**Right stick gestures** (gamepad and touch): a quick circle slashes (the
-knight; other roles but the archer as well) where the stick points when
-the circle closes; pulling the stick one way, holding it until the
+**Right stick gestures** (gamepad and touch): for the knight, an arc (an
+eighth of a turn or more, within half a second) slashes toward the arc's
+middle; for the other roles a circle is their secondary; pulling the stick one way, holding it until the
 knight glows red and letting go lunges the other way, like a slingshot (a
 gold arrow shows the lunge while pulling).
 The archer draws while the stick is pulled and shoots the other way on

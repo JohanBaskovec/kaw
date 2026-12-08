@@ -1375,8 +1375,9 @@ static void action_step(HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t i
     break;
   case HERO_ACT_CHARGE:
     if (a->action_time < 255) a->action_time++;
-    if (!(in & HERO_IN_SPECIAL)) {     /* let go: loaded, the lunge; else nothing */
-      if (a->action_time >= HERO_CHARGE_STEPS) start_lunge(a);
+    if (!(in & HERO_IN_SPECIAL)) {     /* let go: loaded, the lunge; else nothing; a slash asked for instead: at once */
+      if (in & HERO_IN_ATTACK) a->action = 0;
+      else if (a->action_time >= HERO_CHARGE_STEPS) start_lunge(a);
       else { a->action = 0; a->cool = SLASH_COOL; }
     }
     break;
