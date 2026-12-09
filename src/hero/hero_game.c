@@ -116,10 +116,10 @@ struct HeroGame {
   uint32_t fx_rng;
   int shake;                          /* steps left of a burst's shake */
   bool sound;
-  /* the camera (not part of the simulation): eased toward the local hero,
-   * looking ahead where he runs; it keeps to the height he last stood at
-   * while he jumps, follows a fall at once, and jumps to him when he's far
-   * (back at his tent) */
+  /* the camera (not part of the simulation): centred on the local hero
+   * across, always (the map's ends stop it); up and down it eases, keeps
+   * to the height he last stood at while he jumps, follows a fall at once,
+   * and jumps to him when he's far (back at his tent) */
   int32_t cam_x, cam_y, ref_y;        /* 1/256 px; the view's centre at the feet */
   bool cam_valid;
   int view_x, view_y;                 /* the last view's top-left (map px) */
@@ -151,10 +151,9 @@ static void camera_step(HeroGame *g) {
   int32_t ty = g->ref_y;
   if (feet > ty) ty = feet;                         /* falling: at once */
   if (feet < ty - 56 * HERO_FIX) ty = feet + 56 * HERO_FIX;   /* high up a jump or ladder */
-  int32_t tx = mid + (me->facing_right ? 1 : -1) * 28 * HERO_FIX + me->vx * 10;
-  bool far = tx - g->cam_x > 320 * HERO_FIX || g->cam_x - tx > 320 * HERO_FIX;   /* (back at his tent: no long pan) */
-  if (!g->cam_valid || far) { g->cam_x = tx; g->cam_y = ty; g->ref_y = feet; g->cam_valid = true; return; }
-  g->cam_x += (tx - g->cam_x) / 12;
+  g->cam_x = mid;                                   /* across: on him, always */
+  bool far = ty - g->cam_y > 240 * HERO_FIX || g->cam_y - ty > 240 * HERO_FIX;   /* (back at his tent: no long pan) */
+  if (!g->cam_valid || far) { g->cam_y = ty; g->ref_y = feet; g->cam_valid = true; return; }
   g->cam_y += (ty - g->cam_y) / 6;
 }
 

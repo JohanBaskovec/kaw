@@ -196,7 +196,7 @@ bool hero_sim_probe(const HeroSim *s, const HeroWorld *w, HeroActor *a, uint16_t
 int hero_sim_surface(const HeroSim *s, const HeroWorld *w, int px, int row);
 bool hero_sim_wall(const HeroSim *s, const HeroWorld *w, int px, int py);
 bool hero_sim_deadly(const HeroSim *s, const HeroWorld *w, int px, int feet);
-enum { HERO_BODY_H = 20, HERO_RUN = 512 };   /* (the body's height, px; running speed) */
+enum { HERO_BODY_H = 20, HERO_RUN = 320 };   /* (the body's height, px; running speed) */
 
 /* the middle of an actor's body (px), what aim and hits are measured from */
 static inline int hero_mid_x(const HeroActor *a) { return (a->x >> 8) + 8; }

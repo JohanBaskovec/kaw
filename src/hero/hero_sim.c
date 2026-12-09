@@ -272,9 +272,9 @@ static int ladder_near(const HeroSim *s, const HeroWorld *w, int cx, int py) {
 /* ---- movement ---- */
 
 enum {
-  RUN = 512,                           /* 2 px a step: 120 px a second (the original walks 17) */
-  ACCEL = 96, DECEL = 128,             /* on the ground, per step */
-  AIR_ACCEL = 64,                      /* about 70% */
+  RUN = 320,                           /* 1.25 px a step: 75 px a second (the original walks 17) */
+  ACCEL = 64, DECEL = 96,              /* on the ground, per step (full speed in 5 steps) */
+  AIR_ACCEL = 40,                      /* about 60% */
   GRAVITY = 90,                        /* 0.35 px a step, each step */
   JUMP = 1300,                         /* about 37 px high held, 16 px tapped */
   JUMP_CUT = 400,                      /* letting go while rising: at most 1.6 px a step up */

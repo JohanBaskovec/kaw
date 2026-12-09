@@ -314,8 +314,9 @@ Why:
   stick pulled down); the ground's grass is also `$0001` but has
   walls below it, so down + jump drops only where there's air under the
   plank. The map's sides are walls.
-- **Running**: 2 px a step at most (2.5 at first, slowed in phase 4), with acceleration (0.375 px/step² on
-  the ground, two-thirds of that in the air) and braking; the walk cycle
+- **Running**: 1.25 px a step at most (2.5 at first, slowed in phase 4 and
+  again in phase 6), with acceleration (0.25 px/step² on the ground, 60% of
+  that in the air) and braking; the walk cycle
   goes faster with the speed. On the ground the feet follow the surface up
   and down to 6 px a step (slopes, steps), and walk off edges.
 - **Jumping**: 34 px held, 12 px tapped (letting go cuts the rise). Six
@@ -327,9 +328,9 @@ Why:
   top. Climbing is 2 px a step (the climbing pose, cycling while moving).
   At the top the hero steps onto the floor with the hole; at the bottom
   onto the floor. Left or right steps off, jump (without up) jumps off.
-- **The camera** looks ahead of the hero (28 px plus his speed) and eases
-  there (a twelfth of the way a step across, a sixth up and down), follows
-  falls at once,
+- **The camera** keeps the hero in the middle across, always (it looked
+  ahead of him and eased there at first; the map's ends still stop it). Up
+  and down it eases (a sixth of the way a step), follows falls at once,
   and keeps him in view when he's high up. It's outside the simulation:
   the simulation's state doesn't depend on it.
 - **Controls**: A / D or the arrows run, W or up climbs and jumps, S or
@@ -453,7 +454,8 @@ Why:
   draws with alpha and scaling for these (`HeroDraw.alpha`, `scale_x`,
   `scale_y`). All of it is the view's (`hero_game.c`): the simulation and
   its hash don't change.
-- **A slower walk**: 2 px a step at most (120 px/s, was 150).
+- **A slower walk**: 2 px a step at most (120 px/s, was 150); slowed again
+  in phase 6 to 1.25 px a step (75 px/s).
 - **Twin-stick gestures** (`hero_stick.c`, the app's layer: it turns the
   right stick into the simulation's buttons and aim, so the simulation and
   the AI see the same inputs as for the mouse). The stick counts as pushed
@@ -664,7 +666,7 @@ like a human's.
   (running), stepping off an edge, 20 jumps (each way and straight up; held
   1, 5, 9 or 14 steps; steering all the way or only while rising), a ladder
   climbed up or down, a drop through a plank. A move that ends on another
-  node is an edge, costed in steps (never under 4 steps a column, a jump 16
+  node is an edge, costed in steps (never under 6 steps a column, a jump 16
   more and a fall 4 more: no hopping along flat ground); the cheapest of
   each node's ways to each other node are kept, up to 28. Building the
   first map's graph probes about 144,000 steps of movement, 4 ms.
@@ -673,7 +675,7 @@ like a human's.
   knocked down, a barrel, a burnt tile) it builds those columns' nodes
   again, and the edges of every node within 24 columns (a long fall's
   drift), and every route is planned again.
-- **Routes**: A* over the graph (the estimate: 4 steps a column, a body's
+- **Routes**: A* over the graph (the estimate: 6 steps a column, a body's
   best speed), followed edge by edge with the buttons the probe held.
   Walks and falls start at once; a jump waits until the body is where the
   probe was and running as fast (backing up for a run-up if it's past the
@@ -817,8 +819,8 @@ platform, the web included.
 
 | | Value (to tune) | For comparison |
 |---|---|---|
-| Run speed | 2 px a step (120 px/s) | the original walks at 17 px/s |
-| Air control | two-thirds of ground acceleration | |
+| Run speed | 1.25 px a step (75 px/s) | the original walks at 17 px/s |
+| Air control | 60% of ground acceleration | |
 | Jump | 34 px held, 12 px tapped; coyote time and a jump buffer of 6 steps | |
 | Gravity | 0.35 px a step², fall speed at most 6 px a step | |
 | Ladders | climb at 2 px a step; jump off them | |

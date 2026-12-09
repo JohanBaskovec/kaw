@@ -15,6 +15,7 @@ enum {
   REBUILD_REACH = 24,                  /* columns around a change whose edges are built again (a long fall's drift) */
   CHECK_EVERY = 8,                     /* steps between looks for map changes */
   HEAP_MAX = HERO_AI_NODES * 4,
+  COL_STEPS = 8 * HERO_FIX / HERO_RUN,   /* the estimate: steps a column at best (1.25 px a step: 6) */
   WALL_OUT = 72,                       /* the builder's wall: px out from our king toward the enemy ... */
   BUILD_BACK = 22,                     /* ... and he stands so far behind it, building */
 };
@@ -169,7 +170,7 @@ static void build_edges(HeroAi *ai, const HeroSim *s, const HeroWorld *w, int fr
     int steps = 0, to = probe_move(ai, s, w, from, &cand[i], &steps);
     if (to < 0) continue;
     cand[i].to = (uint16_t)to;
-    int least = 4 * abs(to / CN - from / CN);   /* (never under the estimate's 4 steps a column: a column walked from its middle takes 2) */
+    int least = COL_STEPS * abs(to / CN - from / CN);   /* (never under the estimate's steps a column: a column walked from its middle takes half) */
     cand[i].cost = (uint16_t)(cand[i].cost + (steps < least ? least : steps));
     add_edge(ai, from, cand[i]);
   }
@@ -205,7 +206,7 @@ void hero_ai_count(const HeroAi *ai, int *nodes, int *edges) {
 
 /* ---- routes: A* ---- */
 
-static int heur(int a, int b) { return iabs(a / CN - b / CN) * 4; }   /* (2 px a step at best: 4 steps a column) */
+static int heur(int a, int b) { return iabs(a / CN - b / CN) * COL_STEPS; }
 
 int hero_ai_route(HeroAi *ai, int a, int b, uint16_t *out, int max, int *steps) {
   static uint32_t heap[HEAP_MAX];      /* (scratch only) entries: (cost + estimate) * 4096 + node, as pushed */
